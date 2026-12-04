@@ -2,7 +2,7 @@
 
 ## Settings tabs
 - Settings is split in Bits UI Tabs (arrow keys, Home/End, roving focus): General (accent, sounds, shaders), Streaming
-  (default quality, replay buffer, clipboard sync, keep the screen awake), Controller (the pad test), About (commit, host name and Sunshine state
+  (default quality and Match my display, replay buffer, clipboard sync, keep the screen awake), Controller (the pad test), About (commit, host name and Sunshine state
   from the `host` store, shortcuts list, doc paths as plain text; hostd does not report a version). Pure helpers and
   tests: web/src/modules/settings/tabs.ts.
 - The tab lives in the URL hash (`#general|streaming|controller|about`), written with `history.replaceState` (no history
@@ -842,6 +842,44 @@ adds "Open <game>" (up to 8, the Library's folded search, listed before the "Lau
 start the game on the host). Entry builders: `shell/menuEntries.ts`. Library reads both parameters on mount (the router remounts it on each visit). `?open=<appid>` opens that game's
 panel once the list is known (an unknown appid is ignored) and is removed with `history.replaceState`, so a reload does
 not reopen it.
+
+## Match my display
+- Settings, Streaming, under Default quality: a checkbox, on by default (`matchDisplay` in `brisk.settings`). It is a
+  switch, not a fourth chip, because size and bitrate are separate choices: Fast, Balanced and Crisp still pick how
+  many bits, and the switch picks how many pixels. A chip would have had to carry a bitrate of its own.
+- Size: `screen.width` and `screen.height` times `devicePixelRatio`, each side rounded to an even number. A screen
+  over 3840 on its long side is shrunk to 3840 with its shape kept (5120x2880 streams at 3840x2160); no side goes
+  under 320. Pure code and tests: web/src/state/display.ts.
+- Order: a game's saved custom quality (ghost bar Advanced) wins; otherwise the preset (the game's saved one, else the
+  default) goes to hostd with `width` and `height`; with the switch off it goes alone and hostd runs it at 1920x1080.
+  `prefsFor` / `withDisplay` in prefs.ts decide it for Library, Resume and the Desktop start; ghost bar chips and
+  Ctrl+K presets go through `withDisplay` too. A named preset is saved per game without a size, so a game follows
+  whatever screen the laptop is on.
+- Bitrate (hostd `scaled_kbps` in stream.rs, mirrored in display.ts for the Settings note only): the preset's 1080p
+  bitrate times the pixel ratio to 1920x1080, rounded to whole Mbps, kept in 1 to 150 Mbps. Balanced at 2560x1440 is
+  36 Mbps, Crisp 71, Fast 18; at 3840x2160 Crisp is capped at 150. A smaller screen gets less (Balanced at 1280x800
+  is 10 Mbps). Frame rate stays at the preset's 60 fps: a browser has no clean way to read the refresh rate.
+- hostd reports what the bridge runs at in `GET /api/stream` (`width`, `height`, `fps`, `bitrateKbps`). The ghost bar
+  tip reads "Quality: Balanced · 2560×1440" and the menu line "2560×1440 · 60 fps · H.264 · 36 Mbps". An older hostd
+  sends none of it: the tip shows the name and the line the old 1080p text.
+- Host side (hostd `output.rs`): before it starts the bridge, hostd switches the sway output Sunshine captures (KMS)
+  to the stream's size, so a 2560x1440 stream carries a real 2560x1440 picture instead of a scaled 1920x1080 one.
+  The output is `BRISK_OUTPUT`, else the only active one. Only modes the output lists are used, at the rate closest
+  to the stream's fps; `BRISK_OUTPUT_MODE=custom` also tries a custom mode, `off` never switches (docs/env.md). A size
+  the output does not list is left to Sunshine's scaling, and the ghost bar line ends in "scaled from 1920×1080"
+  (`hostSize` in `GET /api/stream`).
+- Restore: the mode to go back to is written to `<data_dir>/output-restore.json` before the switch. It is put back
+  when the stream stops, fails to start or the bridge dies, and at hostd's start (a hostd killed mid-stream). A
+  quality change keeps the first saved mode. A restore sway refuses keeps the file for the next try; an output
+  that is gone drops it.
+- Why hostd and not a Sunshine prep-cmd: the prep-cmd lives in the host's Sunshine `apps.json`, outside this repo,
+  and Sunshine runs its undo only when the app quits, so a Sunshine crash would leave the mode switched. hostd
+  already drives sway with a fakeable runner, so the size to mode mapping and the restore path are tested
+  (`output.rs` unit tests, `tests/api.rs`). Sunshine's own `SUNSHINE_CLIENT_*` prep-cmd would also catch Moonlight
+  sessions; brisk does not need that.
+- Games: the switch happens before the bridge starts, so a game started from the Library opens at the new size.
+  A game already running when the size changes gets its window resized by sway, but its own render size is set
+  in the game. The gamescope `-W 1920 -H 1080` in launch.rs and wrap.rs are test inputs; brisk never sets gamescope's size.
 
 ## HEVC
 - Select: ghost bar, Quality, Advanced..., Codec: HEVC, Apply. It reconnects like any custom quality

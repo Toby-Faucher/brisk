@@ -7,7 +7,7 @@
   import { ACCENT_HEX, settings } from '../../state/settings';
   import { games, watchGames } from '../../state/games';
   import { findGame, gameKey, pick, rowKey, storesShots } from '../../state/gameId';
-  import { forgetPrefs, prefs, saver, savedBody, startGame, watchPrefs } from '../../state/prefs';
+  import { forgetPrefs, matchedSize, prefs, saver, savedBody, startGame, watchPrefs, withDisplay } from '../../state/prefs';
   import { onCommand } from '../../state/commands';
   import Smoke from '../../ui/Smoke.svelte';
   import { toast, toastError } from '../../shell/Toasts.svelte';
@@ -21,7 +21,7 @@
   import micWorkletUrl from '../../lib/mic-worklet.ts?worker&url';
   import { StreamSession, pollLive } from './session';
   import { SeriesUploader } from './series';
-  import { holdEsc, type Hold } from './ghostbar';
+  import { holdEsc, type Hold, type Live } from './ghostbar';
   import { ClipSync, browserClipboard, uploadQueue, type Upload } from './clipboard';
   import { clipInWorker, download, fileName, reserveHotkeys, screenshot } from './capture';
   import { keepAwake } from './wakelock';
@@ -74,6 +74,7 @@
   let statsOn = $state(false);
   let preset = $state<StreamInfo['preset']>(null);
   let codec = $state<StreamInfo['codec']>(null);
+  let running = $state<Live | null>(null); // the size, fps and bitrate hostd started the bridge with
   let appid = $state<string | null>(null); // the live game, null for the Desktop
   let captured = $state(false);
   let starting = $state(false);
@@ -102,6 +103,7 @@
     appid = rowKey(info);
     preset = info.preset;
     codec = info.codec;
+    running = info;
     page = 'session';
     return session.connect(info);
   }
@@ -122,9 +124,10 @@
   async function quality(r: StreamReq) {
     toast(`Switching to ${r.preset === 'custom' ? 'custom quality' : r.preset}…`);
     const liveCodec = codec;
-    await session.changeQuality(r);
+    await session.changeQuality(withDisplay(r, matchedSize())); // a chip follows Match my display too
     preset = session.info?.preset ?? r.preset;
     codec = session.info?.codec ?? codec;
+    running = session.info ?? null;
     // Remembered per game, automatically; the Desktop (no appid) and a failed switch save nothing.
     if (appid !== null && get(phase) !== 'failed') saver.save(appid, savedBody(r, liveCodec));
   }
@@ -385,6 +388,7 @@
       onshot={shot}
       storesShots={storesShots(findGame($games?.games ?? [], appid) ?? { appid: 0 })}
       onreplay={saveReplay}
+      live={running}
     />
     {#if statsOn}<StatsCard stats={$stats} path={$host?.path === 'relay' ? 'Relay' : $host?.path === 'direct' ? 'Direct' : null} />{/if}
     {#if $phase === 'connecting'}

@@ -16,7 +16,8 @@ export const ACCENT_HEX: Record<Accent, string> = {
 export const REPLAY_SECONDS = [0, 15, 30, 60] as const;
 export type ReplaySeconds = (typeof REPLAY_SECONDS)[number];
 /** `clipboardSync`: the Stream page syncs the clipboard with the host both ways. `replaySeconds`: Save replay keeps this much.
- *  `keepAwake`: the Stream page holds a screen wake lock while live. */
+ *  `keepAwake`: the Stream page holds a screen wake lock while live.
+ *  `matchDisplay`: named presets stream at this display's size (bitrate scaled), not 1080p; a game's custom quality still wins. */
 export type Settings = {
   accent: Accent;
   sounds: boolean;
@@ -25,6 +26,7 @@ export type Settings = {
   clipboardSync: boolean;
   replaySeconds: ReplaySeconds;
   keepAwake: boolean;
+  matchDisplay: boolean;
 };
 
 export const SETTINGS_KEY = 'brisk.settings';
@@ -36,6 +38,7 @@ export const DEFAULTS: Settings = {
   clipboardSync: true,
   replaySeconds: 0,
   keepAwake: true,
+  matchDisplay: true,
 };
 
 function read(): Settings {
@@ -43,6 +46,7 @@ function read(): Settings {
     const v = { ...DEFAULTS, ...JSON.parse(safeGet(() => localStorage, SETTINGS_KEY) ?? '{}') };
     if (!Object.hasOwn(ACCENT_HEX, v.accent)) v.accent = DEFAULTS.accent;
     if (!REPLAY_SECONDS.includes(v.replaySeconds)) v.replaySeconds = DEFAULTS.replaySeconds;
+    if (typeof v.matchDisplay !== 'boolean') v.matchDisplay = DEFAULTS.matchDisplay;
     return v;
   } catch {
     return { ...DEFAULTS }; // bad JSON

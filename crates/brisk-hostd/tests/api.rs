@@ -451,6 +451,11 @@ fn game_10_running(root: &Path) {
     );
 }
 
+/// One output at 1920x1080 that also lists 2560x1440, as `swaymsg -t get_outputs -r` prints it.
+const OUTPUTS: &str = r#"[{"name":"HDMI-A-3","active":true,
+    "current_mode":{"width":1920,"height":1080,"refresh":60000},
+    "modes":[{"width":1920,"height":1080,"refresh":60000},{"width":2560,"height":1440,"refresh":59951}]}]"#;
+
 const FAKE_BRIDGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-bridge.sh");
 
 /// `run` is slow on purpose: steam commands must use the detached `spawn`, never wait.
@@ -460,6 +465,9 @@ impl brisk_hostd::host::Runner for Calls {
         if p == "swaymsg" {
             if a.ends_with(&["-t", "get_tree"]) {
                 return Some(std::fs::read_to_string(SWAY_TREE).unwrap());
+            }
+            if a.ends_with(&["-t", "get_outputs", "-r"]) {
+                return Some(OUTPUTS.into());
             }
         } else {
             std::thread::sleep(std::time::Duration::from_secs(2));
@@ -534,6 +542,8 @@ fn rig_at(mode: &str, service: bool, base: &str) -> Rig {
     cfg.app_id = 42;
     cfg.service = service;
     cfg.data_dir = d.path().join("data");
+    cfg.output_name = None;
+    cfg.output_mode = brisk_hostd::output::Policy::Listed;
     cfg.steam_dir = d.path().join("nosteam");
     cfg.steam_key_file = d.path().join("nokey");
     cfg.steam_api_base = base.into();
@@ -589,14 +599,30 @@ impl Rig {
             .map(String::from)
             .collect()
     }
+    /// swaymsg window commands (the output's mode queries and switches are in `output_cmds`).
     fn sway_cmds(&self) -> Vec<String> {
         self.runner
             .0
             .lock()
             .unwrap()
             .iter()
-            .filter(|c| c.starts_with("run swaymsg"))
+            .filter(|c| c.starts_with("run swaymsg") && !Self::is_output(c))
             .cloned()
+            .collect()
+    }
+    fn is_output(c: &str) -> bool {
+        c.contains(" -t get_outputs") || c.contains(" output ")
+    }
+    fn output_cmds(&self) -> Vec<String> {
+        self.runner
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| {
+                c.starts_with("run swaymsg") && Self::is_output(c) && !c.contains("get_outputs")
+            })
+            .map(|c| c.rsplit(" output ").next().unwrap_or_default().to_string())
             .collect()
     }
     fn steam_calls(&self) -> Vec<String> {
@@ -708,6 +734,15 @@ async fn preset_maps_to_flags() {
             r#"{"preset":"custom","width":1280,"height":720,"fps":120,"bitrateKbps":15000}"#,
             "--width 1280 --height 720 --fps 120 --bitrate-kbps 15000",
         ),
+        // Match my display: a named preset at the page's size, bitrate scaled by pixel count
+        (
+            r#"{"preset":"balanced","width":2560,"height":1440}"#,
+            "--width 2560 --height 1440 --fps 60 --bitrate-kbps 36000",
+        ),
+        (
+            r#"{"preset":"fast","width":2560,"height":1440,"fps":144,"bitrateKbps":90000}"#,
+            "--width 2560 --height 1440 --fps 60 --bitrate-kbps 18000",
+        ),
     ] {
         let (st, v) = r.call("POST", "/api/stream", req).await;
         assert_eq!(st, StatusCode::OK, "{v}");
@@ -720,6 +755,8 @@ async fn preset_maps_to_flags() {
         r#"{"preset":"custom","width":1280,"height":720,"fps":500,"bitrateKbps":15000}"#,
         r#"{"preset":"custom","width":100,"height":720,"fps":60,"bitrateKbps":15000}"#,
         r#"{"preset":"turbo"}"#,
+        r#"{"preset":"balanced","width":2560}"#,
+        r#"{"preset":"balanced","width":5120,"height":2880}"#,
         "not json",
     ] {
         assert_eq!(
@@ -730,6 +767,74 @@ async fn preset_maps_to_flags() {
     }
     assert_eq!(r.log().len(), n, "a bad request must not touch the bridge");
     r.call("DELETE", "/api/stream", "").await;
+}
+
+#[tokio::test]
+async fn match_my_display_switches_the_host_output_and_puts_it_back() {
+    let r = rig("");
+    let restore = r.data.join("output-restore.json");
+    // 1080p: the output already runs at it, nothing is switched
+    let (st, v) = r
+        .call("POST", "/api/stream", r#"{"preset":"balanced"}"#)
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["hostSize"], serde_json::json!([1920, 1080]));
+    assert!(r.output_cmds().is_empty(), "{:?}", r.output_cmds());
+    // 1440p: switched before the bridge starts, the size shows in the stream info
+    let (st, v) = r
+        .call(
+            "POST",
+            "/api/stream",
+            r#"{"preset":"balanced","width":2560,"height":1440}"#,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["width"], 2560);
+    assert_eq!(v["bitrateKbps"], 36000);
+    assert_eq!(v["hostSize"], serde_json::json!([2560, 1440]));
+    assert_eq!(r.output_cmds(), ["HDMI-A-3 mode 2560x1440@59.951Hz"]);
+    assert!(restore.exists());
+    // the stream ends: back to the mode it had
+    r.call("DELETE", "/api/stream", "").await;
+    assert_eq!(
+        r.output_cmds(),
+        [
+            "HDMI-A-3 mode 2560x1440@59.951Hz",
+            "HDMI-A-3 mode 1920x1080@60.000Hz"
+        ]
+    );
+    assert!(!restore.exists());
+    // a size the output does not list is left to Sunshine's scaling
+    let (st, v) = r
+        .call(
+            "POST",
+            "/api/stream",
+            r#"{"preset":"fast","width":3440,"height":1440}"#,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["hostSize"], serde_json::json!([1920, 1080]));
+    assert_eq!(r.output_cmds().len(), 2);
+    r.call("DELETE", "/api/stream", "").await;
+}
+
+#[tokio::test]
+async fn a_bridge_that_dies_puts_the_output_back() {
+    // "quit": the bridge ends by itself after the tap connects, as when Sunshine goes away
+    let r = rig("quit");
+    let (st, v) = r
+        .call(
+            "POST",
+            "/api/stream",
+            r#"{"preset":"crisp","width":2560,"height":1440}"#,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(r.output_cmds(), ["HDMI-A-3 mode 2560x1440@59.951Hz"]);
+    let back =
+        || r.output_cmds().last().map(String::as_str) == Some("HDMI-A-3 mode 1920x1080@60.000Hz");
+    assert!(eventually(back).await, "{:?}", r.output_cmds());
+    assert!(!r.data.join("output-restore.json").exists());
 }
 
 #[tokio::test]

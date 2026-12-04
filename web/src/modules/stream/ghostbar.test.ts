@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advancedReq, edgeReveal, holdEsc } from './ghostbar';
+import { advancedReq, edgeReveal, holdEsc, qualityLine, qualityName } from './ghostbar';
 
 describe('edgeReveal', () => {
   it('reveals_at_top_edge', () => {
@@ -56,5 +56,29 @@ describe('advancedReq', () => {
       codec: 'hevc',
     });
     expect(advancedReq({ res: '1920x1080', fps: 60, bitrateKbps: 20000, codec: 'h264' }).codec).toBe('h264');
+  });
+});
+
+describe('quality label', () => {
+  const qhd = { width: 2560, height: 1440, fps: 60, bitrateKbps: 36000 };
+  it('shows the size the stream really runs at', () => {
+    expect(qualityName('balanced', qhd)).toBe('Balanced · 2560×1440');
+    expect(qualityName('custom', { width: 1280, height: 720 })).toBe('Custom · 1280×720');
+    expect(qualityLine('balanced', 'h264', qhd)).toBe('2560×1440 · 60 fps · H.264 · 36 Mbps');
+    expect(qualityLine('custom', 'hevc', { width: 1280, height: 720, fps: 120, bitrateKbps: 8000 })).toBe(
+      '1280×720 · 120 fps · HEVC · 8 Mbps',
+    );
+  });
+  it("says when the host's output could not take the stream's size", () => {
+    expect(qualityLine('balanced', 'h264', { ...qhd, hostSize: [2560, 1440] })).toBe('2560×1440 · 60 fps · H.264 · 36 Mbps');
+    expect(qualityLine('balanced', 'h264', { ...qhd, hostSize: [1920, 1080] })).toBe(
+      '2560×1440 · 60 fps · H.264 · 36 Mbps · scaled from 1920×1080',
+    );
+  });
+  it('an old hostd without the numbers: the name, and 1080p for a named preset', () => {
+    expect(qualityName('crisp', null)).toBe('Crisp');
+    expect(qualityName(null, {})).toBe('Custom');
+    expect(qualityLine('crisp', 'h264', { width: null, height: null })).toBe('1080p · 60 fps · H.264 · 40 Mbps');
+    expect(qualityLine('custom', 'h264', undefined)).toBe('custom · H.264');
   });
 });

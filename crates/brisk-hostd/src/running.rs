@@ -245,7 +245,7 @@ fn find_windows(runner: &dyn Runner, sock: &[String], by: Find) -> Vec<u64> {
 
 /// `-s <socket>` for swaymsg: SWAYSOCK of the desktop session, else the first sway socket in the
 /// runtime dir; none leaves swaymsg to hostd's own environment.
-fn sway_sock(env: &[(String, String)]) -> Vec<String> {
+pub(crate) fn sway_sock(env: &[(String, String)]) -> Vec<String> {
     if let Some((_, s)) = env.iter().find(|(k, _)| k == "SWAYSOCK") {
         return vec!["-s".into(), s.clone()];
     }

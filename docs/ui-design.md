@@ -74,7 +74,7 @@ Data and backend (the one big new piece)
 
 Streaming
 - The Stream module wraps the existing video/audio/input code. The Connect click remains (Chrome autoplay policy); it can be the Resume/Launch click.
-- **Quality is fixed when a session starts** (today 1080p60 H.264 at 20 Mbps; the page cannot change it mid-session). Choosing a preset therefore does a quick, silent reconnect with new launch parameters. Presets: Fast = 1080p60, 10 Mbps; Balanced = 1080p60, 20 Mbps (default); Crisp = 1080p60, 40 Mbps. The Advanced panel adds resolution, fps, bitrate and codec (HEVC arrives with M3) and applies the same way. This needs a small bridge change: accept launch parameters from the page (builder to scope it).
+- **Quality is fixed when a session starts** (today 1080p60 H.264 at 20 Mbps; the page cannot change it mid-session). Choosing a preset therefore does a quick, silent reconnect with new launch parameters. Presets: Fast = 1080p60, 10 Mbps; Balanced = 1080p60, 20 Mbps (default); Crisp = 1080p60, 40 Mbps. With Match my display on (the default) a preset runs at the laptop's screen size instead, its bitrate scaled by pixel count (ui-notes.md, Match my display). The Advanced panel adds resolution, fps, bitrate and codec (HEVC arrives with M3) and applies the same way. This needs a small bridge change: accept launch parameters from the page (builder to scope it).
 - **Silent reconnect:** the bridge's session token is per bridge run and reusable (Toby has reloaded with the same URL many times), and a dying old session lingers for up to 10 s, so the page can reconnect with the same token. Builder to confirm there is no race with the old session.
 
 ## 7. Visual system notes for the builder

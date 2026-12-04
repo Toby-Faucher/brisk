@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
 import type { StreamReq } from './api';
-import { forgetPrefs, prefs, prefsChip, prefsFor, prefSaver, savedBody, startGame, type GamePrefs, type PrefsMap } from './prefs';
+import {
+  forgetPrefs,
+  prefs,
+  prefsChip,
+  prefsFor,
+  prefSaver,
+  savedBody,
+  startGame,
+  withDisplay,
+  type GamePrefs,
+  type PrefsMap,
+} from './prefs';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -34,6 +45,41 @@ describe('prefsFor', () => {
   });
   it('without a game (Desktop) never looks anything up', () => {
     expect(prefsFor(undefined, { '0': P(), undefined: P() } as PrefsMap, 'fast')).toEqual({ preset: 'fast', codec: 'h264' });
+  });
+});
+
+describe('prefsFor with Match my display', () => {
+  const qhd = { width: 2560, height: 1440 };
+  it("a game's saved custom quality wins over the display size", () => {
+    const c = P({ preset: 'custom', codec: 'h264', width: 1280, height: 720, fps: 120, bitrateKbps: 8000 });
+    expect(prefsFor('1', { '1': c }, 'balanced', qhd)).toEqual({
+      preset: 'custom',
+      codec: 'h264',
+      width: 1280,
+      height: 720,
+      fps: 120,
+      bitrateKbps: 8000,
+      game: '1',
+    });
+  });
+  it('otherwise the preset (saved or default) goes at the display size', () => {
+    const map: PrefsMap = { '10': P({ preset: 'crisp', codec: 'hevc' }) };
+    expect(prefsFor('10', map, 'balanced', qhd)).toEqual({ preset: 'crisp', codec: 'hevc', game: '10', width: 2560, height: 1440 });
+    expect(prefsFor('30', map, 'balanced', qhd)).toEqual({ preset: 'balanced', codec: 'h264', game: '30', width: 2560, height: 1440 });
+    expect(prefsFor(undefined, map, 'fast', qhd)).toEqual({ preset: 'fast', codec: 'h264', width: 2560, height: 1440 }); // Desktop
+  });
+  it('no size (Match my display off): the preset alone, which hostd runs at 1080p', () => {
+    expect(prefsFor('30', {}, 'balanced', null)).toEqual({ preset: 'balanced', codec: 'h264', game: '30' });
+    expect(prefsFor(undefined, {}, 'balanced')).toEqual({ preset: 'balanced', codec: 'h264' });
+  });
+  it('withDisplay leaves custom quality alone (a ghost bar Advanced apply)', () => {
+    const adv = { preset: 'custom' as const, width: 1920, height: 1080, fps: 60, bitrateKbps: 20000 };
+    expect(withDisplay(adv, qhd)).toBe(adv);
+    expect(withDisplay({ preset: 'crisp' }, qhd)).toEqual({ preset: 'crisp', width: 2560, height: 1440 });
+    expect(withDisplay({ preset: 'crisp' }, null)).toEqual({ preset: 'crisp' });
+  });
+  it('a quality change saves no size for a named preset', () => {
+    expect(savedBody(withDisplay({ preset: 'crisp' }, qhd), 'h264')).toEqual({ preset: 'crisp', codec: 'h264' });
   });
 });
 
@@ -174,6 +220,27 @@ describe('startGame (Library, Resume card, Stream Start)', () => {
     await startGame(undefined, notify, d);
     expect(startStream).toHaveBeenLastCalledWith({ preset: 'fast', codec: 'h264' }); // Desktop: no appid
     expect(notify).not.toHaveBeenCalled();
+  });
+  it('sends the display size when Match my display gives one; a saved custom quality keeps its own', async () => {
+    prefs.set({ '10': P({ preset: 'custom', codec: 'h264', width: 1280, height: 720, fps: 60, bitrateKbps: 8000 }) });
+    const { startStream, notify, d } = rig();
+    const md = { ...d, display: () => ({ width: 2560, height: 1440 }) };
+    await startGame('11', notify, md);
+    expect(startStream).toHaveBeenLastCalledWith({ preset: 'fast', codec: 'h264', game: '11', width: 2560, height: 1440 });
+    await startGame(undefined, notify, md);
+    expect(startStream).toHaveBeenLastCalledWith({ preset: 'fast', codec: 'h264', width: 2560, height: 1440 });
+    await startGame('10', notify, md);
+    expect(startStream).toHaveBeenLastCalledWith({
+      preset: 'custom',
+      codec: 'h264',
+      game: '10',
+      width: 1280,
+      height: 720,
+      fps: 60,
+      bitrateKbps: 8000,
+    });
+    await startGame('11', notify, { ...d, display: () => null });
+    expect(startStream).toHaveBeenLastCalledWith({ preset: 'fast', codec: 'h264', game: '11' });
   });
   it('a saved HEVC falls back to H.264 with a notice when the browser cannot decode it; the entry stays', async () => {
     prefs.set({ '10': P({ preset: 'crisp', codec: 'hevc' }) });
