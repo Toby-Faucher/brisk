@@ -3,6 +3,25 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import Settings from './Settings.svelte';
 
+describe('Match my display', () => {
+  it('is on by default, names the size in use, and goes back to 1080p when switched off', async () => {
+    localStorage.removeItem('brisk.settings');
+    history.replaceState(null, '', '#streaming');
+    await render(Settings);
+    const box = page.getByRole('checkbox', { name: /Match my display/ });
+    await expect.element(box).toBeChecked();
+    const w = Math.round((screen.width * devicePixelRatio) / 2) * 2;
+    const h = Math.round((screen.height * devicePixelRatio) / 2) * 2;
+    const note = page.getByTestId('match-note');
+    const text = () => note.element().textContent ?? '';
+    await expect.poll(text).toContain(`New streams run at ${w}×${h} (this display), Balanced at about`);
+    await userEvent.click(box);
+    await expect.poll(text).toContain('New streams run at 1920×1080, Balanced at 20 Mbps.');
+    expect(JSON.parse(localStorage.getItem('brisk.settings') ?? '{}').matchDisplay).toBe(false);
+    localStorage.removeItem('brisk.settings');
+  });
+});
+
 describe('Settings tabs', () => {
   it('arrow keys, Home and End move the tab and write the hash', async () => {
     history.replaceState(null, '', '#general');

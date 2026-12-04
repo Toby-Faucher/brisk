@@ -177,6 +177,11 @@ export type StreamInfo = {
   started?: number | null;
   /** Seconds since `started` on hostd's monotonic clock, as of this answer: the series time base. */
   elapsedS?: number | null;
+  /** What the bridge runs at (set by a new hostd once a stream starts). */
+  width?: number | null;
+  height?: number | null;
+  fps?: number | null;
+  bitrateKbps?: number | null;
 };
 /** One clipboard entry: text, or a PNG image. */
 export type Clip = { kind: 'text'; text: string } | { kind: 'image'; blob: Blob };

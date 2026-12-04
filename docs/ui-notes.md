@@ -2,7 +2,7 @@
 
 ## Settings tabs
 - Settings is split in Bits UI Tabs (arrow keys, Home/End, roving focus): General (accent, sounds, shaders), Streaming
-  (default quality, replay buffer, clipboard sync, keep the screen awake), Controller (the pad test), About (commit, host name and Sunshine state
+  (default quality and Match my display, replay buffer, clipboard sync, keep the screen awake), Controller (the pad test), About (commit, host name and Sunshine state
   from the `host` store, shortcuts list, doc paths as plain text; hostd does not report a version). Pure helpers and
   tests: web/src/modules/settings/tabs.ts.
 - The tab lives in the URL hash (`#general|streaming|controller|about`), written with `history.replaceState` (no history
@@ -842,6 +842,31 @@ adds "Open <game>" (up to 8, the Library's folded search, listed before the "Lau
 start the game on the host). Entry builders: `shell/menuEntries.ts`. Library reads both parameters on mount (the router remounts it on each visit). `?open=<appid>` opens that game's
 panel once the list is known (an unknown appid is ignored) and is removed with `history.replaceState`, so a reload does
 not reopen it.
+
+## Match my display
+- Settings, Streaming, under Default quality: a checkbox, on by default (`matchDisplay` in `brisk.settings`). It is a
+  switch, not a fourth chip, because size and bitrate are separate choices: Fast, Balanced and Crisp still pick how
+  many bits, and the switch picks how many pixels. A chip would have had to carry a bitrate of its own.
+- Size: `screen.width` and `screen.height` times `devicePixelRatio`, each side rounded to an even number. A screen
+  over 3840 on its long side is shrunk to 3840 with its shape kept (5120x2880 streams at 3840x2160); no side goes
+  under 320. Pure code and tests: web/src/state/display.ts.
+- Order: a game's saved custom quality (ghost bar Advanced) wins; otherwise the preset (the game's saved one, else the
+  default) goes to hostd with `width` and `height`; with the switch off it goes alone and hostd runs it at 1920x1080.
+  `prefsFor` / `withDisplay` in prefs.ts decide it for Library, Resume and the Desktop start; ghost bar chips and
+  Ctrl+K presets go through `withDisplay` too. A named preset is saved per game without a size, so a game follows
+  whatever screen the laptop is on.
+- Bitrate (hostd `scaled_kbps` in stream.rs, mirrored in display.ts for the Settings note only): the preset's 1080p
+  bitrate times the pixel ratio to 1920x1080, rounded to whole Mbps, kept in 1 to 150 Mbps. Balanced at 2560x1440 is
+  36 Mbps, Crisp 71, Fast 18; at 3840x2160 Crisp is capped at 150. A smaller screen gets less (Balanced at 1280x800
+  is 10 Mbps). Frame rate stays at the preset's 60 fps: a browser has no clean way to read the refresh rate.
+- hostd reports what the bridge runs at in `GET /api/stream` (`width`, `height`, `fps`, `bitrateKbps`). The ghost bar
+  tip reads "Quality: Balanced · 2560×1440" and the menu line "2560×1440 · 60 fps · H.264 · 36 Mbps". An older hostd
+  sends none of it: the tip shows the name and the line the old 1080p text.
+- Host side: brisk does not set the game's own size. The `-W 1920 -H 1080` gamescope args in launch.rs and wrap.rs are
+  test inputs; gamescope only gets what a game's launch options say. Games draw on the sway output at that output's
+  mode, and Sunshine scales the captured output to the size asked for. So a 2560x1440 stream of a 1920x1080 desktop
+  is upscaled: the encode is sharper but the detail is not new. Real 1440p needs the host output at 1440p (sway
+  `output <name> mode`), or a game's gamescope `-W 2560 -H 1440` in its launch options.
 
 ## HEVC
 - Select: ghost bar, Quality, Advanced..., Codec: HEVC, Apply. It reconnects like any custom quality

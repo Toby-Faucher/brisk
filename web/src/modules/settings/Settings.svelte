@@ -8,6 +8,7 @@
   import { host } from '../../state/host';
   import { api } from '../../state/api';
   import { homeOrder } from '../../state/prefs';
+  import { currentDisplay, matchNote, type Size } from '../../state/display';
   import { toast } from '../../shell/Toasts.svelte';
   import Card from '../../ui/Card.svelte';
   import Tip from '../../ui/Tip.svelte';
@@ -50,6 +51,14 @@
   let ind = $state({ x: 0, w: 0 });
   let live = $state(false);
   let quality: HTMLElement | undefined = $state();
+  // This screen's size; read on mount (no window on the server) and again when the window moves or resizes.
+  let display = $state<Size | null>(null);
+  onMount(() => {
+    const read = () => (display = currentDisplay());
+    read();
+    addEventListener('resize', read);
+    return () => removeEventListener('resize', read);
+  });
   let route = $state(emulatorRoute(''));
   let emuKey = $state(0); // bumped by every deep link to an emulator: its card scrolls itself into view
   // Reads the hash: old links are rewritten first, then the Emulators route and the focus key follow it.
@@ -139,6 +148,8 @@
               <button class="fchip" aria-pressed={$settings.defaultPreset === p} onclick={() => glideSwap(quality, '[aria-pressed="true"]', () => set({ defaultPreset: p }))}>{p}</button>
             {/each}
           </div>
+          <label class="opt"><span>Match my display <small class="lab">stream at this screen's size, not 1080p</small></span><input type="checkbox" checked={$settings.matchDisplay} onchange={(e) => set({ matchDisplay: e.currentTarget.checked })} /></label>
+          <p class="note" data-testid="match-note">{matchNote($settings.defaultPreset, display, $settings.matchDisplay)}</p>
         </Card>
         <Card cols={2}>
           <h4>Replay buffer</h4>

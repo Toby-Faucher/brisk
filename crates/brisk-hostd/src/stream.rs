@@ -79,31 +79,58 @@ impl RawId {
     }
 }
 
+/// The size a named preset streams at when the page sends none.
+const BASE: [u32; 2] = [1920, 1080];
+/// The bridge's accepted ranges (brisk-bridge's parse_args).
+const PX: std::ops::RangeInclusive<u32> = 320..=3840;
+const KBPS: std::ops::RangeInclusive<u32> = 1000..=150000;
+
+/// A named preset's bitrate at 1920x1080, scaled by pixel count to `w`x`h`: linear in pixels,
+/// rounded to whole Mbps, inside the bridge's range. Balanced (20 Mbps) at 2560x1440 is 36 Mbps.
+pub fn scaled_kbps(base_kbps: u32, w: u32, h: u32) -> u32 {
+    let px = u64::from(w) * u64::from(h);
+    let base_px = u64::from(BASE[0]) * u64::from(BASE[1]);
+    let kbps = u64::from(base_kbps) * px / base_px;
+    let mbps = (kbps + 500) / 1000;
+    let kbps = u32::try_from(mbps * 1000).unwrap_or(u32::MAX);
+    kbps.clamp(*KBPS.start(), *KBPS.end())
+}
+
 impl StreamReq {
     /// `[width, height, fps, bitrate_kbps]`, in the bridge's accepted ranges.
+    ///
+    /// A named preset streams at 1920x1080, or at the page's `width` and `height` when it sends
+    /// both (Match my display); its bitrate then scales with the pixel count (`scaled_kbps`).
+    /// Named presets always run at 60 fps and ignore `fps` and `bitrateKbps`.
     pub fn flags(&self) -> Result<[u32; 4], String> {
-        let kbps = match self.preset {
+        let base_kbps = match self.preset {
             Preset::Fast => 10000,
             Preset::Balanced => 20000,
             Preset::Crisp => 40000,
             Preset::Custom => {
                 let f = [
-                    self.width.unwrap_or(1920),
-                    self.height.unwrap_or(1080),
+                    self.width.unwrap_or(BASE[0]),
+                    self.height.unwrap_or(BASE[1]),
                     self.fps.unwrap_or(60),
                     self.bitrate_kbps.unwrap_or(20000),
                 ];
-                // Same ranges as brisk-bridge's parse_args.
-                let ok = (320..=3840).contains(&f[0])
-                    && (320..=3840).contains(&f[1])
+                let ok = PX.contains(&f[0])
+                    && PX.contains(&f[1])
                     && (24..=144).contains(&f[2])
-                    && (1000..=150000).contains(&f[3]);
+                    && KBPS.contains(&f[3]);
                 return ok.then_some(f).ok_or_else(|| {
                     "custom quality out of range (320-3840 px, 24-144 fps, 1000-150000 kbps)".into()
                 });
             }
         };
-        Ok([1920, 1080, 60, kbps])
+        match (self.width, self.height) {
+            (None, None) => Ok([BASE[0], BASE[1], 60, base_kbps]),
+            (Some(w), Some(h)) if PX.contains(&w) && PX.contains(&h) => {
+                Ok([w, h, 60, scaled_kbps(base_kbps, w, h)])
+            }
+            (Some(_), Some(_)) => Err("display size out of range (320-3840 px)".into()),
+            _ => Err("width and height go together".into()),
+        }
     }
 }
 
@@ -133,6 +160,12 @@ pub struct StreamInfo {
     /// (the laptop's wall clock may be off).
     #[serde(rename = "elapsedS")]
     pub elapsed_s: Option<f64>,
+    /// What the bridge was started with, so the page can show the real size (Match my display).
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub fps: Option<u32>,
+    #[serde(rename = "bitrateKbps")]
+    pub bitrate_kbps: Option<u32>,
 }
 
 const IDLE: StreamInfo = StreamInfo {
@@ -145,6 +178,10 @@ const IDLE: StreamInfo = StreamInfo {
     hash: None,
     started: None,
     elapsed_s: None,
+    width: None,
+    height: None,
+    fps: None,
+    bitrate_kbps: None,
 };
 
 /// What the bridge's watcher task and the request path share. `epoch` bumps whenever a request
@@ -278,6 +315,10 @@ impl Supervisor {
                 codec: Some(req.codec),
                 appid,
                 game_id: game_id.clone(),
+                width: Some(w),
+                height: Some(h),
+                fps: Some(fps),
+                bitrate_kbps: Some(kbps),
                 ..IDLE
             };
             s.epoch
@@ -463,6 +504,10 @@ impl Supervisor {
             hash: Some(hash),
             started: Some(rec.started),
             elapsed_s: None,
+            width: Some(w),
+            height: Some(h),
+            fps: Some(fps),
+            bitrate_kbps: Some(kbps),
         };
         if fresh.is_some() {
             s.clock = fresh;
@@ -836,6 +881,57 @@ pub(crate) fn graphical_env() -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn req(preset: Preset, w: Option<u32>, h: Option<u32>) -> StreamReq {
+        StreamReq {
+            preset,
+            width: w,
+            height: h,
+            fps: Some(30),
+            bitrate_kbps: Some(9000),
+            codec: Codec::H264,
+            appid: None,
+            id: None,
+        }
+    }
+
+    #[test]
+    fn bitrate_scales_with_pixel_count() {
+        assert_eq!(scaled_kbps(20000, 1920, 1080), 20000);
+        assert_eq!(scaled_kbps(20000, 2560, 1440), 36000); // 35556 rounds to 36 Mbps
+        assert_eq!(scaled_kbps(10000, 2560, 1440), 18000);
+        assert_eq!(scaled_kbps(40000, 2560, 1600), 79000);
+        assert_eq!(scaled_kbps(40000, 3840, 2160), 150000); // 160 Mbps capped
+        assert_eq!(scaled_kbps(10000, 320, 320), 1000); // 494 kbps floored to the minimum
+        assert_eq!(scaled_kbps(20000, 1280, 720), 9000);
+    }
+
+    #[test]
+    fn named_preset_takes_the_display_size() {
+        let at = |p, w, h| req(p, w, h).flags();
+        // no size: 1080p, the page's fps and bitrate are ignored
+        assert_eq!(
+            at(Preset::Balanced, None, None),
+            Ok([1920, 1080, 60, 20000])
+        );
+        assert_eq!(
+            at(Preset::Balanced, Some(2560), Some(1440)),
+            Ok([2560, 1440, 60, 36000])
+        );
+        assert_eq!(
+            at(Preset::Fast, Some(3840), Some(2160)),
+            Ok([3840, 2160, 60, 40000])
+        );
+        assert!(at(Preset::Crisp, Some(2560), None).is_err());
+        assert!(at(Preset::Crisp, None, Some(1440)).is_err());
+        assert!(at(Preset::Crisp, Some(5120), Some(2880)).is_err());
+        assert!(at(Preset::Crisp, Some(300), Some(1080)).is_err());
+        // custom keeps its own numbers
+        assert_eq!(
+            at(Preset::Custom, Some(2560), Some(1440)),
+            Ok([2560, 1440, 30, 9000])
+        );
+    }
 
     #[test]
     fn parses_page_line() {

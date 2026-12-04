@@ -40,6 +40,19 @@ describe('screenshot button', () => {
   });
 });
 
+describe('quality label', () => {
+  it('the tip and the menu show the size the stream runs at', async () => {
+    await render(GhostBar, { props: props({ live: { width: 2560, height: 1440, fps: 60, bitrateKbps: 36000 } }) });
+    await expect.element(page.getByText('Quality: Balanced · 2560×1440')).toBeInTheDocument();
+    (page.getByRole('button', { name: 'Quality' }).element() as HTMLElement).click();
+    await expect.element(page.getByText('2560×1440 · 60 fps · H.264 · 36 Mbps')).toBeInTheDocument();
+  });
+  it('without numbers from hostd it falls back to the preset name', async () => {
+    await render(GhostBar, { props: props() });
+    await expect.element(page.getByText('Quality: Balanced', { exact: true })).toBeInTheDocument();
+  });
+});
+
 describe('mic button', () => {
   it('shows its state and calls onmic', async () => {
     const p = props();

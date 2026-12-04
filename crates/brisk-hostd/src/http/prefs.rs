@@ -113,10 +113,14 @@ pub(super) async fn prefs_put(
         Ok(b) => b,
         Err(r) => return r,
     };
+    let custom = b.preset == Preset::Custom;
+    let keep = |v: Option<u32>| v.filter(|_| custom);
+    // A named preset is saved without numbers (a stream sends this display's size at start), so
+    // only custom numbers are checked.
     let req = StreamReq {
         preset: b.preset,
-        width: b.width,
-        height: b.height,
+        width: keep(b.width),
+        height: keep(b.height),
         fps: b.fps,
         bitrate_kbps: b.bitrate_kbps,
         codec: b.codec,
@@ -126,8 +130,6 @@ pub(super) async fn prefs_put(
     if let Err(e) = req.flags() {
         return err(StatusCode::BAD_REQUEST, &e);
     }
-    let custom = b.preset == Preset::Custom;
-    let keep = |v: Option<u32>| v.filter(|_| custom);
     let e = Entry {
         preset: b.preset,
         codec: b.codec,

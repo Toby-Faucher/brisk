@@ -4,6 +4,7 @@ import { settings } from './settings';
 import { gameKey, pick, without, type GameRef } from './gameId';
 import { hevcSupported } from '../lib/video';
 import { readyFirst } from '../modules/machines/machines';
+import { currentDisplay, type Size } from './display';
 
 /** What hostd keeps per game (camelCase JSON). The custom numbers exist only for `custom`. */
 export type GamePrefs = {
@@ -53,29 +54,45 @@ export function watchPrefs(win: EventTarget = window): () => void {
   return () => win.removeEventListener('focus', onFocus);
 }
 
-/** The one place that decides how a game starts: its saved quality, else the default preset on h264. No game = the Desktop: defaults, no lookup. */
-export function prefsFor(game: GameRef | string | undefined, map: PrefsMap, defaultPreset: Preset): StreamReq {
-  if (game === undefined) return { preset: defaultPreset, codec: 'h264' };
+/** A named preset at `size` (Match my display); custom quality and a null size are left alone (1080p on hostd). */
+export function withDisplay(req: StreamReq, size: Size | null): StreamReq {
+  return req.preset === 'custom' || !size ? req : { ...req, width: size.width, height: size.height };
+}
+
+/** The one place that decides how a game starts. Order: the game's saved custom quality; else its saved
+ *  preset (or the default one) at `size` when Match my display is on; else that preset at 1080p.
+ *  No game = the Desktop: defaults, no lookup. */
+export function prefsFor(game: GameRef | string | undefined, map: PrefsMap, defaultPreset: Preset, size: Size | null = null): StreamReq {
+  if (game === undefined) return withDisplay({ preset: defaultPreset, codec: 'h264' }, size);
   const key = typeof game === 'string' ? game : gameKey(game);
   const p = pick(map, game);
-  if (!p) return { preset: defaultPreset, codec: 'h264', game: key };
+  if (!p) return withDisplay({ preset: defaultPreset, codec: 'h264', game: key }, size);
   const req: StreamReq = { preset: p.preset, codec: p.codec, game: key };
   if (p.preset === 'custom') for (const k of ['width', 'height', 'fps', 'bitrateKbps'] as const) if (p[k] !== undefined) req[k] = p[k];
-  return req;
+  return withDisplay(req, size);
 }
+
+/** The size to send: this display while Match my display is on, else null (1080p). */
+export const matchedSize = (): Size | null => (get(settings).matchDisplay ? currentDisplay() : null);
 
 /** Start a stream (Library click, Resume card, Stream Start). Deps are injectable for tests. */
 export async function startGame(
   game: GameRef | string | undefined,
   notify: (text: string) => void,
-  d: { startStream: (r: StreamReq) => Promise<StreamInfo>; defaultPreset: () => Preset; hevcOk: () => Promise<boolean> } = {
+  d: {
+    startStream: (r: StreamReq) => Promise<StreamInfo>;
+    defaultPreset: () => Preset;
+    hevcOk: () => Promise<boolean>;
+    display?: () => Size | null;
+  } = {
     startStream: api.startStream,
     defaultPreset: () => get(settings).defaultPreset,
     hevcOk: () => hevcSupported(),
+    display: matchedSize,
   },
 ) {
   await readyFirst(); // hub mode: wakes the selected machine first (the overlay shows it)
-  const req = prefsFor(game, get(prefs), d.defaultPreset());
+  const req = prefsFor(game, get(prefs), d.defaultPreset(), d.display?.() ?? null);
   // Only this start falls back; the saved entry stays for a browser that can decode it.
   if (req.codec === 'hevc' && !(await d.hevcOk())) {
     req.codec = 'h264';

@@ -4,7 +4,7 @@
   import type { Codec, Preset, StreamReq } from '../../state/api';
   import Icon from '../../ui/Icon.svelte';
   import { hevcSupported } from '../../lib/video';
-  import { EDGE_PX, HIDE_MS, advancedReq, edgeReveal, type Advanced } from './ghostbar';
+  import { EDGE_PX, HIDE_MS, advancedReq, edgeReveal, qualityLine, qualityName, type Advanced, type Live } from './ghostbar';
   import { settings } from '../../state/settings';
   import type { Upload } from './clipboard';
   import type { PadInfo } from '../../lib/gamepad';
@@ -33,6 +33,7 @@
     onshot,
     onreplay,
     storesShots = false,
+    live = null,
   }: {
     host: string;
     rttMs: number | null;
@@ -60,12 +61,14 @@
     onreplay: () => void;
     /** The game's machine also keeps the screenshot (emulator games). */
     storesShots?: boolean;
+    /** What the stream really runs at (size, fps, bitrate), from hostd. */
+    live?: Live | null;
   } = $props();
 
-  const PRESETS: { id: Preset; label: string; mbps: number }[] = [
-    { id: 'fast', label: 'Fast', mbps: 10 },
-    { id: 'balanced', label: 'Balanced', mbps: 20 },
-    { id: 'crisp', label: 'Crisp', mbps: 40 },
+  const PRESETS: { id: Preset; label: string }[] = [
+    { id: 'fast', label: 'Fast' },
+    { id: 'balanced', label: 'Balanced' },
+    { id: 'crisp', label: 'Crisp' },
   ];
 
   let bar: HTMLElement;
@@ -141,8 +144,6 @@
     await onforget();
     qualityBtn?.focus(); // the Forget button is gone now
   };
-  const current = $derived(PRESETS.find((p) => p.id === preset));
-  const codecName = $derived(codec === 'hevc' ? 'HEVC' : 'H.264');
 </script>
 
 <div
@@ -182,7 +183,7 @@
     <Icon name="clip" /><span class="tip">Clipboard · drop files</span>
   </button>
   <button class="ic" aria-expanded={menu === 'quality'} aria-label="Quality" bind:this={qualityBtn} onclick={() => toggle('quality')} style="color:var(--c-agent)">
-    <Icon name="quality" /><span class="tip">Quality: {current?.label ?? 'Custom'}</span>
+    <Icon name="quality" /><span class="tip">Quality: {qualityName(preset, live)}</span>
   </button>
   <button class="ic" aria-label="Screenshot" onclick={onshot} style="color:var(--c-stream)">
     <Icon name="shot" /><span class="tip">Screenshot{storesShots ? ' · kept with the game' : ''} · Ctrl+Alt+S</span>
@@ -209,7 +210,7 @@
         {/each}
         <button class="chip" aria-pressed={advanced || preset === 'custom'} aria-expanded={advanced} onclick={() => (advanced = !advanced)}>Advanced…</button>
       </div>
-      <p class="mono muted line">{current ? `1080p · 60 fps · ${codecName} · ${current.mbps} Mbps` : `custom · ${codecName}`}</p>
+      <p class="mono muted line">{qualityLine(preset, codec, live)}</p>
       <!-- The live region is always rendered (empty first) so the screen reader announces the text when it appears. -->
       <p class="line muted saved">
         <span role="status" aria-live="polite">{savedFor ? `Saved for ${savedFor}` : ''}</span>

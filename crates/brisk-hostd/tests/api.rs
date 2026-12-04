@@ -708,6 +708,15 @@ async fn preset_maps_to_flags() {
             r#"{"preset":"custom","width":1280,"height":720,"fps":120,"bitrateKbps":15000}"#,
             "--width 1280 --height 720 --fps 120 --bitrate-kbps 15000",
         ),
+        // Match my display: a named preset at the page's size, bitrate scaled by pixel count
+        (
+            r#"{"preset":"balanced","width":2560,"height":1440}"#,
+            "--width 2560 --height 1440 --fps 60 --bitrate-kbps 36000",
+        ),
+        (
+            r#"{"preset":"fast","width":2560,"height":1440,"fps":144,"bitrateKbps":90000}"#,
+            "--width 2560 --height 1440 --fps 60 --bitrate-kbps 18000",
+        ),
     ] {
         let (st, v) = r.call("POST", "/api/stream", req).await;
         assert_eq!(st, StatusCode::OK, "{v}");
@@ -720,6 +729,8 @@ async fn preset_maps_to_flags() {
         r#"{"preset":"custom","width":1280,"height":720,"fps":500,"bitrateKbps":15000}"#,
         r#"{"preset":"custom","width":100,"height":720,"fps":60,"bitrateKbps":15000}"#,
         r#"{"preset":"turbo"}"#,
+        r#"{"preset":"balanced","width":2560}"#,
+        r#"{"preset":"balanced","width":5120,"height":2880}"#,
         "not json",
     ] {
         assert_eq!(
