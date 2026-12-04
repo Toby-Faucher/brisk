@@ -811,6 +811,31 @@ tree and runs `swaymsg '[con_id=N] focus, fullscreen enable'`; no window or no s
   prompt and clipboard permission while pointer-locked/fullscreen, and HEVC clip playback (headless Chromium
   has no HEVC decoder: the HEVC MP4 loads with duration 3 s but 0x0 video; ffmpeg decodes it clean).
 
+## Esc and on-screen keys
+- Chrome takes Esc: a tap leaves Pointer Lock and fullscreen. On the Stream page a click that captures the stream now
+  also goes fullscreen and calls `navigator.keyboard.lock(LOCK_KEYS)` (`modules/stream/keylock.ts`; the click is the
+  gesture Chrome wants, caught in the capture phase before input.ts asks for Pointer Lock). The Fullscreen button does the same.
+- Locked keys (`LOCK_KEYS`): Escape, Tab, MetaLeft/Right, AltLeft/Right, ContextMenu, F1 to F12, KeyA to KeyZ, Digit0 to 9,
+  ArrowLeft/Right, Backspace, BrowserBack/Forward. So Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, Ctrl+1..9, F5, F11, F12, Alt+Left and
+  the Windows key reach the game. The lock only works in fullscreen. Ctrl+Alt+Del and other keys the OS keeps never reach
+  the page; whether Alt+Tab does depends on the OS. Ctrl+Alt+S and Ctrl+Alt+R stay Brisk's (screenshot, clip).
+- With the lock on, input.ts sends a tap on Esc to the host as a down and up when the key comes back up (`escToHost`).
+  Holding Esc 0.8 s frees the mouse (the ring) and sends nothing; Chrome leaves fullscreen after a longer hold.
+  The first time a capture locks the keys a toast says "Hold Esc to release the mouse" (localStorage `brisk.escHint`).
+- No Keyboard Lock (Firefox, Safari) or fullscreen refused: the capture still goes fullscreen where it can, a tap on Esc
+  frees the mouse as before, and one toast per page load says to send Esc from the top bar.
+- Ghost bar: an **Esc** button (down on press, up on release) and **On-screen keys**: Esc, Tab, Enter, Backspace, Space,
+  arrows, PgUp/PgDn, Home/End, Del, F1 to F12, and "All keys" for a US QWERTY board (`modules/stream/osk.ts`,
+  `KeysPanel.svelte`). Keys go by `KeyboardEvent.code` through `StreamSession.key` to the same input stream as physical keys.
+  Shift, Ctrl, Alt and Win are sticky: a tap holds it until the next key is up. Pointer events, so touch works; a touch
+  within 32 px of the top shows the bar. Enter or Space on a focused key is a tap.
+- Controller: Back + Start held 0.6 s opens or closes the keys (and frees the mouse). While they are open the page reads
+  the pads (d-pad or left stick moves, A holds the key, B closes) and the host sees every pad at rest. The chord itself
+  does reach the game while it is held.
+- Tests: `keylock.test.ts`, `osk.test.ts`, `input.test.ts` (Esc tap, hold, no lock), `gamepad.test.ts` (held pads),
+  `keylock.browser.test.ts` (real fullscreen, stubbed lock, no `navigator.keyboard`), `GhostBar.browser.test.ts`,
+  `KeysPanel.browser.test.ts` (controller).
+
 ## Env vars
 Every variable is in [env.md](env.md).
 

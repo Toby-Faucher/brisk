@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import GhostBar from './GhostBar.svelte';
 import Toasts, { toast } from '../../shell/Toasts.svelte';
@@ -23,6 +23,7 @@ const props = (extra = {}) => ({
   ondisconnect: vi.fn(),
   onshot: vi.fn(),
   onreplay: vi.fn(),
+  onkey: vi.fn(),
   ...extra,
 });
 
@@ -75,5 +76,108 @@ describe('toast with a thumbnail', () => {
     expect(img.getAttribute('alt')).toBe('');
     expect(img.src.startsWith('blob:')).toBe(true);
     expect(document.querySelector('.toasts')?.getAttribute('aria-live')).toBe('polite');
+  });
+});
+
+/** A pointer event as a finger or mouse sends it (the bar is parked off screen, so no real clicks). */
+const pointer = (el: Element, type: string, pointerType = 'mouse') =>
+  el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, pointerType }));
+
+describe('Esc button', () => {
+  it('sends Esc down on press and up on release, by mouse or touch', async () => {
+    const p = props();
+    await render(GhostBar, { props: p });
+    const esc = page.getByRole('button', { name: 'Send Esc' }).element();
+    for (const kind of ['mouse', 'touch']) {
+      pointer(esc, 'pointerdown', kind);
+      expect(p.onkey).toHaveBeenLastCalledWith('Escape', true, 0);
+      pointer(esc, 'pointerup', kind);
+      expect(p.onkey).toHaveBeenLastCalledWith('Escape', false, 0);
+    }
+    expect(p.onkey).toHaveBeenCalledTimes(4);
+  });
+  it('a click after the pointer press sends nothing more; Enter on the focused button is one tap', async () => {
+    const p = props();
+    await render(GhostBar, { props: p });
+    const esc = page.getByRole('button', { name: 'Send Esc' }).element() as HTMLElement;
+    pointer(esc, 'pointerdown');
+    pointer(esc, 'pointerup');
+    esc.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(p.onkey).toHaveBeenCalledTimes(2);
+    esc.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(p.onkey.mock.calls.slice(2)).toEqual([
+      ['Escape', true, 0],
+      ['Escape', false, 0],
+    ]);
+  });
+  it('a pointer cancel (the touch turned into a scroll) still lets go', async () => {
+    const p = props();
+    await render(GhostBar, { props: p });
+    const esc = page.getByRole('button', { name: 'Send Esc' }).element();
+    pointer(esc, 'pointerdown', 'touch');
+    pointer(esc, 'pointercancel', 'touch');
+    expect(p.onkey.mock.calls).toEqual([
+      ['Escape', true, 0],
+      ['Escape', false, 0],
+    ]);
+  });
+  it('the capture tip says how to get the mouse back', async () => {
+    await render(GhostBar, { props: props() });
+    await expect.element(page.getByText('Capture keyboard and mouse · hold Esc to release')).toBeInTheDocument();
+  });
+});
+
+describe('on-screen keys', () => {
+  const open = async (p = props()) => {
+    const r = await render(GhostBar, { props: p });
+    (page.getByRole('button', { name: 'On-screen keys' }).element() as HTMLElement).click();
+    await expect.element(page.getByRole('dialog', { name: 'On-screen keys' })).toBeInTheDocument();
+    return { p, r };
+  };
+  const key = (name: string) => page.getByRole('button', { name, exact: true }).element();
+
+  it('F5 and the arrows send down and up; Ctrl is sticky for the next key', async () => {
+    const { p } = await open();
+    pointer(key('F5'), 'pointerdown', 'touch');
+    pointer(key('F5'), 'pointerup', 'touch');
+    (page.getByRole('button', { name: 'All keys' }).element() as HTMLElement).click();
+    await expect.element(page.getByRole('button', { name: 'Ctrl (ControlLeft)' })).toBeInTheDocument();
+    const ctrl = key('Ctrl (ControlLeft)');
+    pointer(ctrl, 'pointerdown');
+    pointer(ctrl, 'pointerup');
+    await expect.element(page.getByRole('button', { name: 'Ctrl (ControlLeft)' })).toHaveAttribute('aria-pressed', 'true');
+    pointer(key('C (KeyC)'), 'pointerdown');
+    pointer(key('C (KeyC)'), 'pointerup');
+    expect(p.onkey.mock.calls).toEqual([
+      ['F5', true, 0],
+      ['F5', false, 0],
+      ['ControlLeft', true, 2],
+      ['KeyC', true, 2],
+      ['KeyC', false, 2],
+      ['ControlLeft', false, 0],
+    ]);
+  });
+
+  it('closing the panel lets go of a held modifier', async () => {
+    const { p } = await open();
+    (page.getByRole('button', { name: 'All keys' }).element() as HTMLElement).click();
+    await expect.element(page.getByRole('button', { name: 'Shift (ShiftLeft)' })).toBeInTheDocument();
+    pointer(key('Shift (ShiftLeft)'), 'pointerdown');
+    (page.getByRole('button', { name: 'Close' }).element() as HTMLElement).click();
+    await expect.element(page.getByRole('dialog', { name: 'On-screen keys' })).not.toBeInTheDocument();
+    expect(p.onkey.mock.calls).toEqual([
+      ['ShiftLeft', true, 1],
+      ['ShiftLeft', false, 0],
+    ]);
+  });
+
+  it('opens from the page (controller chord) through keysOpen', async () => {
+    const p = props();
+    const r = await render(GhostBar, { props: p });
+    expect(document.querySelector('[aria-label="On-screen keys"][role="dialog"]')).toBeNull();
+    await r.rerender({ ...p, keysOpen: true });
+    await expect.element(page.getByRole('dialog', { name: 'On-screen keys' })).toBeInTheDocument();
+    expect(page.getByRole('button', { name: 'On-screen keys' }).element().getAttribute('aria-expanded')).toBe('true');
   });
 });

@@ -195,8 +195,8 @@ Page (`web/src/lib/input.ts`):
 - **Escape is never sent.** While locked, Chrome leaves Pointer Lock on Escape itself; the page
   then also drops keyboard focus and releases everything. Without the lock (keyboard-only focus),
   Escape drops focus. So Escape always gets you out. Limit: no Escape reaches the host in M2 (Big
-  Picture "back" is Backspace or B on a controller). [CALL] for Toby: a different release combo
-  if a game needs Escape.
+  Picture "back" is Backspace or B on a controller). Since then: with Keyboard Lock in fullscreen
+  a tap on Esc does reach the host, and the ghost bar can send it (ui-notes.md, "Esc and on-screen keys").
 - Motion is summed and sent at most every 8 ms (`FLUSH_MS`): a 1 kHz mouse is 125 messages a
   second. Motion is also flushed before any key or button so order holds. If the stream's
   writer is backed up (`desiredSize <= 0`), motion and wheel are dropped (`dropped`), keys and

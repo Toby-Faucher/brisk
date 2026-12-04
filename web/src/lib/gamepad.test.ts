@@ -483,6 +483,26 @@ describe('attachGamepads', () => {
     close();
   });
 
+  it('held: the page reads the pads, so the host sees them at rest', () => {
+    const { s, list, take } = rig();
+    const e = env();
+    let held = false;
+    let close!: () => void;
+    attachGamepads(s, { ...e, held: () => held }, new Promise<void>((r) => (close = r)));
+    list.pads[0]!.press(0);
+    vi.advanceTimersByTime(POLL_MS);
+    expect(take()).toEqual([[KIND_GAMEPAD, 0, { ...N, buttons: 0x1000 }]]);
+    held = true;
+    vi.advanceTimersByTime(POLL_MS);
+    expect(take(), 'released').toEqual([[KIND_GAMEPAD, 0, N]]);
+    vi.advanceTimersByTime(200);
+    expect(take(), 'and quiet while held').toEqual([]);
+    held = false;
+    vi.advanceTimersByTime(POLL_MS);
+    expect(take()).toEqual([[KIND_GAMEPAD, 0, { ...N, buttons: 0x1000 }]]);
+    close();
+  });
+
   it('a transport that closes with an error still stops, without an unhandled rejection', async () => {
     const { s, take } = rig();
     const e = env();
