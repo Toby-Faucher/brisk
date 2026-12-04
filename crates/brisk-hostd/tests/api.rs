@@ -831,10 +831,19 @@ async fn a_bridge_that_dies_puts_the_output_back() {
         .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(r.output_cmds(), ["HDMI-A-3 mode 2560x1440@59.951Hz"]);
-    let back =
-        || r.output_cmds().last().map(String::as_str) == Some("HDMI-A-3 mode 1920x1080@60.000Hz");
-    assert!(eventually(back).await, "{:?}", r.output_cmds());
-    assert!(!r.data.join("output-restore.json").exists());
+    // The bridge's exit is noticed by a background task, which runs the mode command first and
+    // deletes the restore file after it: wait for both, not just the command.
+    let restore = r.data.join("output-restore.json");
+    let back = || {
+        r.output_cmds().last().map(String::as_str) == Some("HDMI-A-3 mode 1920x1080@60.000Hz")
+            && !restore.exists()
+    };
+    assert!(
+        eventually(back).await,
+        "{:?}, restore file left: {}",
+        r.output_cmds(),
+        restore.exists()
+    );
 }
 
 #[tokio::test]
