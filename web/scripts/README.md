@@ -4,6 +4,9 @@ Check scripts for the UI. Run them from `web/`. None are part of `npm run ci` (t
 Most drive headless Chrome with `playwright-core` and print PASS/FAIL. They find it through `browser.mjs`: the
 chrome-headless-shell for the revision in `playwright-core/browsers.json`, or the path in `BRISK_CHROMIUM` when set.
 The browser tests (`vitest.config.ts`) use the same helper.
+On NixOS (bawn) Playwright's own headless shell will not start (`libglib-2.0.so.0: cannot open shared object file`).
+Point `BRISK_CHROMIUM` at the system Chromium instead, for example `BRISK_CHROMIUM=$(readlink -f $(which chromium))`
+or the `bin/chromium` of a `chromium` store path. `scripts/check.sh browser` then runs the browser tests with it.
 Biome lints every script. `npm run check` type-checks the ones that start with `// @ts-check` (the helpers,
 `gen-spring-tokens.mjs` and `axe-check.mjs` so far); add it to a script once its JSDoc is in place.
 The "preview" scripts need `npx astro preview --host 127.0.0.1 --port <port> &` running first (build with `npm run build`);
