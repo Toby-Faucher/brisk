@@ -15,6 +15,7 @@ import {
   modifiers,
   moveFrame,
   scrollFrame,
+  sendCode,
   wheelUnits,
 } from './input';
 
@@ -292,12 +293,55 @@ describe('attach', () => {
     expect(k.defaultPrevented).toBe(true);
   });
 
-  it('never sends Escape (the browser leaves pointer lock on it)', () => {
+  it('never sends Escape without the key lock (the browser leaves pointer lock on it)', () => {
     const { win, lock, out } = setup();
     lock();
     win.dispatchEvent(ev('keydown', { code: 'Escape' }));
     win.dispatchEvent(ev('keyup', { code: 'Escape' }));
     expect(out).toEqual([]);
+  });
+
+  describe('Escape with the key lock on', () => {
+    const lockedSetup = (on = true) => {
+      const e = env();
+      const { s, out } = sender();
+      attach(s, { ...e, escToHost: () => on }, new Promise(() => {}));
+      e.lock();
+      return { ...e, out };
+    };
+
+    it('a tap goes to the host as down then up, on release', () => {
+      const { win, out } = lockedSetup();
+      const d = ev('keydown', { code: 'Escape', repeat: false });
+      win.dispatchEvent(d);
+      win.dispatchEvent(ev('keydown', { code: 'Escape', repeat: true }));
+      expect(out, 'nothing until the key is up: it may be a hold').toEqual([]);
+      expect(d.defaultPrevented).toBe(true);
+      win.dispatchEvent(ev('keyup', { code: 'Escape' }));
+      expect(out).toEqual([[...keyFrame(0x1b, true, 0)], [...keyFrame(0x1b, false, 0)]]);
+    });
+
+    it('a hold that frees the mouse sends nothing', () => {
+      const { win, doc, out } = lockedSetup();
+      win.dispatchEvent(ev('keydown', { code: 'Escape', repeat: false }));
+      doc.pointerLockElement = null; // the page's hold-Esc let go of the lock
+      doc.dispatchEvent(ev('pointerlockchange'));
+      win.dispatchEvent(ev('keyup', { code: 'Escape' }));
+      expect(out).toEqual([]);
+    });
+
+    it('a keyup with no keydown seen (pressed before capture) sends nothing', () => {
+      const { win, out } = lockedSetup();
+      win.dispatchEvent(ev('keyup', { code: 'Escape' }));
+      expect(out).toEqual([]);
+    });
+
+    it('the lock turned off (fullscreen left) sends nothing', () => {
+      const { win, out } = lockedSetup(false);
+      win.dispatchEvent(ev('keydown', { code: 'Escape', repeat: false }));
+      win.dispatchEvent(ev('keyup', { code: 'Escape' }));
+      expect(out).toEqual([]);
+    });
   });
 
   it('mouse motion, buttons and wheel only while locked', () => {
@@ -380,5 +424,17 @@ describe('attach', () => {
     close();
     await vi.runAllTimersAsync();
     expect(x.out).toEqual(released);
+  });
+});
+
+describe('sendCode (on-screen keys)', () => {
+  it('sends a known code with its modifiers and refuses an unknown one', () => {
+    const out: number[][] = [];
+    const s = new InputSender((f) => (out.push([...f]), true));
+    expect(sendCode(s, 'F5', true, 2)).toBe(true);
+    expect(sendCode(s, 'F5', false, 2)).toBe(true);
+    expect(sendCode(s, 'NoSuchKey', true)).toBe(false);
+    expect(out).toEqual([[...keyFrame(0x74, true, 2)], [...keyFrame(0x74, false, 2)]]);
+    s.releaseAll();
   });
 });

@@ -26,6 +26,8 @@
   import { clipInWorker, download, fileName, reserveHotkeys, screenshot } from './capture';
   import { keepAwake } from './wakelock';
   import { keepShot } from './hostShot';
+  import { enterPlay, pageEnv, releaseKeys } from './keylock';
+  import { padChord } from './osk';
   import GhostBar from './GhostBar.svelte';
   import StatsCard from './StatsCard.svelte';
 
@@ -40,7 +42,7 @@
     startAudio: (t, ctx, out, onPacket) => startAudio(t as WebTransport, ctx as AudioContext, workletUrl, out as unknown as AudioNode, onPacket),
     startMic: (t) => startMic(t as WebTransport, micWorkletUrl),
     replaySeconds: () => get(settings).replaySeconds,
-    startInput: (t, c, onpads) => startInput(t as WebTransport, c, onpads),
+    startInput: (t, c, onpads) => startInput(t as WebTransport, c, onpads, { escToHost: () => kbLocked, padsToPage: () => keysOpen }),
     canvas: () => {
       const c = document.createElement('canvas');
       c.id = 'video';
@@ -79,8 +81,20 @@
   let captured = $state(false);
   let starting = $state(false);
   let hold = $state<Hold>({ progress: 0, fired: false });
-  let kbLocked = false;
+  let kbLocked = false; // Keyboard Lock holds Esc (and LOCK_KEYS): a tap on Esc goes to the game
+  let keysOpen = $state(false); // the on-screen keys; the controller drives them while open
   let destroyed = false;
+  const HINT_KEY = 'brisk.escHint';
+  /** True if `key` was already set in localStorage; sets it. Without storage: true (no repeat nagging). */
+  function seen(key: string) {
+    try {
+      if (localStorage.getItem(key)) return true;
+      localStorage.setItem(key, '1');
+      return false;
+    } catch {
+      return true;
+    }
+  }
   let stage: HTMLElement;
 
   async function boot() {
@@ -217,15 +231,26 @@
     } else c.click(); // input.ts: the click focuses the canvas and asks for Pointer Lock
   }
 
-  async function fullscreen() {
-    if (document.fullscreenElement) return void document.exitFullscreen();
-    await document.documentElement.requestFullscreen().catch(() => {});
-    // Keyboard Lock: Esc goes to the page (hold Esc releases), not to Chrome.
-    const kb = (navigator as Navigator & { keyboard?: { lock(keys?: string[]): Promise<void> } }).keyboard;
-    let why = kb ? '' : 'this browser has no Keyboard Lock';
-    kbLocked = !!kb && (await kb.lock(['Escape']).then(() => true, (e: Error) => ((why = e?.message || e?.name || 'refused'), false)));
-    if (!document.fullscreenElement) why ||= 'fullscreen did not start (use this button, not F11)';
-    toast(kbLocked ? 'Fullscreen: hold Esc to get your mouse back' : `Esc lock is off (${why}): a tap on Esc will free the mouse`, { error: !kbLocked });
+  // Said once per page load: a lock that failed, so the user knows why Esc frees the mouse.
+  let lockWarned = false;
+  /** Fullscreen with Keyboard Lock. Inside a click only (Chrome wants a gesture for fullscreen). */
+  async function play(fromButton: boolean) {
+    const r = await enterPlay(pageEnv());
+    kbLocked = r.locked;
+    if (r.locked) {
+      // The first time (per browser) a capture locks the keys, say how to get the mouse back.
+      if (fromButton) toast('Fullscreen: Esc goes to the game. Hold Esc to release the mouse');
+      else if (!seen(HINT_KEY)) toast('Hold Esc to release the mouse. A tap on Esc goes to the game', { ms: 6000 });
+      return;
+    }
+    if (!fromButton && lockWarned) return;
+    lockWarned = true;
+    toast(`Esc lock is off (${r.why}): a tap on Esc frees the mouse. Send Esc from the top bar instead`, { error: fromButton });
+  }
+
+  function fullscreen() {
+    if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
+    void play(true);
   }
 
   const clipboardSync = $derived($settings.clipboardSync);
@@ -275,18 +300,29 @@
     };
     // Reserved hotkeys, in the capture phase so input.ts (window, bubble phase) never sees them.
     const unhot = reserveHotkeys(window, () => page === 'session', (k) => void (k === 'shot' ? shot() : saveReplay()));
-    let hinted = false;
     const cap = () => {
       captured = !!document.pointerLockElement || document.activeElement?.id === 'video';
-      // Outside page fullscreen Chrome frees the mouse on a plain Esc tap and nothing can stop it.
-      if (document.pointerLockElement && !document.fullscreenElement && !hinted) {
-        hinted = true;
-        toast('Esc frees the mouse here. Use Fullscreen in the top bar and you hold Esc instead.');
-      }
+    };
+    // A click that captures the stream also goes fullscreen with the keys locked (the click is the
+    // gesture Chrome wants). Capture phase: before input.ts asks for Pointer Lock on the same click.
+    const captureClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.id !== 'video' || document.pointerLockElement || page !== 'session') return;
+      if (document.fullscreenElement && kbLocked) return;
+      void play(false);
     };
     const fs = () => {
       if (!document.fullscreenElement) kbLocked = false;
     };
+    // Controller: Back + Start held opens or closes the on-screen keys (and frees the mouse for them).
+    const chord = padChord();
+    const padTimer = setInterval(() => {
+      if (page !== 'session' || !$pads.length || !document.hasFocus()) return;
+      const t = performance.now();
+      const fired = (navigator.getGamepads?.() ?? []).map((p) => chord(p, t)).some(Boolean); // every pad, each its own hold
+      if (!fired) return;
+      keysOpen = !keysOpen;
+      if (keysOpen && document.pointerLockElement) document.exitPointerLock();
+    }, 50);
     const clipFocus = () => void clip.focus();
     // Drag and drop of files from the laptop (needs a free pointer: not while it is locked).
     const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
@@ -322,6 +358,7 @@
     on(window, 'focus', clipFocus);
     on(document, 'visibilitychange', clipFocus);
     on(document, 'pointerlockchange', clipFocus);
+    on(document, 'click', captureClick, { capture: true });
     on(window, 'keydown', down);
     on(window, 'keyup', up);
     on(document, 'pointerlockchange', cap);
@@ -353,7 +390,9 @@
       uploads.cancel();
       off();
       cancelAnimationFrame(raf);
+      clearInterval(padTimer);
       unhot();
+      releaseKeys(pageEnv());
       if (document.pointerLockElement) document.exitPointerLock();
       if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     };
@@ -389,6 +428,8 @@
       storesShots={storesShots(findGame($games?.games ?? [], appid) ?? { appid: 0 })}
       onreplay={saveReplay}
       live={running}
+      onkey={(code, down, mods) => void session.key(code, down, mods)}
+      bind:keysOpen
     />
     {#if statsOn}<StatsCard stats={$stats} path={$host?.path === 'relay' ? 'Relay' : $host?.path === 'direct' ? 'Direct' : null} />{/if}
     {#if $phase === 'connecting'}

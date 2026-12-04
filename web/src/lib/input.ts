@@ -6,9 +6,12 @@
 // layout is the host's), as Windows virtual-key codes. The mouse is relative, under Pointer Lock.
 //
 // Capture: a click on the canvas focuses it and asks for Pointer Lock. Keys are sent while the
-// canvas has focus; motion, buttons and wheel only while locked. Escape is never sent: Chrome
-// leaves Pointer Lock on Escape itself, and the page then also drops focus, so Escape always
-// gets the user out. Everything held is released on blur, a hidden tab, pagehide, lock loss and
+// canvas has focus; motion, buttons and wheel only while locked. Escape is the way out, so it
+// is only sent when the page says the keys are locked (`escToHost`, Keyboard Lock in fullscreen:
+// modules/stream/keylock.ts). Then a tap goes to the game as a down and up on release, while a
+// long hold frees the mouse (the page's hold-Esc) and sends nothing. Without the lock Chrome leaves
+// Pointer Lock on Escape itself, and the page then also drops focus. On-screen keys come in through
+// `Input.key`. Everything held is released on blur, a hidden tab, pagehide, lock loss and
 // transport close (the bridge also releases what is held when its stream ends).
 //
 // Gamepads (gamepad.ts) write on the same stream; the bridge sends rumble back on it.
@@ -89,6 +92,8 @@ function table(): Record<string, number> {
     IntlBackslash: 0xe2,
   });
 }
+
+const VK_ESCAPE = 0x1b;
 
 /// `KeyboardEvent.code` -> Windows virtual-key code (what Moonlight sends; left/right modifiers
 /// distinct, like moonlight-qt).
@@ -230,13 +235,17 @@ export interface InputEnv {
   canvas: EventTarget & { requestPointerLock(): unknown; focus(): void; blur(): void };
   doc: EventTarget & { pointerLockElement: unknown; activeElement: unknown; visibilityState: string };
   win: EventTarget;
+  /// True while Keyboard Lock holds Escape for the page: a tap on Esc then goes to the host.
+  escToHost?: () => boolean;
 }
 
 /// Wires page events to `s` until `closed` settles (then removes its listeners).
-export function attach(s: InputSender, { canvas, doc, win }: InputEnv, closed: Promise<unknown>) {
+export function attach(s: InputSender, { canvas, doc, win, escToHost = () => false }: InputEnv, closed: Promise<unknown>) {
   const locked = () => doc.pointerLockElement === canvas;
   const captured = () => locked() || doc.activeElement === canvas;
+  let escDown = false; // an Esc press that may become a tap for the host
   const leave = () => {
+    escDown = false;
     s.releaseAll();
     if (doc.activeElement === canvas) canvas.blur();
   };
@@ -260,7 +269,16 @@ export function attach(s: InputSender, { canvas, doc, win }: InputEnv, closed: P
   const key = (down: boolean) => (e: KeyboardEvent) => {
     if (!captured()) return;
     if (e.code === 'Escape') {
-      if (!locked()) leave(); // without Pointer Lock, Escape is the way out of capture
+      if (!locked()) return void leave(); // without Pointer Lock, Escape is the way out of capture
+      if (!escToHost()) return; // Chrome leaves the lock on its own
+      e.preventDefault();
+      if (down) escDown ||= !e.repeat;
+      else if (escDown) {
+        // Released before the hold freed the mouse: a tap for the game.
+        escDown = false;
+        s.key(VK_ESCAPE, true, modifiers(e));
+        s.key(VK_ESCAPE, false, modifiers(e));
+      }
       return;
     }
     const vk = CODE_TO_VK[e.code];
@@ -305,16 +323,39 @@ export function attach(s: InputSender, { canvas, doc, win }: InputEnv, closed: P
   closed.then(stop, stop); // a failed close too, without an unhandled rejection
 }
 
+/// Sends `code` on `s` as a key down or up; false (nothing sent) for an unknown code.
+export function sendCode(s: InputSender, code: string, down: boolean, mods = 0): boolean {
+  const vk = CODE_TO_VK[code];
+  if (vk === undefined) return false;
+  s.key(vk, down, mods);
+  return true;
+}
+
 export interface Input {
   stats: InputStats;
   /// Key-ups and button-ups for everything held, and every pad removed, sent before the page
   /// closes the transport.
   release(): void;
+  /// One key by `KeyboardEvent.code`, from the on-screen keys (sent whether or not the canvas has
+  /// capture). False for a code with no virtual-key code.
+  key(code: string, down: boolean, mods?: number): boolean;
+}
+
+export interface InputOpts {
+  /// See `InputEnv.escToHost`.
+  escToHost?: () => boolean;
+  /// True while the page itself reads the pads (on-screen keys): the host sees them at rest.
+  padsToPage?: () => boolean;
 }
 
 /// Opens the input stream on `transport`, captures input on `canvas` and polls gamepads;
 /// `onpads` hears which pads are attached.
-export async function startInput(transport: WebTransport, canvas: HTMLCanvasElement, onpads?: (p: PadInfo[]) => void): Promise<Input> {
+export async function startInput(
+  transport: WebTransport,
+  canvas: HTMLCanvasElement,
+  onpads?: (p: PadInfo[]) => void,
+  opts: InputOpts = {},
+): Promise<Input> {
   const stream = await transport.createBidirectionalStream();
   const w = stream.writable.getWriter();
   // Keys, buttons and pad button changes always go; motion, wheel and stick-only pad frames are
@@ -326,9 +367,10 @@ export async function startInput(transport: WebTransport, canvas: HTMLCanvasElem
   };
   const s = new InputSender(write);
   canvas.tabIndex = 0;
-  attach(s, { canvas, doc: document, win: window }, transport.closed);
+  attach(s, { canvas, doc: document, win: window, escToHost: opts.escToHost }, transport.closed);
   const pads = new GamepadSender(write, () => navigator.getGamepads(), onpads);
-  attachGamepads(pads, { doc: document, win: window, raf: requestAnimationFrame, caf: cancelAnimationFrame }, transport.closed);
+  const padEnv = { doc: document, win: window, raf: requestAnimationFrame, caf: cancelAnimationFrame, held: opts.padsToPage };
+  attachGamepads(pads, padEnv, transport.closed);
   void (async () => {
     const split = new FrameSplitter();
     const r = stream.readable.getReader();
@@ -344,5 +386,6 @@ export async function startInput(transport: WebTransport, canvas: HTMLCanvasElem
       s.releaseAll();
       pads.detachAll();
     },
+    key: (code, down, mods = 0) => sendCode(s, code, down, mods),
   };
 }

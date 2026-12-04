@@ -53,7 +53,7 @@ export interface Deps {
   startMic?(t: Transport): Promise<{ stop(): void }>;
   /** Replay buffer length, read at each connect; 0 or absent = off. */
   replaySeconds?(): number;
-  startInput(t: Transport, c: Canvas, onpads: (p: PadInfo[]) => void): Promise<{ release(): void }>;
+  startInput(t: Transport, c: Canvas, onpads: (p: PadInfo[]) => void): Promise<InputLike>;
   /** A fresh canvas per connection, so the old connection's input listeners see a dead element. */
   canvas(): Canvas;
   notify(text: string, error?: boolean): void;
@@ -64,12 +64,15 @@ export interface Deps {
   sample?(started: number, elapsedS: number | null, delayMs: number, fps: number, mbps: number): void;
 }
 
+/** The parts of lib/input.ts's Input the session uses. */
+type InputLike = { release(): void; key?(code: string, down: boolean, mods?: number): boolean };
+
 type Conn = {
   t: Transport;
   ctx: Ctx;
   gain?: Gain;
   video?: { stats: VideoStats };
-  input?: { release(): void };
+  input?: InputLike;
   replay?: Replay;
   mic?: { stop(): void };
   ours: boolean;
@@ -109,6 +112,11 @@ export class StreamSession {
   private volume = 1;
 
   constructor(private d: Deps) {}
+
+  /** One key (`KeyboardEvent.code`) to the host from the on-screen keys; false when no input stream is open. */
+  key(code: string, down: boolean, mods = 0): boolean {
+    return this.conn?.input?.key?.(code, down, mods) ?? false;
+  }
 
   /** Connect to a live stream. Resolves once connected or once it gave up. */
   async connect(info: StreamInfo) {

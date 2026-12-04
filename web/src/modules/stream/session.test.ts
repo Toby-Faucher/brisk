@@ -166,6 +166,23 @@ describe('StreamSession', () => {
     expect(f.deps.open).toHaveBeenCalledTimes(2); // the old transport closing is ours: no retry
   });
 
+  it('on_screen_keys_go_to_the_live_input_only', async () => {
+    const key = vi.fn(() => true);
+    const f = fakeDeps({ startInput: async () => ({ release: vi.fn(), key }) });
+    const s = new StreamSession(f.deps);
+    expect(s.key('Escape', true), 'nothing connected').toBe(false);
+    await s.connect(LIVE);
+    await flush();
+    expect(s.key('Escape', true)).toBe(true);
+    expect(s.key('Escape', false, 2)).toBe(true);
+    expect(key.mock.calls).toEqual([
+      ['Escape', true, 0],
+      ['Escape', false, 2],
+    ]);
+    s.disconnect();
+    expect(s.key('Escape', true)).toBe(false);
+  });
+
   it('leaving_page_disconnects_and_releases_keys', async () => {
     const f = fakeDeps();
     const s = new StreamSession(f.deps);

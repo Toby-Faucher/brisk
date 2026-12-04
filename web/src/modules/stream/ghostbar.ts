@@ -3,6 +3,8 @@
 import type { Codec, Preset, StreamInfo, StreamReq } from '../../state/api';
 export const EDGE_PX = 4;
 export const HIDE_MS = 600;
+/** A touch this close to the top shows the bar. */
+export const TOUCH_EDGE_PX = 32;
 const HOLD_MS = 800;
 
 /** Is the bar visible? `sinceLeaveMs`: time since the pointer left the bar (caller's clock). */

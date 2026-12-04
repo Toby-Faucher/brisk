@@ -290,12 +290,14 @@ export interface GamepadEnv {
   win: EventTarget;
   raf: (f: () => void) => number;
   caf: (h: number) => void;
+  /// True while the page reads the pads itself (the on-screen keys): pads are held at rest.
+  held?: () => boolean;
 }
 
 /// Polls pads into `s` until `closed` settles, then detaches them.
-export function attachGamepads(s: GamepadSender, { doc, win, raf, caf }: GamepadEnv, closed: Promise<unknown>) {
+export function attachGamepads(s: GamepadSender, { doc, win, raf, caf, held = () => false }: GamepadEnv, closed: Promise<unknown>) {
   const focused = () => doc.hasFocus() && doc.visibilityState === 'visible';
-  const tick = () => (focused() ? s.poll() : s.release());
+  const tick = () => (focused() && !held() ? s.poll() : s.release());
   // Chrome clamps timers in a hidden tab, but nothing is polled there anyway.
   const timer = setInterval(tick, POLL_MS);
   let frame = 0;

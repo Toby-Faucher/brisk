@@ -1,13 +1,15 @@
 <script lang="ts">
   import { DASH } from '../../ui/format';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import type { Codec, Preset, StreamReq } from '../../state/api';
   import Icon from '../../ui/Icon.svelte';
   import { hevcSupported } from '../../lib/video';
-  import { EDGE_PX, HIDE_MS, advancedReq, edgeReveal, qualityLine, qualityName, type Advanced, type Live } from './ghostbar';
+  import { EDGE_PX, HIDE_MS, TOUCH_EDGE_PX, advancedReq, edgeReveal, qualityLine, qualityName, type Advanced, type Live } from './ghostbar';
   import { settings } from '../../state/settings';
   import type { Upload } from './clipboard';
   import type { PadInfo } from '../../lib/gamepad';
+  import KeysPanel, { pressKey } from './KeysPanel.svelte';
+  import type { Send } from './osk';
 
   let {
     host,
@@ -34,6 +36,8 @@
     onreplay,
     storesShots = false,
     live = null,
+    onkey,
+    keysOpen = $bindable(false),
   }: {
     host: string;
     rttMs: number | null;
@@ -63,6 +67,10 @@
     storesShots?: boolean;
     /** What the stream really runs at (size, fps, bitrate), from hostd. */
     live?: Live | null;
+    /** One key to the host from the Esc button or the on-screen keys. */
+    onkey: Send;
+    /** The on-screen keys are open (the page opens them too, from the controller chord). */
+    keysOpen?: boolean;
   } = $props();
 
   const PRESETS: { id: Preset; label: string }[] = [
@@ -93,9 +101,10 @@
     const isIn = hovering || y <= EDGE_PX;
     if (inside && !isIn) leftAt = now;
     inside = isIn;
-    visible = edgeReveal(y, visible, hovering, menu !== null, now - leftAt);
+    const open = menu !== null || keysOpen;
+    visible = edgeReveal(y, visible, hovering, open, now - leftAt);
     clearTimeout(timer);
-    if (visible && !isIn && menu === null) timer = setTimeout(update, HIDE_MS - (now - leftAt) + 5);
+    if (visible && !isIn && !open) timer = setTimeout(update, HIDE_MS - (now - leftAt) + 5);
   };
 
   onMount(() => {
@@ -106,16 +115,26 @@
       hovering = bar.contains(e.target as Node);
       update();
     };
+    // A touch near the top edge shows the bar (a finger never hovers); a touch elsewhere lets it go.
+    const touch = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch' || document.pointerLockElement) return;
+      hovering = bar.contains(e.target as Node);
+      y = e.clientY <= TOUCH_EDGE_PX ? 0 : e.clientY;
+      update();
+    };
     const lock = () => {
       if (!document.pointerLockElement) return;
       menu = null;
+      keysOpen = false;
       hovering = false;
       y = 999;
       visible = false;
     };
     document.addEventListener('mousemove', move, { passive: true });
     document.addEventListener('pointerlockchange', lock);
+    document.addEventListener('pointerdown', touch, { passive: true });
     return () => {
+      document.removeEventListener('pointerdown', touch);
       clearTimeout(timer);
       document.removeEventListener('mousemove', move);
       document.removeEventListener('pointerlockchange', lock);
@@ -124,7 +143,17 @@
 
   $effect(() => onvolume(muted ? 0 : vol / 100));
 
+  // Opened by the page (controller chord) too: the other menus close and the bar stays out.
+  $effect(() => {
+    if (keysOpen) menu = null;
+    untrack(update);
+  });
+  const toggleKeys = () => {
+    keysOpen = !keysOpen;
+    update();
+  };
   const toggle = (m: 'quality' | 'clip') => {
+    keysOpen = false;
     menu = menu === m ? null : m;
     if (menu === 'quality') adv.codec = codec ?? 'h264'; // start from the live codec
     update();
@@ -158,7 +187,7 @@
     if (!bar.contains(e.relatedTarget as Node)) (hovering = false), update();
   }}
   onkeydown={(e) => {
-    if (e.key === 'Escape' && menu) (menu = null), update();
+    if (e.key === 'Escape' && (menu || keysOpen)) (menu = null), (keysOpen = false), update();
   }}
 >
   <span class="hostchip"><span class="dot"></span><b>{host}</b><span class="mono muted">{rttMs === null ? DASH : `${rttMs.toFixed(0)} ms`}</span></span>
@@ -177,7 +206,19 @@
     <Icon name={micOn ? 'mic' : 'micoff'} /><span class="tip">{micOn ? 'Mic on: the host hears you' : 'Mic off'}</span>
   </button>
   <button class="ic" aria-pressed={captured} aria-label="Keyboard capture" onclick={oncapture} style="color:var(--c-stream)">
-    <Icon name="kbd" /><span class="tip">{captured ? 'Release keyboard and mouse' : 'Capture keyboard and mouse'}</span>
+    <Icon name="kbd" /><span class="tip">{captured ? 'Release keyboard and mouse' : 'Capture keyboard and mouse · hold Esc to release'}</span>
+  </button>
+  <button
+    class="ic esc mono"
+    aria-label="Send Esc"
+    style="color:var(--c-stream)"
+    {@attach pressKey(
+      () => onkey('Escape', true, 0),
+      () => onkey('Escape', false, 0),
+    )}>Esc<span class="tip">Send Esc to the game · hold Esc to release the mouse</span></button
+  >
+  <button class="ic" aria-expanded={keysOpen} aria-label="On-screen keys" onclick={toggleKeys} style="color:var(--c-stream)">
+    <Icon name="keys" /><span class="tip">On-screen keys · F1 to F12, Tab, arrows</span>
   </button>
   <button class="ic" aria-expanded={menu === 'clip'} aria-label="Clipboard and files" onclick={() => toggle('clip')} style="color:var(--c-lib)">
     <Icon name="clip" /><span class="tip">Clipboard · drop files</span>
@@ -202,7 +243,11 @@
     <Icon name="power" /><span class="tip">Disconnect</span>
   </button>
 
-  {#if menu === 'quality'}
+  {#if keysOpen}
+    <div class="menu glass">
+      <KeysPanel send={onkey} onclose={() => ((keysOpen = false), update())} />
+    </div>
+  {:else if menu === 'quality'}
     <div class="menu glass" role="dialog" aria-label="Quality">
       <div class="chips">
         {#each PRESETS as p (p.id)}
@@ -279,6 +324,7 @@
   .ic:disabled:hover { background: transparent; transform: none; }
   .ic:hover .tip, .ic:focus-visible .tip { opacity: 1; transform: translateX(-50%); }
   .ic[aria-expanded='true'] .tip { opacity: 0; }
+  .esc { width: auto; padding: 0 8px; font-size: 12px; font-weight: 600; touch-action: manipulation; }
   .sep { width: 1px; height: 20px; background: color-mix(in srgb, #fff 14%, transparent); margin: 0 4px; }
   .vol { width: 90px; accent-color: var(--accent); height: 4px; }
   .menu { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); padding: 12px; min-width: 320px; display: grid; gap: 10px; animation: drop .3s var(--ease); }
