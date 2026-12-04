@@ -101,6 +101,8 @@ async fn main() -> std::process::ExitCode {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
     ));
+    // A hostd that died mid-stream may have left the captured output at the stream's size.
+    state.stream.restore_output().await;
     state.files.clean_partials();
     {
         let (cfg, art) = (state.cfg.clone(), state.art.clone());

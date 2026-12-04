@@ -862,11 +862,24 @@ not reopen it.
 - hostd reports what the bridge runs at in `GET /api/stream` (`width`, `height`, `fps`, `bitrateKbps`). The ghost bar
   tip reads "Quality: Balanced · 2560×1440" and the menu line "2560×1440 · 60 fps · H.264 · 36 Mbps". An older hostd
   sends none of it: the tip shows the name and the line the old 1080p text.
-- Host side: brisk does not set the game's own size. The `-W 1920 -H 1080` gamescope args in launch.rs and wrap.rs are
-  test inputs; gamescope only gets what a game's launch options say. Games draw on the sway output at that output's
-  mode, and Sunshine scales the captured output to the size asked for. So a 2560x1440 stream of a 1920x1080 desktop
-  is upscaled: the encode is sharper but the detail is not new. Real 1440p needs the host output at 1440p (sway
-  `output <name> mode`), or a game's gamescope `-W 2560 -H 1440` in its launch options.
+- Host side (hostd `output.rs`): before it starts the bridge, hostd switches the sway output Sunshine captures (KMS)
+  to the stream's size, so a 2560x1440 stream carries a real 2560x1440 picture instead of a scaled 1920x1080 one.
+  The output is `BRISK_OUTPUT`, else the only active one. Only modes the output lists are used, at the rate closest
+  to the stream's fps; `BRISK_OUTPUT_MODE=custom` also tries a custom mode, `off` never switches (docs/env.md). A size
+  the output does not list is left to Sunshine's scaling, and the ghost bar line ends in "scaled from 1920×1080"
+  (`hostSize` in `GET /api/stream`).
+- Restore: the mode to go back to is written to `<data_dir>/output-restore.json` before the switch. It is put back
+  when the stream stops, fails to start or the bridge dies, and at hostd's start (a hostd killed mid-stream). A
+  quality change keeps the first saved mode. A restore sway refuses keeps the file for the next try; an output
+  that is gone drops it.
+- Why hostd and not a Sunshine prep-cmd: the prep-cmd lives in the host's Sunshine `apps.json`, outside this repo,
+  and Sunshine runs its undo only when the app quits, so a Sunshine crash would leave the mode switched. hostd
+  already drives sway with a fakeable runner, so the size to mode mapping and the restore path are tested
+  (`output.rs` unit tests, `tests/api.rs`). Sunshine's own `SUNSHINE_CLIENT_*` prep-cmd would also catch Moonlight
+  sessions; brisk does not need that.
+- Games: the switch happens before the bridge starts, so a game started from the Library opens at the new size.
+  A game already running when the size changes gets its window resized by sway, but its own render size is set
+  in the game. The gamescope `-W 1920 -H 1080` in launch.rs and wrap.rs are test inputs; brisk never sets gamescope's size.
 
 ## HEVC
 - Select: ghost bar, Quality, Advanced..., Codec: HEVC, Apply. It reconnects like any custom quality

@@ -25,6 +25,7 @@ pub mod migrate;
 pub(crate) mod net;
 pub mod notes;
 pub mod notify;
+pub mod output;
 pub mod playtime;
 pub mod power;
 pub mod prefs;

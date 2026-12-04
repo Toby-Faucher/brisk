@@ -69,6 +69,12 @@ describe('quality label', () => {
       '1280×720 · 120 fps · HEVC · 8 Mbps',
     );
   });
+  it("says when the host's output could not take the stream's size", () => {
+    expect(qualityLine('balanced', 'h264', { ...qhd, hostSize: [2560, 1440] })).toBe('2560×1440 · 60 fps · H.264 · 36 Mbps');
+    expect(qualityLine('balanced', 'h264', { ...qhd, hostSize: [1920, 1080] })).toBe(
+      '2560×1440 · 60 fps · H.264 · 36 Mbps · scaled from 1920×1080',
+    );
+  });
   it('an old hostd without the numbers: the name, and 1080p for a named preset', () => {
     expect(qualityName('crisp', null)).toBe('Crisp');
     expect(qualityName(null, {})).toBe('Custom');

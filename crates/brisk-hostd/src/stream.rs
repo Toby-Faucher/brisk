@@ -166,6 +166,10 @@ pub struct StreamInfo {
     pub fps: Option<u32>,
     #[serde(rename = "bitrateKbps")]
     pub bitrate_kbps: Option<u32>,
+    /// The size the host's captured output runs at during the stream (Match my display switches
+    /// it); None when sway could not be asked or the switch is off.
+    #[serde(rename = "hostSize")]
+    pub host_size: Option<[u32; 2]>,
 }
 
 const IDLE: StreamInfo = StreamInfo {
@@ -182,6 +186,7 @@ const IDLE: StreamInfo = StreamInfo {
     height: None,
     fps: None,
     bitrate_kbps: None,
+    host_size: None,
 };
 
 /// What the bridge's watcher task and the request path share. `epoch` bumps whenever a request
@@ -233,6 +238,8 @@ pub struct Supervisor {
     pub page_wait: Duration,
     /// Gap between looks for a launched game's window.
     pub focus_poll: Duration,
+    /// Switches the captured output to the stream's size and back.
+    output: Arc<crate::output::OutputCtl>,
 }
 
 impl Supervisor {
@@ -246,7 +253,7 @@ impl Supervisor {
             app_id: cfg.app_id,
             tls: cfg.tls_dir.clone(),
             quiet: cfg.service,
-            runner,
+            runner: runner.clone(),
             sessions: Arc::new(Sessions::new(cfg.data_dir.join("sessions.jsonl"))),
             shared: Arc::new(Mutex::new(Shared {
                 epoch: 0,
@@ -259,7 +266,19 @@ impl Supervisor {
             stop_wait: Duration::from_secs(12),
             page_wait: Duration::from_secs(20),
             focus_poll: Duration::from_secs(1),
+            output: Arc::new(crate::output::OutputCtl::new(
+                runner.clone(),
+                cfg.data_dir.join("output-restore.json"),
+                cfg.output_name.clone(),
+                cfg.output_mode,
+            )),
         }
+    }
+
+    /// Puts the captured output back to the mode it had before a stream, if a stream (or a hostd
+    /// that died mid-stream) left it switched. Called at startup and whenever a stream ends.
+    pub async fn restore_output(&self) {
+        restore_output(self.output.clone()).await;
     }
 
     /// The current stream state.
@@ -307,6 +326,16 @@ impl Supervisor {
         if !quality_change && let Some(r) = rec.take() {
             self.sessions.close(r);
         }
+        // Before the bridge (so before Sunshine captures and before a game starts): the captured
+        // output takes the stream's size. The old bridge's stop did not put it back, so a quality
+        // change goes straight from one size to the next.
+        let o = self.output.clone();
+        let host_size = tokio::task::spawn_blocking(move || {
+            o.apply(&crate::running::sway_sock(&graphical_env()), w, h, fps)
+        })
+        .await
+        .ok()
+        .flatten();
         let epoch = {
             let mut s = self.shared.lock().expect("lock poisoned");
             s.info = StreamInfo {
@@ -319,6 +348,7 @@ impl Supervisor {
                 height: Some(h),
                 fps: Some(fps),
                 bitrate_kbps: Some(kbps),
+                host_size,
                 ..IDLE
             };
             s.epoch
@@ -336,7 +366,7 @@ impl Supervisor {
                 Ok(())
             });
         }
-        let mut child = cmd
+        let child = cmd
             .args([
                 "--host",
                 "127.0.0.1",
@@ -363,19 +393,26 @@ impl Supervisor {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                self.fail(rec.take());
-                format!("couldn't start the bridge ({}): {e}", self.bin.display())
-            })?;
+            .spawn();
+        let mut child = match child {
+            Ok(c) => c,
+            Err(e) => {
+                self.fail(rec.take()).await;
+                return Err(format!(
+                    "couldn't start the bridge ({}): {e}",
+                    self.bin.display()
+                ));
+            }
+        };
         let pid = child.id().unwrap_or(0);
         let out = child.stdout.take().expect("piped");
         let (page_tx, page_rx) = oneshot::channel();
         let (done_tx, done_rx) = watch::channel(false);
-        let (shared, sessions, runner) = (
+        let (shared, sessions, runner, output) = (
             self.shared.clone(),
             self.sessions.clone(),
             self.runner.clone(),
+            self.output.clone(),
         );
         let mut launch = game.as_ref().map(|g| g.id.clone());
         let (proc, data) = (self.proc_dir.clone(), self.data_dir.clone());
@@ -425,15 +462,21 @@ impl Supervisor {
             if !eof {
                 let _ = tokio::time::timeout(Duration::from_secs(1), rest).await;
             }
-            let rec = {
+            let (ours, rec) = {
                 let mut s = shared.lock().expect("lock poisoned");
                 if s.epoch != epoch {
-                    None
+                    (false, None)
                 } else {
                     s.info = IDLE;
-                    s.rec.take()
+                    (true, s.rec.take())
                 }
             };
+            // The bridge ended on its own (crash, Sunshine gone): the output goes back before
+            // `done`, so a start waiting on it sees the restored mode. A stop by a request
+            // (epoch moved on) leaves it to that request.
+            if ours {
+                restore_output(output).await;
+            }
             let _ = done_tx.send(true);
             if let Some(mut r) = rec {
                 r.add_stats(std::mem::take(
@@ -451,7 +494,7 @@ impl Supervisor {
             Ok(Ok(wh)) => wh,
             res => {
                 self.stop_locked(&mut slot).await;
-                self.fail(rec);
+                self.fail(rec).await;
                 return Err(match res {
                     Err(_) => "the bridge didn't get ready in time".into(),
                     Ok(_) => "the bridge stopped before it was ready (is port 4433 in use, or Sunshine down?)".into(),
@@ -466,7 +509,7 @@ impl Supervisor {
         };
         if gone {
             self.stop_locked(&mut slot).await;
-            self.fail(rec);
+            self.fail(rec).await;
             return Err("the bridge stopped before it was ready".into());
         }
         let mut fresh = None;
@@ -508,6 +551,7 @@ impl Supervisor {
             height: Some(h),
             fps: Some(fps),
             bitrate_kbps: Some(kbps),
+            host_size,
         };
         if fresh.is_some() {
             s.clock = fresh;
@@ -535,14 +579,16 @@ impl Supervisor {
         if let Some(r) = rec {
             self.sessions.close(r);
         }
+        restore_output(self.output.clone()).await;
         IDLE
     }
 
-    fn fail(&self, rec: Option<SessionRec>) {
+    async fn fail(&self, rec: Option<SessionRec>) {
         self.shared.lock().expect("lock poisoned").info = IDLE;
         if let Some(r) = rec {
             self.sessions.close(r);
         }
+        restore_output(self.output.clone()).await;
     }
 
     /// Takes over the state (watcher then leaves it alone), SIGTERMs the child and waits for it;
@@ -607,6 +653,14 @@ impl Supervisor {
         }
         true
     }
+}
+
+/// Puts the captured output back (see `OutputCtl::restore`); sway is asked off the runtime.
+async fn restore_output(o: Arc<crate::output::OutputCtl>) {
+    let _ = tokio::task::spawn_blocking(move || {
+        o.restore(&crate::running::sway_sock(&graphical_env()))
+    })
+    .await;
 }
 
 /// The bridge's address: `BRISK_LISTEN`, else this machine's tailscale IPv4 on :4433, asked at

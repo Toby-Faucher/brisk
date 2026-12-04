@@ -24,6 +24,8 @@ Fixed, not configurable: hostd listens on `127.0.0.1:8443` and checks the `Host`
 | `BRISK_MACHINES_FILE` | Hub machine list (`machines.json`, see `deploy/hub/machines.example.json`). Default path missing = single host. Set explicitly, a missing file is an error and hostd exits. | `~/.config/brisk/machines.json` | `hostd/src/config.rs`, `main.rs`, `machines.rs` |
 | `BRISK_BRIDGE_BIN` | `brisk-bridge` binary hostd starts per stream. | `brisk-bridge` (on PATH) | `hostd/src/config.rs` |
 | `BRISK_LISTEN` | Bridge address, `IPv4:PORT`; `scripts/brisk-up.sh` rejects `0.0.0.0`. | the Tailscale IPv4 on `:4433`, asked at each stream start | `hostd/src/config.rs`, `scripts/brisk-up.sh` |
+| `BRISK_OUTPUT` | The sway output Sunshine captures, which Match my display switches to the stream's size. | the only active output (with several, nothing is switched) | `hostd/src/config.rs`, `hostd/src/output.rs` |
+| `BRISK_OUTPUT_MODE` | `off`: never switch the output. `custom`: a size the output does not list is tried as a custom mode (it may leave a real screen black). | listed modes only | `hostd/src/config.rs`, `hostd/src/output.rs` |
 | `BRISK_TLS_DIR` | Bridge certificate directory. | `~/.config/brisk/tls` | `hostd/src/config.rs` |
 | `BRISK_APP` | Sunshine app id to stream. | `870779643` (Desktop) | `hostd/src/config.rs`, `scripts/brisk-up.sh` |
 | `BRISK_ALLOWED_HOSTS` | Extra accepted `Host` headers besides `localhost:8443`, `127.0.0.1:8443` and the tailnet name. | none | `hostd/src/config.rs` |

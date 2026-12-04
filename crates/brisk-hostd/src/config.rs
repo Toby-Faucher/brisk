@@ -53,6 +53,10 @@ pub struct Config {
     pub ra_key_file: PathBuf,
     /// `BRISK_RA_BASE`.
     pub ra_base: String,
+    /// The sway output Sunshine captures (`BRISK_OUTPUT`); None = the only active one.
+    pub output_name: Option<String>,
+    /// Whether that output follows the stream's size (`BRISK_OUTPUT_MODE`: off, custom; default listed modes only).
+    pub output_mode: crate::output::Policy,
     /// Least gap between two RetroAchievements requests; tests set it to zero.
     pub ra_min_interval: std::time::Duration,
 }
@@ -127,6 +131,8 @@ impl Config {
                 .unwrap_or_else(|| home.join(".config/brisk/retroachievements")),
             ra_base: env_str("BRISK_RA_BASE")
                 .unwrap_or_else(|| crate::retroachievements::DEFAULT_BASE.into()),
+            output_name: env_str("BRISK_OUTPUT").filter(|v| !v.is_empty()),
+            output_mode: crate::output::Policy::parse(env_str("BRISK_OUTPUT_MODE").as_deref()),
             ra_min_interval: std::time::Duration::from_secs(1),
         }
     }

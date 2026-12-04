@@ -182,6 +182,8 @@ export type StreamInfo = {
   height?: number | null;
   fps?: number | null;
   bitrateKbps?: number | null;
+  /** The size the host's captured output runs at during the stream (Match my display switches it). */
+  hostSize?: [number, number] | null;
 };
 /** One clipboard entry: text, or a PNG image. */
 export type Clip = { kind: 'text'; text: string } | { kind: 'image'; blob: Blob };

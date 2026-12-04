@@ -37,10 +37,17 @@ export function advancedReq(a: Advanced): StreamReq {
 }
 
 /** What the bridge really runs at, from hostd's StreamInfo (an old hostd sends none of it). */
-export type Live = Pick<StreamInfo, 'width' | 'height' | 'fps' | 'bitrateKbps'>;
+export type Live = Pick<StreamInfo, 'width' | 'height' | 'fps' | 'bitrateKbps' | 'hostSize'>;
 const NAME: Record<Preset, string> = { fast: 'Fast', balanced: 'Balanced', crisp: 'Crisp', custom: 'Custom' };
 const MBPS: Record<Preset, number | null> = { fast: 10, balanced: 20, crisp: 40, custom: null };
 const size = (l: Live | null | undefined) => (l?.width && l?.height ? `${l.width}×${l.height}` : null);
+
+/** ' · scaled from 1920×1080' when the host's output could not take the stream's size. */
+function scaled(l: Live): string {
+  const h = l.hostSize;
+  if (!h || (h[0] === l.width && h[1] === l.height)) return '';
+  return ` · scaled from ${h[0]}×${h[1]}`;
+}
 
 /** The quality button's tip text: 'Balanced · 2560×1440', or just the name when hostd did not say the size. */
 export function qualityName(preset: Preset | null, live: Live | null | undefined): string {
@@ -53,7 +60,8 @@ export function qualityName(preset: Preset | null, live: Live | null | undefined
 export function qualityLine(preset: Preset | null, codec: Codec | null, live: Live | null | undefined): string {
   const c = codec === 'hevc' ? 'HEVC' : 'H.264';
   const s = size(live);
-  if (s && live?.fps && live.bitrateKbps) return `${s} · ${live.fps} fps · ${c} · ${Math.round(live.bitrateKbps / 1000)} Mbps`;
+  if (s && live?.fps && live.bitrateKbps)
+    return `${s} · ${live.fps} fps · ${c} · ${Math.round(live.bitrateKbps / 1000)} Mbps${scaled(live)}`;
   const mbps = MBPS[preset ?? 'custom'];
   return mbps ? `1080p · 60 fps · ${c} · ${mbps} Mbps` : `custom · ${c}`;
 }
