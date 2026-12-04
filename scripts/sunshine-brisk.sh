@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build/install/enable/rollback the brisk-patched Sunshine side by side with the stock package.
 # Usage: sunshine-brisk.sh build|install|enable|rollback|status   (-h prints this usage)
 # Env overrides (used by the test): SB_PREFIX SB_SRC SB_DROPIN_DIR SB_SERVERINFO SB_PATCH

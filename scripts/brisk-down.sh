@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Stop Brisk and restore stock Sunshine: SIGTERM to brisk-up's hostd (it stops its bridge, which
 # cancels its own session; a background job of brisk-up ignores SIGINT), then
 # sunshine-brisk.sh rollback (refuses while Sunshine is busy).

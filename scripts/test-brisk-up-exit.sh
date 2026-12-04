@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Stubbed test of brisk-up.sh's exit cleanup: after Ctrl-C hostd's bridge may still be cancelling
 # its Sunshine session, so hostd.pid must stay until hostd is gone (brisk-down waits on it).
 # Also spaced_restart's gap. Touches nothing real: "hostd" is a sleep named brisk-hostd, $RUN a

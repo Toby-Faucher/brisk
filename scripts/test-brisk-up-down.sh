@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2016 # stub bodies expand when the stubs run
 # Stubbed test of brisk-up.sh / brisk-down.sh guards; touches nothing real (systemctl, curl,
 # tailscale, cargo, npm, systemd-run and sunshine-brisk.sh are stubs; HOME and XDG_RUNTIME_DIR are

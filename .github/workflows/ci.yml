@@ -82,9 +82,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
-      - run: scripts/check.sh web
-      - run: npm audit --audit-level=high
-        working-directory: web
+      - run: scripts/check.sh web # includes npm audit --audit-level=high
 
   web-browser:
     runs-on: ubuntu-24.04

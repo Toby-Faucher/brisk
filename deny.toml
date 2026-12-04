@@ -19,7 +19,7 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 # Only crates that are workspace dependencies are checked for "unmaintained".
 unmaintained = "workspace"
 yanked = "deny"
-# Seven advisories are accepted on purpose; each reason says whether it is reachable.
+# Eight advisories are accepted on purpose; each reason says whether it is reachable.
 # paste (RUSTSEC-2024-0436, unmaintained) needs no entry: unmaintained = "workspace" skips transitive deps.
 # Dev-only crates are checked too (no exclude-dev in [graph]); none needs an entry here.
 ignore = [
@@ -42,6 +42,10 @@ ignore = [
     # REACHABLE: the bridge signs with its P-256 ECDSA key (quic_crypto.rs with_single_cert, with_no_client_auth)
     # in every TLS handshake, and any tailnet peer can start handshakes before the token check.
     # Accepted: remote timing exploitation is impractical.
+    # curve25519-dalek 4.1.3 comes via ed25519-dalek and x25519-dalek from rustls-rustcrypto. The bug is
+    # only in the AVX-512 backend, which 4.x picks only when built on nightly; we build on stable
+    # (rust-toolchain.toml), so the serial/AVX2 backends run. No 4.x release has a fix (the range ends at 5.0.0).
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3: AVX-512 backend only, which 4.x enables only on nightly; built on stable; no fixed 4.x; TODO remove with rustls-rustcrypto" },
     { id = "RUSTSEC-2026-0387", reason = "REACHABLE: P-256 signing per bridge handshake by any tailnet peer; accepted risk, remote timing impractical; TODO replace rustls-rustcrypto (graviola has no QUIC yet)" },
 ]
 

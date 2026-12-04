@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # brisk-hostd as a systemd user service, reached from the tailnet through `tailscale serve`.
 # Never uses sudo: a step that needs root is printed as a `sudoq run ...` command for Toby.
 # Usage: scripts/brisk-service.sh install|update|status|logs|link|uninstall|serve-on|serve-off|

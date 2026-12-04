@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Stubbed test of check-pure-rust.sh: a fake `cargo` serves canned `cargo tree` / `cargo metadata`;
 # no build happens. Env knobs for the stub: TREE/META (files), TREE_RC (tree exit code), HIT=1
 # (every `-i` per-package check finds a dependency).
@@ -7,7 +7,7 @@ s=$(cd "$(dirname "$0")" && pwd)/check-pure-rust.sh
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 mkdir "$t/bin"
 cat > "$t/bin/cargo" <<'S'
-#!/bin/bash
+#!/usr/bin/env bash
 case $1 in
 metadata) cat "$META"; exit 0;;
 esac

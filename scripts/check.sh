@@ -19,7 +19,7 @@ Steps:
   wording  scripts/check-wording.sh
   embed    clippy and nextest with the embed feature
   scripts  every scripts/test-*.sh, 300 s each
-  web      npm run ci in web/
+  web      npm run ci and npm audit --audit-level=high in web/ (the audit asks the registry)
   browser  browser tests and the spring token check in web/
   fuzz     check and fmt the fuzz crate (needs nightly; not in the full run)
   fast     fmt clippy test
@@ -67,7 +67,11 @@ run_step() {
         env -u BRISK_NO_CAP timeout 300 "$t"
       done
       ;;
-    web) step "web: npm run ci"; capped npm --prefix web run ci ;;
+    web)
+      step "web: npm run ci"; capped npm --prefix web run ci
+      # The same audit CI runs, so a local green is a CI green.
+      step "web: npm audit"; npm --prefix web audit --audit-level=high
+      ;;
     browser)
       step "web: browser tests"
       # Off CI a missing headless shell is a skip, not a failure (web/vitest.config.ts says how to install it).
