@@ -15,7 +15,7 @@ bad=0
 fail() { echo "FAIL (line ${BASH_LINENO[-2]}): $*"; sed 's/^/    log: /' "$L" 2>/dev/null; bad=1; }
 
 # stub NAME [BODY]: a bash stub on PATH that logs "NAME args" to $L, then runs BODY.
-stub() { printf '#!/bin/bash\necho "%s $*" >> "%s"\n%s\n' "$1" "$L" "${2:-}" > "$t/bin/$1"; chmod +x "$t/bin/$1"; }
+stub() { printf '#!/usr/bin/env bash\necho "%s $*" >> "%s"\n%s\n' "$1" "$L" "${2:-}" > "$t/bin/$1"; chmod +x "$t/bin/$1"; }
 
 # The memory cap's tools. nice and ionice pass the command through (not logged). systemd-run
 # fails when SR_FAIL is set, answers cap_check's memory.max probe with MEMMAX (default 9G, the
@@ -37,10 +37,15 @@ stub_serverinfo() {
   chmod +x "$t/bin/curl"
 }
 
-# fake_hostd SECS: a fake brisk-up hostd in the background (a sleep whose process name is
-# brisk-hostd); returns once it has exec'd (its name is the parent's until then). Its pid is $!.
+# fake_hostd SECS: a fake brisk-up hostd in the background (a script named brisk-hostd that sleeps,
+# so its process name is brisk-hostd; a symlink to sleep fails where coreutils is one multi-call
+# binary, as on NixOS); returns once it has exec'd (its name is the parent's until then). Its pid is $!.
 fake_hostd() {
-  [ -e "$t/brisk-hostd" ] || ln -s "$(command -v sleep)" "$t/brisk-hostd"
+  [ -e "$t/brisk-hostd" ] || {
+    # An absolute shebang: through env the process would be named bash.
+    printf '%s\n' "#!$(command -v bash)" 'trap '"'"'kill $c 2>/dev/null; exit 143'"'"' TERM INT' 'sleep "$1" & c=$!' 'wait $c' > "$t/brisk-hostd"
+    chmod +x "$t/brisk-hostd"
+  }
   "$t/brisk-hostd" "$1" &
   for _ in $(seq 100); do [ "$(cat "/proc/$!/comm" 2>/dev/null)" = brisk-hostd ] && return 0; sleep 0.05; done
   echo "fake hostd $! did not start"

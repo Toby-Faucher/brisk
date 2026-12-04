@@ -1,9 +1,10 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2015 # stub bodies expand when the stubs run; A && B || fail asserts both
 # Stubbed test of brisk-service.sh; touches nothing real (systemctl, tailscale, loginctl, ss, curl,
 # journalctl, cargo, npm, systemd-run and sunshine-brisk.sh are stubs; HOME, XDG_RUNTIME_DIR and
 # the checkout are temp dirs).
 s=$(cd "$(dirname "$0")" && pwd)
+real_date=$(command -v date) # before lib-test.sh puts the stubs first on PATH
 # shellcheck source=scripts/lib-test.sh
 . "$s/lib-test.sh"
 mkdir -p "$t/home/.config/brisk/tls" "$t/run" "$t/d" "$t/root/target/release" "$t/root/web/src" "$t/root/web/dist" "$t/root/web/node_modules"
@@ -77,7 +78,7 @@ stub rustup 'case ${RUSTUP:-ok} in fail) exit 1;; hang) exec sleep 30;; esac; ex
 stub npm 'o=""; while [ $# -gt 0 ]; do [ "$1" = --outDir ] && o=$2; shift; done; [ -n "$o" ] || exit 0
 mkdir -p "$o/_astro"; [ -n "${NPM_FAIL:-}" ] && exit 1; [ -n "${NPM_EMPTY:-}" ] && exit 0; echo built > "$o/index.html"'
 # date +%Y%m%d-%H%M%S returns DATE_STAMP when set (the web build dir stamp)
-printf '#!/bin/sh\n[ -n "${DATE_STAMP:-}" ] && [ "$1" = +%%Y%%m%%d-%%H%%M%%S ] && { echo "$DATE_STAMP"; exit 0; }\nexec /usr/bin/date "$@"\n' > "$t/bin/date"
+printf '#!/bin/sh\n[ -n "${DATE_STAMP:-}" ] && [ "$1" = +%%Y%%m%%d-%%H%%M%%S ] && { echo "$DATE_STAMP"; exit 0; }\nexec '"$real_date"' "$@"\n' > "$t/bin/date"
 chmod +x "$t/bin/date"
 stub_cap; stub sb
 export T=$t HOME=$t/home XDG_RUNTIME_DIR=$t/run BRISK_SB=$t/bin/sb SB_DROPIN_DIR=$t/d BRISK_ROOT=$t/root
@@ -281,7 +282,7 @@ hdrs() { compgen -G "$t/run/brisk/hdr.*" >/dev/null; }
 { hdrs || [ -e "$t/run/brisk/doctor.hdr" ]; } && fail "secret header file left: $(ls "$t/run/brisk")"
 # ... also when the run is killed mid-request (a curl that hangs on /api/stream)
 mkdir -p "$t/hang"
-printf '#!/bin/bash\ncase "$*" in *api/stream*) exec sleep 5;; esac\nexec "%s" "$@"\n' "$t/bin/curl" > "$t/hang/curl"; chmod +x "$t/hang/curl"
+printf '#!/usr/bin/env bash\ncase "$*" in *api/stream*) exec sleep 5;; esac\nexec "%s" "$@"\n' "$t/bin/curl" > "$t/hang/curl"; chmod +x "$t/hang/curl"
 PATH=$t/hang:$PATH SVC_ACTIVE=0 "$B" update >/dev/null 2>&1 & k=$!
 for _ in $(seq 50); do hdrs && break; sleep 0.1; done
 hdrs || fail "no header file seen during the hanging request"

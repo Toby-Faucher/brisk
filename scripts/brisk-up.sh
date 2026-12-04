@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Start Brisk by hand (the dev path; normally hostd runs as a service, scripts/brisk-service.sh):
 # patched Sunshine, then brisk-hostd in the foreground. hostd serves the page and API on
 # http://127.0.0.1:8443 (reach it from the laptop over `ssh -L`), starts/stops the bridge itself
