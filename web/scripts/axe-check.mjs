@@ -2,6 +2,7 @@
 // Accessibility pass (axe-core, WCAG 2.x A/AA; serious/critical fail) in headless Chrome against `astro preview` with a
 // mocked /api, so it needs no hostd. The same helper (./axe.mjs) runs inside ui-smoke.mjs against the real hostd.
 //   npx astro preview --host 127.0.0.1 --port 4424 &   then   node scripts/axe-check.mjs
+// UI=<style id> runs the whole pass under that UI style (default: the original look).
 import { chromium } from 'playwright-core';
 import { exe } from './browser.mjs';
 import { axe } from './axe.mjs';
@@ -104,6 +105,7 @@ try {
   let stream = { state: 'idle', preset: null, codec: null, appid: null, wt: null, hash: null };
   await ctx.route('**/api/**', async (r) => {
     const p = new URL(r.request().url()).pathname;
+    if (p === '/api/machines') return r.fulfill({ status: 404, json: {} }); // a plain single host, so the games load
     const json =
       p === '/api/games'
         ? { games, ownedAvailable: true }
@@ -130,6 +132,7 @@ try {
                             : {};
     await r.fulfill({ json });
   });
+  if (process.env.UI) await ctx.addInitScript((ui) => localStorage.setItem('brisk.settings', JSON.stringify({ ui })), process.env.UI);
   // One standard pad, so the Controller tab draws its diagram (and the faint extra-button legend) for axe to see.
   await ctx.addInitScript(() => {
     const pad = {

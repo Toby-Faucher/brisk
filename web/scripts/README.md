@@ -15,7 +15,7 @@ they mock `/api`, so no hostd is needed. Screenshots go to `$OUT`. Details and r
 | Script | Checks | Run when |
 |---|---|---|
 | `ui-smoke.mjs` (`npm run smoke`) | Real hostd on fixtures + fake bridge, every main view, restart dialog, Ctrl+K, a launch to `live`, axe on each view. Needs `target/release/brisk-hostd` (or `BRISK_HOSTD`) and port 8443 free (exit 3 = skipped). | Before merging UI or hostd API changes. |
-| `axe-check.mjs` | axe-core WCAG A/AA on all views against preview (port 4424). Same rules as the smoke, no hostd. | Any markup or colour change; use it when 8443 is taken. |
+| `axe-check.mjs` | axe-core WCAG A/AA on all views against preview (port 4424). Same rules as the smoke, no hostd. `UI=<style id>` runs it under one UI style. | Any markup or colour change; use it when 8443 is taken. |
 | `axe.mjs` | Helper, not a command: the shared axe pass and its `EXCEPTIONS` list. Imported by the checks marked axe below. | Edit when an axe exception is justified. |
 | `browser.mjs` | Helper, not a command: the headless shell path (`exe`) for every script here and the browser tests. `BRISK_CHROMIUM` overrides it. | Edit if Playwright changes its install layout. |
 | `gen-spring-tokens.mjs` (`npm run springs:check`) | Writes (or with `--check` verifies) the generated spring block in `src/styles/tokens.css`. | After changing a spring definition. |

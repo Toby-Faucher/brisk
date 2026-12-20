@@ -18,6 +18,7 @@ describe('settings', () => {
     vi.stubGlobal('localStorage', memStorage());
     expect(get(await fresh())).toEqual({
       accent: 'mint',
+      ui: 'brisk',
       sounds: true,
       shaders: true,
       defaultPreset: 'balanced',
@@ -37,6 +38,15 @@ describe('settings', () => {
     expect(get(await fresh()).matchDisplay).toBe(false);
     st.setItem('brisk.settings', JSON.stringify({ matchDisplay: 'yes' }));
     expect(get(await fresh()).matchDisplay).toBe(true);
+  });
+
+  it('unknown_ui_style_falls_back_and_known_one_persists', async () => {
+    const ls = memStorage();
+    ls.m.set('brisk.settings', JSON.stringify({ ui: 'nope' }));
+    vi.stubGlobal('localStorage', ls);
+    expect(get(await fresh()).ui).toBe('brisk');
+    ls.m.set('brisk.settings', JSON.stringify({ ui: 'bento' }));
+    expect(get(await fresh()).ui).toBe('bento');
   });
 
   it('survives_throwing_localstorage', async () => {

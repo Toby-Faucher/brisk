@@ -1,0 +1,7 @@
+/* One import per style. Each file only styles its own :root[data-ui='<id>']. */
+@import './console/theme.css';
+@import './bento/theme.css';
+@import './aqua/theme.css';
+@import './poster/theme.css';
+@import './panel/theme.css';
+@import './sheikah/theme.css';
