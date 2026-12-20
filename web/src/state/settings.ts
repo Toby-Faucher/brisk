@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import type { Preset } from './api';
 import { safeGet, safeSet } from './storage';
+import { DEFAULT_UI, isUiTheme, type UiTheme } from '../themes/registry';
 
 export type Accent = 'mint' | 'indigo' | 'pink' | 'orange' | 'lime' | 'sky';
 /** Same values as tokens.css, for code that needs the colour itself (the smoke shader). */
@@ -20,6 +21,7 @@ export type ReplaySeconds = (typeof REPLAY_SECONDS)[number];
  *  `matchDisplay`: named presets stream at this display's size (bitrate scaled), not 1080p; a game's custom quality still wins. */
 export type Settings = {
   accent: Accent;
+  ui: UiTheme;
   sounds: boolean;
   shaders: boolean;
   defaultPreset: Preset;
@@ -32,6 +34,7 @@ export type Settings = {
 export const SETTINGS_KEY = 'brisk.settings';
 export const DEFAULTS: Settings = {
   accent: 'mint',
+  ui: DEFAULT_UI,
   sounds: true,
   shaders: true,
   defaultPreset: 'balanced',
@@ -45,6 +48,7 @@ function read(): Settings {
   try {
     const v = { ...DEFAULTS, ...JSON.parse(safeGet(() => localStorage, SETTINGS_KEY) ?? '{}') };
     if (!Object.hasOwn(ACCENT_HEX, v.accent)) v.accent = DEFAULTS.accent;
+    if (!isUiTheme(v.ui)) v.ui = DEFAULTS.ui;
     if (!REPLAY_SECONDS.includes(v.replaySeconds)) v.replaySeconds = DEFAULTS.replaySeconds;
     if (typeof v.matchDisplay !== 'boolean') v.matchDisplay = DEFAULTS.matchDisplay;
     return v;
