@@ -1,6 +1,7 @@
 //! Stream and session routes.
 
 use super::{AppState, blocking, check_game, err, parse, raw_id};
+use crate::desktop::{Mode, View};
 use crate::sessions::{MAX_POINTS, Point, SeriesError, valid_point};
 use crate::stream::StreamReq;
 use axum::extract::{Path as UrlPath, State};
@@ -45,6 +46,57 @@ pub(super) async fn stream_stop(State(s): State<Arc<AppState>>) -> Response {
     match tokio::spawn(async move { s.stream.stop().await }).await {
         Ok(i) => axum::Json(i).into_response(),
         Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "stop failed"),
+    }
+}
+
+/// The toggle, and where the game on a desktop stream is (`play::PlayInfo`).
+pub(super) async fn play_get(State(s): State<Arc<AppState>>) -> Response {
+    axum::Json(s.stream.play_info()).into_response()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DesktopBody {
+    on: bool,
+}
+
+/// `{on}`: play on the plain desktop (true) or in Big Picture, from the next stream on.
+pub(super) async fn desktop_put(State(s): State<Arc<AppState>>, b: axum::body::Bytes) -> Response {
+    let mode = match parse::<DesktopBody>(&b) {
+        Ok(b) if b.on => Mode::Desktop,
+        Ok(_) => Mode::BigPicture,
+        Err(r) => return r,
+    };
+    // Own task: a client that hangs up must not leave Steam's windows half moved.
+    match tokio::spawn(async move { s.stream.set_desktop(mode).await }).await {
+        Ok(Ok(i)) => axum::Json(i).into_response(),
+        Ok(Err(e)) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("couldn't save the setting: {e}"),
+        ),
+        Err(_) => err(StatusCode::INTERNAL_SERVER_ERROR, "internal error"),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewBody {
+    show: View,
+}
+
+/// `{show: "steam" | "game"}`; 409 unless a stream on the plain desktop is live.
+pub(super) async fn view_post(State(s): State<Arc<AppState>>, b: axum::body::Bytes) -> Response {
+    let view = match parse::<ViewBody>(&b) {
+        Ok(b) => b.show,
+        Err(r) => return r,
+    };
+    match s.stream.show(view).await {
+        Some(true) => axum::Json(s.stream.play_info()).into_response(),
+        Some(false) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "sway didn't take the command",
+        ),
+        None => err(StatusCode::CONFLICT, "no stream on the plain desktop"),
     }
 }
 

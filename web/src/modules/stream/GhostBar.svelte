@@ -38,6 +38,8 @@
     live = null,
     onkey,
     keysOpen = $bindable(false),
+    steamShown = null,
+    onview,
   }: {
     host: string;
     rttMs: number | null;
@@ -71,6 +73,9 @@
     onkey: Send;
     /** The on-screen keys are open (the page opens them too, from the controller chord). */
     keysOpen?: boolean;
+    /** A stream without Big Picture: is Steam on screen instead of the game? Null hides the button. */
+    steamShown?: boolean | null;
+    onview?: (show: 'steam' | 'game') => void;
   } = $props();
 
   const PRESETS: { id: Preset; label: string }[] = [
@@ -235,6 +240,11 @@
   <button class="ic" aria-pressed={statsOn} aria-label="Stats" onclick={() => (statsOn = !statsOn)} style="color:var(--accent)">
     <Icon name="chart" /><span class="tip">Stats</span>
   </button>
+  {#if steamShown !== null}
+    <button class="ic word" onclick={() => onview?.(steamShown ? 'game' : 'steam')} style="color:var(--c-lib)">
+      {steamShown ? 'Back to game' : 'Show Steam'}<span class="tip" aria-hidden="true">{steamShown ? 'Steam stays open' : 'The game keeps running'}</span>
+    </button>
+  {/if}
   <button class="ic" aria-label="Fullscreen" onclick={onfullscreen} style="color:var(--c-set)">
     <Icon name="full" /><span class="tip">Fullscreen</span>
   </button>
@@ -325,6 +335,7 @@
   .ic:hover .tip, .ic:focus-visible .tip { opacity: 1; transform: translateX(-50%); }
   .ic[aria-expanded='true'] .tip { opacity: 0; }
   .esc { width: auto; padding: 0 8px; font-size: 12px; font-weight: 600; touch-action: manipulation; }
+  .word { width: auto; padding: 0 10px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
   .sep { width: 1px; height: 20px; background: color-mix(in srgb, #fff 14%, transparent); margin: 0 4px; }
   .vol { width: 90px; accent-color: var(--accent); height: 4px; }
   .menu { position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%); padding: 12px; min-width: 320px; display: grid; gap: 10px; animation: drop .3s var(--ease); }

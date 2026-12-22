@@ -17,6 +17,7 @@
   import { glideSwap } from '../../ui/motion';
   import ControllerTest from './ControllerTest.svelte';
   import Emulators from './Emulators.svelte';
+  import DesktopToggle from './DesktopToggle.svelte';
   import LaunchTab from './LaunchTab.svelte';
   import NotesBackup from './NotesBackup.svelte';
   import { TABS, TAB_KEY, emulatorHash, emulatorRoute, hashFor, initialTab, parseHash, redirectOf, subOf, type Tab } from './tabs';
@@ -160,6 +161,7 @@
           <label class="opt"><span>Match my display <small class="lab">stream at this screen's size, not 1080p</small></span><input type="checkbox" checked={$settings.matchDisplay} onchange={(e) => set({ matchDisplay: e.currentTarget.checked })} /></label>
           <p class="note" data-testid="match-note">{matchNote($settings.defaultPreset, display, $settings.matchDisplay)}</p>
         </Card>
+        {#if tab === 'streaming'}<DesktopToggle />{/if}
         <Card cols={2}>
           <h4>Replay buffer</h4>
           <div class="opt"><span>Keep the last <small class="lab">for Save replay, Ctrl+Alt+R</small></span>

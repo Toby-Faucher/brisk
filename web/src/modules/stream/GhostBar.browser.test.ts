@@ -41,6 +41,20 @@ describe('screenshot button', () => {
   });
 });
 
+describe('Show Steam', () => {
+  it('is there only on a stream without Big Picture, and names where it goes', async () => {
+    const p = props();
+    const r = await render(GhostBar, { props: p });
+    expect(page.getByRole('button', { name: 'Show Steam' }).query()).toBeNull();
+    const onview = vi.fn();
+    await r.rerender({ ...p, onview, steamShown: false });
+    (page.getByRole('button', { name: 'Show Steam' }).element() as HTMLElement).click();
+    await r.rerender({ ...p, onview, steamShown: true });
+    (page.getByRole('button', { name: 'Back to game' }).element() as HTMLElement).click();
+    expect(onview.mock.calls).toEqual([['steam'], ['game']]);
+  });
+});
+
 describe('quality label', () => {
   it('the tip and the menu show the size the stream runs at', async () => {
     await render(GhostBar, { props: props({ live: { width: 2560, height: 1440, fps: 60, bitrateKbps: 36000 } }) });

@@ -6,7 +6,7 @@
 # as SIGTERM; hostd stops its bridge first (the bridge cancels its Sunshine session); then run
 # scripts/brisk-down.sh to put stock Sunshine back. ($RUN/hostd.pid holds hostd's pid.)
 # Usage: scripts/brisk-up.sh   (no arguments; -h prints this usage)
-# Env: BRISK_APP (default 870779643, Desktop), BRISK_LISTEN (the bridge's address; default: hostd
+# Env: BRISK_APP (default 870779643, Steam Big Picture on bawn), BRISK_LISTEN (the bridge's address; default: hostd
 #      asks `tailscale ip -4` at each stream start), plus hostd's own BRISK_* (data dir, steam dir ...).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)

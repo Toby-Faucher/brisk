@@ -26,6 +26,8 @@ pub struct Config {
     /// Tailnet logins let in through `tailscale serve`'s identity header; empty = off.
     pub allowed_users: Vec<String>,
     pub app_id: u32,
+    /// Sunshine's app for playing without Big Picture, by name or id (`BRISK_DESKTOP_APP`).
+    pub desktop_app: String,
     pub secret: String,
     /// Running under systemd (`INVOCATION_ID`): stdout is the journal, so no secrets or tokens in it.
     pub service: bool,
@@ -93,6 +95,9 @@ impl Config {
             app_id: env_str("BRISK_APP")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(870779643),
+            desktop_app: env_str("BRISK_DESKTOP_APP")
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "Desktop".into()),
             secret: new_secret(),
             service: var("INVOCATION_ID").is_some(),
             downloads_dir: env_path("BRISK_DOWNLOADS_DIR")

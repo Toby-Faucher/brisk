@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { api, captureSecret, denied } from './api';
+import { api, captureSecret, denied, setRoute } from './api';
 
 function stubPage(href: string) {
   const m = new Map<string, string>();
@@ -41,6 +41,25 @@ describe('api', () => {
     expect(post.body).toBe('{"appid":570}');
     expect(getUrl).toBe('/api/games');
     expect((getInit.headers as Record<string, string>)['x-brisk-secret']).toBe('sek');
+  });
+
+  it('sends the Big Picture toggle and the view to the selected machine through a hub', async () => {
+    stubPage('http://localhost:8443/');
+    const f = stubFetch(200, {});
+    setRoute('games-vm');
+    try {
+      await api.play();
+      await api.putDesktop(true);
+      await api.showView('steam');
+    } finally {
+      setRoute(null);
+    }
+    const calls = f.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url, i]) => [i.method, url, i.body])).toEqual([
+      ['GET', '/api/m/games-vm/stream/play', undefined],
+      ['PUT', '/api/m/games-vm/stream/desktop', '{"on":true}'],
+      ['POST', '/api/m/games-vm/stream/view', '{"show":"steam"}'],
+    ]);
   });
 
   it('keeps_a_captured_secret_in_localstorage_for_bookmarks', async () => {

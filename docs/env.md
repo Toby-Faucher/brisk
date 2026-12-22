@@ -13,7 +13,7 @@ Fixed, not configurable: hostd listens on `127.0.0.1:8443` and checks the `Host`
 | `BRISK_DIST` | Directory hostd serves (the built web UI). A command-line argument wins. | `web/dist` | `hostd/src/main.rs` |
 | `BRISK_LOG` | Lowest log level hostd prints: `error`, `warn`, `info`, `debug` or `trace`. Anything else means `info`. | `info` | `hostd/src/log.rs` |
 | `BRISK_STATIC` | `disk` or `embed`. `embed` needs a build with `--features embed`; anything else warns and uses disk. | `disk` | `hostd/src/site.rs` |
-| `BRISK_DATA_DIR` | hostd's data: `prefs.json`, `sessions.jsonl`, `owned.json`, `library.json` (emulator games; the old `emulators.json` is read once and migrated). | `~/.local/share/brisk` | `hostd/src/config.rs` |
+| `BRISK_DATA_DIR` | hostd's data: `prefs.json`, `sessions.jsonl`, `owned.json`, `desktop.json` (Play without Big Picture, see docs/ui-notes.md), `library.json` (emulator games; the old `emulators.json` is read once and migrated). | `~/.local/share/brisk` | `hostd/src/config.rs` |
 | `BRISK_STEAM_DIR` | Steam install, for the `appmanifest_*.acf` library. | `~/.local/share/Steam` | `hostd/src/config.rs` |
 | `BRISK_STEAM_KEY_FILE` | File with the Steam Web API key (0600). | `~/.config/brisk/steam-api-key` | `hostd/src/config.rs` |
 | `BRISK_STEAM_API_BASE` | Steam Web API base URL (tests point it at a mock). | `https://api.steampowered.com` | `hostd/src/config.rs` |
@@ -27,7 +27,8 @@ Fixed, not configurable: hostd listens on `127.0.0.1:8443` and checks the `Host`
 | `BRISK_OUTPUT` | The sway output Sunshine captures, which Match my display switches to the stream's size. | the only active output (with several, nothing is switched) | `hostd/src/config.rs`, `hostd/src/output.rs` |
 | `BRISK_OUTPUT_MODE` | `off`: never switch the output. `custom`: a size the output does not list is tried as a custom mode (it may leave a real screen black). | listed modes only | `hostd/src/config.rs`, `hostd/src/output.rs` |
 | `BRISK_TLS_DIR` | Bridge certificate directory. | `~/.config/brisk/tls` | `hostd/src/config.rs` |
-| `BRISK_APP` | Sunshine app id to stream. | `870779643` (Desktop) | `hostd/src/config.rs`, `scripts/brisk-up.sh` |
+| `BRISK_APP` | Sunshine app id to stream while Play without Big Picture is off. Sunshine works each id out from the app's entry, so the same app can have another id on another machine. | `870779643` (Steam Big Picture on bawn) | `hostd/src/config.rs`, `scripts/brisk-up.sh` |
+| `BRISK_DESKTOP_APP` | Sunshine app to stream while Play without Big Picture is on: its name (case does not matter) or its id. | `Desktop` | `hostd/src/config.rs`, `play.rs` |
 | `BRISK_ALLOWED_HOSTS` | Extra accepted `Host` headers besides `localhost:8443`, `127.0.0.1:8443` and the tailnet name. | none | `hostd/src/config.rs` |
 | `BRISK_ALLOWED_USERS` | Tailscale logins allowed to call `/api` without the secret (added to `~/.config/brisk/allowed-users`). | none | `hostd/src/config.rs`, `main.rs` |
 | `BRISK_SECRET` | The API secret (at least 16 printable characters); meant for tests. | read from the secret file | `hostd/src/main.rs` |

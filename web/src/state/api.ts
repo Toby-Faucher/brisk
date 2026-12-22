@@ -185,6 +185,20 @@ export type StreamInfo = {
   /** The size the host's captured output runs at during the stream (Match my display switches it). */
   hostSize?: [number, number] | null;
 };
+/** Where a game started without Big Picture is. `timed-out` and `failed` can still turn into `running`. */
+export type PlayPhase = 'starting' | 'updating' | 'running' | 'timed-out' | 'failed' | 'ended';
+/** GET /api/stream/play. An old hostd has no such route (404). */
+export type PlayInfo = {
+  /** The toggle: the next stream runs on the plain desktop. */
+  desktop: boolean;
+  /** The stream that runs now is on the plain desktop. */
+  live: boolean;
+  /** It shows Steam, not the game. */
+  steamShown: boolean;
+  game: { id: string; name: string; phase: PlayPhase; message: string | null } | null;
+  /** Why the last stream could not run at all. */
+  error: string | null;
+};
 /** One clipboard entry: text, or a PNG image. */
 export type Clip = { kind: 'text'; text: string } | { kind: 'image'; blob: Blob };
 /** Where hostd saved an uploaded file. */
@@ -590,6 +604,12 @@ export const api = {
     return call<StreamInfo>('POST', '/api/stream', game === undefined ? rest : { ...rest, ...nameGame(game) }, SLOW);
   },
   stopStream: () => call<StreamInfo>('DELETE', '/api/stream', undefined, SLOW),
+  /** The Big Picture toggle, and how the game on a desktop stream is doing. */
+  play: () => call<PlayInfo>('GET', '/api/stream/play'),
+  /** Play without Big Picture, from the machine's next stream on. */
+  putDesktop: (on: boolean) => call<PlayInfo>('PUT', '/api/stream/desktop', { on }, SLOW),
+  /** Shows Steam or the game on a desktop stream; 409 when none is live. */
+  showView: (show: 'steam' | 'game') => call<PlayInfo>('POST', '/api/stream/view', { show }),
   launch: (key: string) => call<void>('POST', '/api/launch', nameGame(key), SLOW),
   install: (key: string) => call<void>('POST', '/api/install', nameGame(key), SLOW),
   /** Closes a running game (hostd escalates; `force` allows the last resort). Takes up to ~25 s. */
