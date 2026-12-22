@@ -1,10 +1,11 @@
 // The Stream page around a game started without Big Picture. The WebTransport goes to a closed port, so no video.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { navigate } from 'astro:transitions/client';
 import { ApiError, api, type PlayInfo, type StreamInfo } from '../../state/api';
 import Toasts from '../../shell/Toasts.svelte';
+import { testGame } from '../../test/game';
 import LaunchNotice from './LaunchNotice.svelte';
 import Stream from './Stream.svelte';
 
@@ -76,6 +77,76 @@ describe('Stream, without Big Picture', () => {
     await render(Stream);
     await expect.element(page.getByText(`The last stream could not start: ${error}.`)).toBeInTheDocument();
     await expect.element(page.getByRole('button', { name: 'Start' })).toBeInTheDocument();
+  });
+});
+
+describe('the menu on the stream', () => {
+  const half = testGame({ id: 'steam:10', appid: 10, name: 'Half-Life', running: true });
+  const portal = testGame({ id: 'steam:620', appid: 620, name: 'Portal 2' });
+  const chord = () => userEvent.keyboard('{Control>}{Alt>}b{/Alt}{/Control}');
+  const pickPortal = async () => {
+    await expect.poll(() => vi.mocked(api.play).mock.calls.length).toBeGreaterThan(0); // the stream is up
+    await chord();
+    await page.getByRole('option', { name: 'Portal 2' }).click();
+    await page.getByRole('button', { name: 'Quit and start' }).click();
+  };
+  beforeEach(() => {
+    vi.spyOn(api, 'games').mockResolvedValue({ games: [half, portal], ownedAvailable: true, idScheme: 1 });
+    vi.spyOn(api, 'play').mockResolvedValue(info('running'));
+  });
+
+  it('Ctrl+Alt+B opens and closes it', async () => {
+    await render(Stream);
+    await expect.poll(() => vi.mocked(api.play).mock.calls.length).toBeGreaterThan(0);
+    await chord();
+    await expect.element(page.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument();
+    await chord();
+    await expect.element(page.getByRole('dialog', { name: 'Menu' })).not.toBeInTheDocument();
+  });
+
+  it('another game: quits the running one, starts it here, and does not leave for the Library', async () => {
+    let closed!: () => void;
+    const quit = vi.spyOn(api, 'quit').mockImplementation(() => new Promise((r) => (closed = () => r({ state: 'closed' }))));
+    const next: StreamInfo = { ...live, appid: 620, gameId: 'steam:620' };
+    const start = vi.spyOn(api, 'startStream').mockResolvedValue(next);
+    await render(Stream);
+    await pickPortal();
+    await expect.element(page.getByText('Closing Half-Life…')).toBeInTheDocument();
+    const asked = vi.mocked(api.play).mock.calls.length;
+    vi.mocked(api.play).mockResolvedValue(info('ended')); // what hostd says about the old game
+    await expect.poll(() => vi.mocked(api.play).mock.calls.length, { timeout: 5000 }).toBeGreaterThan(asked);
+    expect(start).not.toHaveBeenCalled();
+    vi.mocked(api.play).mockResolvedValue(info('running'));
+    closed();
+    await expect.poll(() => start.mock.calls.length).toBe(1);
+    expect(start.mock.calls[0][0]).toMatchObject({ game: 'steam:620' });
+    expect(quit.mock.calls).toEqual([['steam:10']]);
+    await expect.element(page.getByText(/^(Closing|Starting) /)).not.toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('a game that will not close is not replaced', async () => {
+    vi.spyOn(api, 'quit').mockResolvedValue({ state: 'still-running' });
+    const start = vi.spyOn(api, 'startStream').mockResolvedValue(live);
+    await render(Toasts);
+    await render(Stream);
+    await pickPortal();
+    await expect.element(page.getByText(/Half-Life is still running, so Portal 2 was not started/)).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Force quit' })).toBeInTheDocument();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('a failed start says why and shows what the host has now', async () => {
+    vi.spyOn(api, 'quit').mockResolvedValue({ state: 'closed' });
+    vi.spyOn(api, 'startStream').mockImplementation(async () => {
+      vi.mocked(api.stream).mockResolvedValue(idle);
+      throw new Error('Sunshine is down');
+    });
+    await render(Toasts);
+    await render(Stream);
+    await pickPortal();
+    await expect.element(page.getByText('Could not start Portal 2: Sunshine is down')).toBeInTheDocument();
+    await expect.element(page.getByRole('heading', { name: 'Nothing is streaming' })).toBeInTheDocument();
   });
 });
 

@@ -2,15 +2,16 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { navigate } from 'astro:transitions/client';
-  import { api, type PlayInfo, type StreamInfo, type StreamReq } from '../../state/api';
+  import { api, type Game, type PlayInfo, type StreamInfo, type StreamReq } from '../../state/api';
   import { host } from '../../state/host';
   import { ACCENT_HEX, settings } from '../../state/settings';
-  import { games, watchGames } from '../../state/games';
+  import { games, gamesFailed, refreshGames, watchGames } from '../../state/games';
   import { findGame, gameKey, pick, rowKey, storesShots } from '../../state/gameId';
   import { forgetPrefs, matchedSize, prefs, saver, savedBody, startGame, watchPrefs, withDisplay } from '../../state/prefs';
   import { onCommand } from '../../state/commands';
   import Smoke from '../../ui/Smoke.svelte';
   import { toast, toastError } from '../../shell/Toasts.svelte';
+  import { askingQuit, askQuit, stuck } from '../../shell/QuitDialog.svelte';
   import { errMsg } from '../../state/errMsg';
   import { startVideo } from '../../lib/video';
   import { startAudio } from '../../lib/audio';
@@ -31,6 +32,8 @@
   import { followPlay } from './launch';
   import GhostBar from './GhostBar.svelte';
   import LaunchNotice from './LaunchNotice.svelte';
+  import { quitAll } from './menu';
+  import StreamMenu from './StreamMenu.svelte';
   import StatsCard from './StatsCard.svelte';
 
   // History: 5 s points PUT in the background (never awaited; a failure is dropped).
@@ -84,6 +87,11 @@
   let locked = $state(false); // the stream holds the mouse (Pointer Lock)
   let play = $state<PlayInfo | null>(null); // a stream without Big Picture: the game's progress, and why a stream could not run
   let starting = $state(false);
+  let vol = $state(70);
+  let muted = $state(false);
+  let menuOpen = $state(false);
+  let switching = $state<string | null>(null); // another game was picked in the menu: what is happening now
+  let follow = $state(0); // bumped by every new stream: an answer about the one before is dropped
   let hold = $state<Hold>({ progress: 0, fired: false });
   let kbLocked = false; // Keyboard Lock holds Esc (and LOCK_KEYS): a tap on Esc goes to the game
   let keysOpen = $state(false); // the on-screen keys; the controller drives them while open
@@ -127,6 +135,7 @@
     codec = info.codec;
     running = info;
     play = null;
+    follow++;
     page = 'session';
     return session.connect(info);
   }
@@ -225,7 +234,7 @@
   let left = false;
   function onPlay(p: PlayInfo) {
     play = p;
-    if (left || p.game?.phase !== 'ended') return;
+    if (left || switching || p.game?.phase !== 'ended') return;
     left = true;
     session.disconnect(); // before hostd stops the stream, so this is no lost connection
     series.close();
@@ -233,9 +242,10 @@
     void navigate('/library');
   }
   $effect(() => {
+    const mine = follow;
     if (page !== 'session') return;
     let on = true;
-    void followPlay(api.play, onPlay, () => on);
+    void followPlay(api.play, onPlay, () => on && mine === follow);
     return () => void (on = false);
   });
   async function view(show: 'steam' | 'game') {
@@ -243,6 +253,56 @@
       play = await api.showView(show);
     } catch (e) {
       toastError(show === 'steam' ? 'show Steam' : 'go back to the game', e);
+    }
+  }
+
+  // The menu (Ctrl+Alt+B). Opening it gives the mouse back; closing it takes the mouse again if the stream had it.
+  let wasCaptured = false;
+  let recapture = false;
+  function openMenu() {
+    if (page !== 'session' || switching || $askingQuit) return;
+    wasCaptured = captured;
+    recapture = false;
+    keysOpen = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    $canvasEl?.blur(); // input.ts lets go of every held key
+    menuOpen = true;
+    void refreshGames(); // what runs may have changed since the page opened
+  }
+  // Esc is no gesture for Chrome: outside fullscreen it could not lock the keys again, so the next click does it.
+  const menuBack = (esc: boolean) => void (recapture = wasCaptured && (!esc || kbLocked));
+  function menuClosed() {
+    if (recapture && !document.pointerLockElement) $canvasEl?.click();
+    recapture = false;
+  }
+  function toggleMenu() {
+    if (!menuOpen) return openMenu();
+    menuBack(false);
+    menuOpen = false;
+  }
+
+  /** Quit what runs, then stream `g` on this page. */
+  async function playNext(g: Game, quit: Game[]) {
+    if (switching) return;
+    try {
+      if (quit.length) {
+        switching = `Closing ${quit.map((x) => x.name).join(', ')}…`;
+        const left = await quitAll(quit, (k) => api.quit(k));
+        void refreshGames();
+        if (left) {
+          const action = { label: 'Force quit', run: () => askQuit(left, true) };
+          return toast(`${left.name} is still running, so ${g.name} was not started`, { ms: 30_000, action });
+        }
+      }
+      if (destroyed) return;
+      switching = `Starting ${g.name}…`;
+      const info = await session.switchTo(() => startGame(g, toast));
+      if (info && !destroyed) void enter(info);
+    } catch (e) {
+      toastError(`start ${g.name}`, e);
+      if (!destroyed && $phase === 'connecting') void boot(); // the old stream is gone: show what the host has now
+    } finally {
+      switching = null;
     }
   }
 
@@ -333,7 +393,10 @@
       hold = esc.release(performance.now());
     };
     // Reserved hotkeys, in the capture phase so input.ts (window, bubble phase) never sees them.
-    const unhot = reserveHotkeys(window, () => page === 'session', (k) => void (k === 'shot' ? shot() : saveReplay()));
+    const unhot = reserveHotkeys(window, () => page === 'session', (k) => {
+      if (k === 'menu') toggleMenu();
+      else void (k === 'shot' ? shot() : saveReplay());
+    });
     const cap = () => {
       locked = !!document.pointerLockElement;
       captured = locked || document.activeElement?.id === 'video';
@@ -465,12 +528,36 @@
       live={running}
       onkey={(code, down, mods) => void session.key(code, down, mods)}
       bind:keysOpen
+      bind:vol
+      bind:muted
+      onmenu={openMenu}
       steamShown={play?.live ? play.steamShown : null}
       onview={view}
     />
+    <StreamMenu
+      bind:open={menuOpen}
+      games={$games?.games ?? null}
+      failed={$gamesFailed}
+      streamed={appid}
+      stuck={$stuck}
+      bind:vol
+      bind:muted
+      micOn={$micOn}
+      steamShown={play?.live ? play.steamShown : null}
+      onplay={playNext}
+      onquit={askQuit}
+      onview={view}
+      onmic={() => session.toggleMic()}
+      onshot={shot}
+      onstop={disconnect}
+      onback={menuBack}
+      onclosed={menuClosed}
+    />
     {#if statsOn}<StatsCard stats={$stats} path={$host?.path === 'relay' ? 'Relay' : $host?.path === 'direct' ? 'Direct' : null} />{/if}
-    {#if $phase === 'live'}<LaunchNotice info={play} {locked} onview={view} onstop={disconnect} />{/if}
-    {#if play?.error}
+    {#if $phase === 'live' && !switching}<LaunchNotice info={play} {locked} onview={view} onstop={disconnect} />{/if}
+    {#if switching}
+      <div class="center glass pill" role="status"><span class="spin"></span> {switching}</div>
+    {:else if play?.error}
       <div class="center glass card" role="alert">
         <h3>The stream could not start</h3>
         <p class="muted">{play.error}.</p>

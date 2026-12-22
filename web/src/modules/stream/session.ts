@@ -152,6 +152,19 @@ export class StreamSession {
     if (gen === this.gen) await this.connect(info);
   }
 
+  /**
+   * Another stream on this page. The connection is closed before `start` asks hostd, so hostd replacing the bridge is
+   * not a lost connection. The caller connects to the answer; null = the page went another way meanwhile. A failed start throws.
+   */
+  async switchTo(start: () => Promise<StreamInfo>): Promise<StreamInfo | null> {
+    if (this.closed) return null;
+    const gen = ++this.gen;
+    this.end();
+    this.state.set('connecting');
+    const info = await start();
+    return gen === this.gen ? info : null;
+  }
+
   /** User disconnect or leaving the page: release keys, close everything, no retry, no later connect. */
   disconnect() {
     this.closed = true;

@@ -667,6 +667,28 @@ Off runs the same code as before the setting existed: `BRISK_APP`, `launch_and_f
 - [U] On a real machine: that `steam://close/bigpicture` leaves a usable window, that Steam's windows show up on sway, and
   the Steam manifest flags during a real update.
 
+## Menu on the stream
+Ctrl+Alt+B, or Menu in the ghost bar (`modules/stream/StreamMenu.svelte`, logic in `menu.ts`). The page draws it, so the
+game keeps the screen on the machine that plays. It works the same with and without Big Picture and needs no new API.
+
+- What it has: Quit (and Force quit after a quit that did not work) for each running game, a search over the installed
+  games (six rows: running first, then last played), mute and volume, mic, screenshot, Show Steam / Show the game (only
+  without Big Picture), and "Stop and go to Library". Volume is what this page plays, not the volume of the machine.
+- The chord is caught like the other hotkeys (`reserveHotkeys`), so the B never reaches the game. Opening the menu gives
+  the mouse back and lets go of every held key. Closing it takes the mouse again if the stream had it. After Esc, and
+  without Keyboard Lock, the next click does that: Chrome does not count Esc as a gesture.
+- A controller still plays the game while the menu is open. The menu itself is for keyboard and mouse.
+- Another game: "Quit X and start Y?" with Cancel focused. Then X is quit through `/api/quit`, one game after the other and
+  the streamed one last. Only once they are gone does the page close its connection (`StreamSession.switchTo`) and start Y
+  with its saved quality. The old game's `ended` does not open the Library meanwhile.
+- If X does not close, Y is not started, the stream of X stays, and a toast offers Force quit. If Y does not start, a toast
+  says why and the page shows what the host has now.
+- Quit on the streamed game without Big Picture ends in the Library, like closing it in the game.
+- Tests: `menu.test.ts`, `StreamMenu.browser.test.ts`, "the menu on the stream" in `Stream.browser.test.ts`, `switchTo` in
+  `session.test.ts`.
+- [U] With a real stream: the mouse going back to the game after the menu closes in fullscreen, and how long the switch
+  from one game to the other takes.
+
 ## Quit game
 - UI: a Quit button on the Library hero and on cards of running games, per game under "Running apps" on Machines,
   and "Quit <name>" in Ctrl+K (running games only). All open one confirm (shell/QuitDialog.svelte, Bits Dialog:
@@ -812,9 +834,9 @@ Off runs the same code as before the setting existed: `BRISK_APP`, `launch_and_f
 - Ghost bar: Screenshot, and "Save last N s" (N from Settings; disabled when Off). Hotkeys Ctrl+Alt+S
   (screenshot) and Ctrl+Alt+R (clip) are caught on `window` in the capture phase (`reserveHotkeys`,
   capture.ts), so input.ts (window, bubble phase) never sees them and they never reach the game; their keyup
-  is swallowed too. The Ctrl and Alt presses before them do reach the game. Chrome has no Ctrl+Alt+S/R
-  shortcut on Linux, Windows or macOS. Shift, Meta or AltGr held = not ours (GNOME's Ctrl+Alt+Shift+R
-  recorder is untouched; on Windows, where AltGr reports Ctrl+Alt, an AltGr+S character such as Polish ś
+  is swallowed too. Ctrl+Alt+B (the menu, see Menu on the stream) goes the same way. The Ctrl and Alt presses before
+  them do reach the game. Chrome has no Ctrl+Alt+S/R/B shortcut on Linux, Windows or macOS. Shift, Meta or
+  AltGr held = not ours (GNOME's Ctrl+Alt+Shift+R recorder is untouched; on Windows, where AltGr reports Ctrl+Alt, an AltGr+S character such as Polish ś
   still goes to the game).
 - Screenshot: `canvas.toBlob('image/png')` of the video canvas, which is the stream's native size (video.ts
   sizes it to each frame) and holds the last drawn frame (frames are drawn on arrival). Downloaded as soon as
@@ -861,7 +883,7 @@ Off runs the same code as before the setting existed: `BRISK_APP`, `launch_and_f
 - Locked keys (`LOCK_KEYS`): Escape, Tab, MetaLeft/Right, AltLeft/Right, ContextMenu, F1 to F12, KeyA to KeyZ, Digit0 to 9,
   ArrowLeft/Right, Backspace, BrowserBack/Forward. So Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab, Ctrl+1..9, F5, F11, F12, Alt+Left and
   the Windows key reach the game. The lock only works in fullscreen. Ctrl+Alt+Del and other keys the OS keeps never reach
-  the page; whether Alt+Tab does depends on the OS. Ctrl+Alt+S and Ctrl+Alt+R stay Brisk's (screenshot, clip).
+  the page; whether Alt+Tab does depends on the OS. Ctrl+Alt+S, Ctrl+Alt+R and Ctrl+Alt+B stay Brisk's (screenshot, clip, menu).
 - With the lock on, input.ts sends a tap on Esc to the host as a down and up when the key comes back up (`escToHost`).
   Holding Esc 0.8 s frees the mouse (the ring) and sends nothing; Chrome leaves fullscreen after a longer hold.
   The first time a capture locks the keys a toast says "Hold Esc to release the mouse" (localStorage `brisk.escHint`).

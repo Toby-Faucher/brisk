@@ -40,6 +40,9 @@
     keysOpen = $bindable(false),
     steamShown = null,
     onview,
+    vol = $bindable(70),
+    muted = $bindable(false),
+    onmenu,
   }: {
     host: string;
     rttMs: number | null;
@@ -76,6 +79,10 @@
     /** A stream without Big Picture: is Steam on screen instead of the game? Null hides the button. */
     steamShown?: boolean | null;
     onview?: (show: 'steam' | 'game') => void;
+    /** Shared with the menu, which shows the same slider. */
+    vol?: number;
+    muted?: boolean;
+    onmenu?: () => void;
   } = $props();
 
   const PRESETS: { id: Preset; label: string }[] = [
@@ -88,8 +95,6 @@
   let visible = $state(false);
   let menu = $state<null | 'quality' | 'clip'>(null);
   let advanced = $state(false);
-  let vol = $state(70);
-  let muted = $state(false);
   let adv = $state<Advanced>({ res: '1920x1080', fps: 60, bitrateKbps: 20000, codec: 'h264' });
   let hevcOk = $state(false);
   let fileInput = $state<HTMLInputElement>();
@@ -203,6 +208,9 @@
     </span>
   {/if}
   <span class="sep"></span>
+  <button class="ic" aria-label="Menu" onclick={() => onmenu?.()} style="color:var(--accent)">
+    <Icon name="menu" /><span class="tip">Menu · Ctrl+Alt+B</span>
+  </button>
   <button class="ic" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} style="color:var(--c-power)">
     <Icon name={muted ? 'mute' : 'vol'} /><span class="tip">{muted ? 'Unmute' : 'Mute'}</span>
   </button>

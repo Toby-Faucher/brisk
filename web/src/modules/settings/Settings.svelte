@@ -43,7 +43,7 @@
     );
 
   const LABEL: Record<Tab, string> = { general: 'General', streaming: 'Streaming', controller: 'Controller', emulators: 'Emulators', launch: 'Launch', about: 'About' };
-  const SHORTCUTS = [['Ctrl+K', 'Command menu'], ['/', 'Search'], ['g h', 'Go to Home'], ['g l', 'Go to Library'], ['g s', 'Go to Stream'], ['Hold Esc', 'Release the keyboard on the stream'], ['Ctrl+Alt+S', 'Screenshot (on the stream)'], ['Ctrl+Alt+R', 'Save replay (on the stream)']];
+  const SHORTCUTS = [['Ctrl+K', 'Command menu'], ['/', 'Search'], ['g h', 'Go to Home'], ['g l', 'Go to Library'], ['g s', 'Go to Stream'], ['Hold Esc', 'Release the keyboard on the stream'], ['Ctrl+Alt+B', 'Menu (on the stream)'], ['Ctrl+Alt+S', 'Screenshot (on the stream)'], ['Ctrl+Alt+R', 'Save replay (on the stream)']];
   const DOCS = ['docs/ui-notes.md', 'docs/ui-design.md', 'docs/controller-notes.md'];
   const commit = typeof __BRISK_COMMIT__ === 'string' ? __BRISK_COMMIT__ : 'unknown';
 

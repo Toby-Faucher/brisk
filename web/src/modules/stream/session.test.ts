@@ -166,6 +166,44 @@ describe('StreamSession', () => {
     expect(f.deps.open).toHaveBeenCalledTimes(2); // the old transport closing is ours: no retry
   });
 
+  it('another_game_closes_the_old_connection_before_hostd_is_asked', async () => {
+    const f = fakeDeps();
+    f.failAfterFirst.on = false;
+    const s = new StreamSession(f.deps);
+    await s.connect(LIVE);
+    await flush();
+    const start = vi.fn(async () => {
+      expect(f.transports[0].close).toHaveBeenCalledTimes(1);
+      expect(f.release).toHaveBeenCalledTimes(1); // no key stays down in the old game
+      return { ...LIVE, appid: 7, wt: 'https://h:4433/seven' };
+    });
+    const info = await s.switchTo(start);
+    expect(info?.appid).toBe(7);
+    expect(get(s.state)).toBe('connecting');
+    await s.connect(info!);
+    expect(get(s.state)).toBe('live');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.deps.notify).not.toHaveBeenCalled(); // no "Reconnecting…"
+    expect(f.deps.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('a_page_left_while_another_game_starts_gets_nothing', async () => {
+    const f = fakeDeps();
+    const s = new StreamSession(f.deps);
+    await s.connect(LIVE);
+    const p = s.switchTo(async () => (s.disconnect(), LIVE));
+    expect(await p).toBeNull();
+    const start = vi.fn();
+    expect(await s.switchTo(start)).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('a_failed_start_of_another_game_reaches_the_caller', async () => {
+    const s = new StreamSession(fakeDeps().deps);
+    await s.connect(LIVE);
+    await expect(s.switchTo(() => Promise.reject(new Error('Sunshine is down')))).rejects.toThrow('Sunshine is down');
+  });
+
   it('on_screen_keys_go_to_the_live_input_only', async () => {
     const key = vi.fn(() => true);
     const f = fakeDeps({ startInput: async () => ({ release: vi.fn(), key }) });
