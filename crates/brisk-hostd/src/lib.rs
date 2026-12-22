@@ -29,6 +29,7 @@ pub mod notify;
 pub mod output;
 pub mod play;
 pub mod playtime;
+pub mod popups;
 pub mod power;
 pub mod prefs;
 pub mod ra_game;

@@ -174,4 +174,34 @@ describe('LaunchNotice', () => {
     expect(p.onview.mock.calls).toEqual([['steam'], ['game']]);
     expect(p.onstop).toHaveBeenCalledTimes(1);
   });
+
+  it('Steam needs you: Show Steam, or hide it until Steam asks again', async () => {
+    const p = props(info('starting', { steamNeeds: 'cloud-conflict' }));
+    const r = await render(LaunchNotice, { props: p });
+    await expect.element(page.getByRole('heading', { name: 'Steam needs you' })).toBeInTheDocument();
+    await page.getByRole('button', { name: 'Show Steam' }).click();
+    expect(p.onview).toHaveBeenLastCalledWith('steam');
+    await page.getByRole('button', { name: 'Hide' }).click();
+    await expect.element(page.getByText('Starting Half-Life…')).toBeInTheDocument();
+    await r.rerender({ ...p, info: info('starting') });
+    await r.rerender({ ...p, info: info('starting', { steamNeeds: 'cloud-conflict' }) });
+    await expect.element(page.getByRole('heading', { name: 'Steam needs you' })).toBeInTheDocument();
+  });
+
+  it('during a game the alert leaves by itself, and polls do not keep it', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = props(info('running', { steamNeeds: 'sign-in' }));
+      const r = await render(LaunchNotice, { props: p });
+      const heading = page.getByRole('heading', { name: 'Steam needs you' });
+      expect(heading.query()).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await r.rerender({ ...p, info: info('running', { steamNeeds: 'sign-in' }) });
+      expect(heading.query()).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(heading.query()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

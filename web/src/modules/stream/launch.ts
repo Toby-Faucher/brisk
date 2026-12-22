@@ -1,15 +1,36 @@
 // What the Stream page says about a game started without Big Picture (GET /api/stream/play).
-import { ApiError, type PlayInfo } from '../../state/api';
+import { ApiError, type PlayInfo, type SteamNeeds } from '../../state/api';
 
 export type Notice = {
   /** `wait`: a small pill, nothing to do. `ask`: a card with buttons. */
   tone: 'wait' | 'ask';
   title: string;
   detail: string | null;
+  /** Set when it is about a Steam window: this one can be hidden. */
+  needs?: SteamNeeds;
 };
 
-/** The notice over the stream, or null when there is nothing to say (the game runs, or no game was started). */
-export function notice(p: PlayInfo | null): Notice | null {
+const ASKS: Record<SteamNeeds, string> = {
+  'sign-in': 'It wants you to sign in.',
+  'steam-guard': 'It wants a Steam Guard code or your approval.',
+  'cloud-conflict': 'The saves on the machine and in the Steam Cloud differ. Choose which ones to keep.',
+  agreement: 'There is an agreement to accept before the game starts.',
+  'launch-options': 'It asks how to start the game.',
+  other: 'One of its windows waits for an answer.',
+};
+/** What Steam asks, in a sentence. A newer hostd may know more kinds than this page. */
+export const steamAsks = (n: SteamNeeds) => ASKS[n] ?? ASKS.other;
+
+/** What Steam needs on the stream that runs now. */
+export const steamNeeds = (p: PlayInfo | null): SteamNeeds | null => (p?.live && p.steamNeeds) || null;
+
+/**
+ * The notice over the stream, or null when there is nothing to say (the game runs, or no game was started).
+ * A question from Steam goes first, unless it is the one the user hid.
+ */
+export function notice(p: PlayInfo | null, hidden: SteamNeeds | null = null): Notice | null {
+  const needs = steamNeeds(p);
+  if (needs && needs !== hidden) return { tone: 'ask', title: 'Steam needs you', detail: steamAsks(needs), needs };
   const g = p?.live ? p.game : null;
   if (!g) return null;
   switch (g.phase) {

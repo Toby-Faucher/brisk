@@ -5,6 +5,7 @@
 use crate::desktop::{Desktop, Mode, Window};
 use crate::game::{Game, GameId};
 use crate::host::Runner;
+use crate::popups::{Needs, Popups};
 use crate::source::of;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -45,6 +46,8 @@ pub struct Limits {
     pub early: Duration,
     /// How long the page has to read `Ended` before the stream stops.
     pub linger: Duration,
+    /// A Steam window that asks for something is reported once it is this old.
+    pub alert: Duration,
 }
 
 impl Default for Limits {
@@ -55,6 +58,7 @@ impl Default for Limits {
             gone: Duration::from_secs(5),
             early: Duration::from_secs(15),
             linger: Duration::from_millis(2500),
+            alert: Duration::from_secs(3),
         }
     }
 }
@@ -67,6 +71,21 @@ struct Seen {
     updating: bool,
     /// The page's Quit closed it: no need to wait for a restart.
     quit: bool,
+}
+
+/// One look at the machine.
+struct Look {
+    seen: Seen,
+    /// Is Steam on screen? Unknown when sway did not answer.
+    steam_shown: Option<bool>,
+}
+
+/// What the launch watch remembers from one look to the next.
+struct Memory {
+    /// The game's window was brought to the front, once.
+    focused: bool,
+    phase: Option<Phase>,
+    popups: Popups,
 }
 
 /// Turns looks at the game into a [`Phase`].
@@ -153,6 +172,8 @@ pub struct PlayInfo {
     pub live: bool,
     /// The stream shows Steam, not the game.
     pub steam_shown: bool,
+    /// A Steam window waits for an answer. Never its title: that can hold names.
+    pub steam_needs: Option<Needs>,
     pub game: Option<PlayGame>,
     /// Why the last stream could not run at all.
     pub error: Option<String>,
@@ -168,6 +189,7 @@ struct Inner {
     pending: Option<Option<GameId>>,
     quit: bool,
     steam_shown: bool,
+    steam_needs: Option<Needs>,
     game: Option<PlayGame>,
     error: Option<String>,
 }
@@ -294,6 +316,7 @@ impl Play {
             desktop: toggle == Mode::Desktop,
             live: streaming && i.mode == Mode::Desktop,
             steam_shown: i.steam_shown,
+            steam_needs: i.steam_needs,
             game: i.game.clone(),
             error: i.error.clone(),
         }
@@ -305,7 +328,13 @@ impl Play {
     }
 
     /// False when the turn is over, and the watch with it.
-    fn set(&self, turn: u64, shown: Option<bool>, phase: Option<(Phase, Option<String>)>) -> bool {
+    fn set(
+        &self,
+        turn: u64,
+        shown: Option<bool>,
+        needs: Option<Needs>,
+        (phase, message): (Phase, Option<String>),
+    ) -> bool {
         let mut i = self.lock();
         if i.turn != turn {
             return false;
@@ -313,7 +342,8 @@ impl Play {
         if let Some(s) = shown {
             i.steam_shown = s;
         }
-        if let (Some(g), Some((phase, message))) = (&mut i.game, phase) {
+        i.steam_needs = needs;
+        if let Some(g) = &mut i.game {
             if g.phase != phase {
                 tracing::info!("game {}: {:?} -> {phase:?}", g.id, g.phase);
             }
@@ -363,27 +393,33 @@ impl Host {
         Ok(())
     }
 
-    /// One look: keeps Steam's windows on their workspace, and fullscreens the game's window the
-    /// first time there is one (`focused`). Blocking.
-    fn look(&self, id: Option<&GameId>, focused: &mut bool) -> (Seen, Option<bool>) {
+    /// One look: keeps Steam's windows on their workspace, logs the new ones, and fullscreens the
+    /// game's window the first time there is one. Blocking.
+    fn look(&self, id: Option<&GameId>, memory: &mut Memory) -> Look {
         let sock = crate::running::sway_sock(&crate::stream::graphical_env());
         let tree = self.desktop.tree(&sock);
-        let shown = tree.as_ref().map(|t| t.steam_shown());
+        let steam_shown = tree.as_ref().map(|t| t.steam_shown());
         if let Some(t) = &tree {
             self.desktop.arrange(&sock, t);
+            if self.desktop.mode() == Mode::Desktop {
+                let (now, settle) = (Instant::now(), self.limits.alert);
+                memory.popups.look(t, memory.phase, now, settle);
+            } else {
+                memory.popups.stop();
+            }
         }
+        let look = |seen| Look { seen, steam_shown };
         let Some(id) = id else {
-            return (Seen::default(), shown);
+            return look(Seen::default());
         };
         let Some(scope) = of(id).scope(&crate::running::procs(&self.proc), &self.data, id) else {
             let updating = id
                 .steam_appid()
                 .is_some_and(|n| crate::steam::updating(&self.steam, n));
-            let seen = Seen {
+            return look(Seen {
                 updating,
                 ..Seen::default()
-            };
-            return (seen, shown);
+            });
         };
         // A Proton window can carry the pid of a helper outside the reaper's tree; its class still
         // names the game.
@@ -399,20 +435,19 @@ impl Host {
             .filter(ours)
             .max_by_key(|w| w.id);
         if let Some(w) = window
-            && !*focused
+            && !memory.focused
         {
-            *focused = self.desktop.focus_game(&sock, w);
+            memory.focused = self.desktop.focus_game(&sock, w);
         }
-        let seen = Seen {
+        look(Seen {
             alive: true,
             window: window.is_some(),
             ..Seen::default()
-        };
-        (seen, shown)
+        })
     }
 
     /// Launches `id` and follows it until the turn is over, ending the stream when the game ends.
-    /// Without a game it only keeps Steam's windows in place.
+    /// Without a game it only watches Steam's windows and keeps them in place.
     pub(crate) async fn watch(self, turn: u64, id: Option<GameId>) {
         let mut refused = None;
         if let Some(id) = id.clone() {
@@ -422,18 +457,28 @@ impl Host {
                 .unwrap_or_else(|e| Some(e.to_string()));
         }
         let mut launch = Launch::new(self.limits, Instant::now());
-        let mut focused = false;
+        let me = self.clone();
+        let popups = tokio::task::spawn_blocking(move || Popups::load(&me.data));
+        let Ok(popups) = popups.await else {
+            tracing::error!("reading the alert list failed; the stream goes on without the watch");
+            return;
+        };
+        let mut memory = Memory {
+            focused: false,
+            phase: id.is_some().then_some(Phase::Starting),
+            popups,
+        };
         while let Some(quit) = self.play.quit_seen(turn) {
             let (me, look_id) = (self.clone(), id.clone());
             let look = tokio::task::spawn_blocking(move || {
-                let r = me.look(look_id.as_ref(), &mut focused);
-                (r, focused)
+                let look = me.look(look_id.as_ref(), &mut memory);
+                (look, memory)
             });
-            let Ok(((seen, shown), f)) = look.await else {
+            let Ok((Look { seen, steam_shown }, m)) = look.await else {
                 tracing::error!("the launch watch failed; the stream goes on without it");
                 return;
             };
-            focused = f;
+            memory = m;
             let phase = launch.step(Instant::now(), Seen { quit, ..seen });
             let shown_phase = match (&refused, phase) {
                 (_, Phase::Running | Phase::Ended) => (phase, None),
@@ -445,7 +490,9 @@ impl Host {
                 }
                 _ => (phase, None),
             };
-            if !self.play.set(turn, shown, Some(shown_phase)) {
+            memory.phase = id.is_some().then_some(shown_phase.0);
+            let needs = memory.popups.alert();
+            if !self.play.set(turn, steam_shown, needs, shown_phase) {
                 return;
             }
             if phase == Phase::Ended && id.is_some() {

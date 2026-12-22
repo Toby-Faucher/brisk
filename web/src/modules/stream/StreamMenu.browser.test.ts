@@ -106,6 +106,18 @@ describe('StreamMenu', () => {
     expect(p.onview).toHaveBeenLastCalledWith('game');
   });
 
+  it('says what Steam needs, with one Show Steam button', async () => {
+    const p = props({ steamShown: false, needs: 'steam-guard' });
+    const r = await render(StreamMenu, { props: p });
+    await expect.element(page.getByText('Steam needs you')).toBeInTheDocument();
+    await button('Show Steam').click();
+    expect(p.onview.mock.calls).toEqual([['steam']]);
+    await closed();
+    await r.rerender({ ...p, open: true, steamShown: true });
+    await expect.element(button('Show the game')).toBeInTheDocument();
+    expect(page.getByText('Steam needs you').query()).toBeNull();
+  });
+
   it('says why the list is empty', async () => {
     const r = await render(StreamMenu, { props: props({ games: null }) });
     await expect.element(page.getByText('Loading games…')).toBeInTheDocument();

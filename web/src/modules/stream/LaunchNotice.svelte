@@ -1,7 +1,11 @@
 <script lang="ts">
-  // Over the stream while a game started without Big Picture is not running yet: starting, updating, late or failed.
-  import type { PlayInfo } from '../../state/api';
-  import { notice } from './launch';
+  // Over the stream without Big Picture: a game that is not running yet (starting, updating, late or failed), or a Steam
+  // window that waits for an answer.
+  import type { PlayInfo, SteamNeeds } from '../../state/api';
+  import { notice, steamNeeds } from './launch';
+
+  /** During a game the alert leaves by itself; the menu keeps it. */
+  const IN_GAME_MS = 15_000;
 
   let {
     info,
@@ -16,7 +20,16 @@
     /** Stop the stream and go to the Library. */
     onstop: () => void;
   } = $props();
-  const n = $derived(notice(info));
+  let hidden = $state<SteamNeeds | null>(null);
+  const needs = $derived(steamNeeds(info));
+  const running = $derived(info?.game?.phase === 'running');
+  const n = $derived(notice(info, hidden));
+  $effect(() => {
+    if (!needs) return void (hidden = null); // answered: the same question may come again
+    if (!running) return;
+    const t = setTimeout(() => (hidden = needs), IN_GAME_MS);
+    return () => clearTimeout(t);
+  });
 </script>
 
 <!-- Always rendered, so a screen reader hears each change. Under the ghost bar: Steam's dialogs open in the middle, toasts and the sound button are at the bottom. -->
@@ -31,7 +44,8 @@
       <div class="row">
         {#if info?.steamShown}<button class="btn" onclick={() => onview('game')}>Back to game</button>
         {:else}<button class="btn" onclick={() => onview('steam')}>Show Steam</button>{/if}
-        <button class="btn ghost" onclick={onstop}>Stop and go to Library</button>
+        {#if n.needs}<button class="btn ghost" onclick={() => (hidden = needs)}>Hide</button>
+        {:else}<button class="btn ghost" onclick={onstop}>Stop and go to Library</button>{/if}
       </div>
     </div>
   {/if}

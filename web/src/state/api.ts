@@ -187,6 +187,8 @@ export type StreamInfo = {
 };
 /** Where a game started without Big Picture is. `timed-out` and `failed` can still turn into `running`. */
 export type PlayPhase = 'starting' | 'updating' | 'running' | 'timed-out' | 'failed' | 'ended';
+/** What a Steam window waits for. The window's title stays on the machine. */
+export type SteamNeeds = 'sign-in' | 'steam-guard' | 'cloud-conflict' | 'agreement' | 'launch-options' | 'other';
 /** GET /api/stream/play. An old hostd has no such route (404). */
 export type PlayInfo = {
   /** The toggle: the next stream runs on the plain desktop. */
@@ -195,6 +197,8 @@ export type PlayInfo = {
   live: boolean;
   /** It shows Steam, not the game. */
   steamShown: boolean;
+  /** Missing on a hostd from before the pop-up watch. */
+  steamNeeds?: SteamNeeds | null;
   game: { id: string; name: string; phase: PlayPhase; message: string | null } | null;
   /** Why the last stream could not run at all. */
   error: string | null;

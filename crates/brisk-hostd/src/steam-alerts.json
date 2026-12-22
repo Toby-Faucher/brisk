@@ -1,0 +1,13 @@
+[
+  { "title": "sign in to steam", "needs": "sign-in", "when": "always" },
+  { "title": "steam login", "needs": "sign-in", "when": "always" },
+  { "title": "steam guard", "needs": "steam-guard", "when": "always" },
+  { "title": "cloud conflict", "needs": "cloud-conflict" },
+  { "title": "cloud sync", "needs": "cloud-conflict" },
+  { "title": "sync conflict", "needs": "cloud-conflict" },
+  { "title": "eula", "needs": "agreement" },
+  { "title": "license agreement", "needs": "agreement" },
+  { "title": "subscriber agreement", "needs": "agreement" },
+  { "title": "launch option", "needs": "launch-options" },
+  { "title": "launch options", "needs": "launch-options" }
+]
