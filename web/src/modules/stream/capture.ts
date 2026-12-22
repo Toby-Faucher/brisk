@@ -4,15 +4,18 @@ import type { Snapshot } from './replay';
 
 type Keys = { code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean; getModifierState?(k: string): boolean };
 
-/** Ctrl+Alt+S / Ctrl+Alt+R: reserved, never forwarded to the game. Shift, Meta or AltGr held = not ours. */
-export function hotkey(e: Keys): 'shot' | 'clip' | null {
+export type Hotkey = 'shot' | 'clip' | 'menu';
+const HOTKEYS: Record<string, Hotkey> = { KeyS: 'shot', KeyR: 'clip', KeyB: 'menu' };
+
+/** Ctrl+Alt+S / R / B: reserved, never forwarded to the game. Shift, Meta or AltGr held = not ours. */
+export function hotkey(e: Keys): Hotkey | null {
   if (!e.ctrlKey || !e.altKey || e.shiftKey || e.metaKey || e.getModifierState?.('AltGraph')) return null;
-  return e.code === 'KeyS' ? 'shot' : e.code === 'KeyR' ? 'clip' : null;
+  return HOTKEYS[e.code] ?? null;
 }
 
 /** Catches the hotkeys on `win` in the capture phase, before input.ts (window, bubble phase) sees
  *  them; their keyup is swallowed too. `active`: only while streaming. Returns the remover. */
-export function reserveHotkeys(win: EventTarget, active: () => boolean, on: (k: 'shot' | 'clip') => void): () => void {
+export function reserveHotkeys(win: EventTarget, active: () => boolean, on: (k: Hotkey) => void): () => void {
   const swallowed = new Set<string>();
   const f = (e: Event) => {
     const ke = e as KeyboardEvent;

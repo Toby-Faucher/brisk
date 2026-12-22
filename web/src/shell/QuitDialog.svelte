@@ -10,6 +10,8 @@
   export const quitting = flow.busy;
   /** Appids a quit left running: Ctrl+K offers Force quit. */
   export const stuck = flow.stuck;
+  /** The confirm is on screen. */
+  export const askingQuit = flow.ask;
   let back: HTMLElement | null = null;
 
   /** Opens the confirm; focus returns to what had it when the confirm closes. */

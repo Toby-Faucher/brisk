@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { fileName, hotkey } from './capture';
+import { describe, expect, it, vi } from 'vitest';
+import { fileName, hotkey, reserveHotkeys } from './capture';
 
 const k = (code: string, m: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey', boolean>> = {}) => ({
   code,
@@ -11,6 +11,29 @@ const k = (code: string, m: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey' | '
 });
 
 describe('hotkey', () => {
+  it('ctrl_alt_b_is_the_menu_and_never_reaches_the_game', () => {
+    const win = new EventTarget();
+    const on = vi.fn();
+    const game = vi.fn();
+    let active = true;
+    const off = reserveHotkeys(win, () => active, on);
+    win.addEventListener('keydown', game);
+    win.addEventListener('keyup', game);
+    const send = (type: string, m = {}) =>
+      win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), k('KeyB', m), { repeat: false }, m));
+    const both = { ctrlKey: true, altKey: true };
+    send('keydown', both);
+    send('keydown', { ...both, repeat: true });
+    send('keyup'); // Ctrl and Alt went up first
+    expect(on.mock.calls).toEqual([['menu']]);
+    expect(game).not.toHaveBeenCalled();
+    send('keydown', { altKey: true });
+    active = false;
+    send('keydown', both);
+    expect(game).toHaveBeenCalledTimes(2);
+    expect(on).toHaveBeenCalledTimes(1);
+    off();
+  });
   it('ctrl_alt_s_and_r_only', () => {
     expect(hotkey(k('KeyS', { ctrlKey: true, altKey: true }))).toBe('shot');
     expect(hotkey(k('KeyR', { ctrlKey: true, altKey: true }))).toBe('clip');
