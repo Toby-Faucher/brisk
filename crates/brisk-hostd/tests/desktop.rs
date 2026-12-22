@@ -48,6 +48,7 @@ impl Sway {
                     .filter(|w| w.ws == *n)
                     .map(|w| {
                         json!({"id": w.id, "type": "con", "name": w.title, "pid": w.pid,
+                            "fullscreen_mode": u8::from(w.fullscreen),
                             "window_properties": {"class": w.class}})
                     })
                     .collect();
@@ -175,6 +176,7 @@ fn rig(bridge: &str) -> Rig {
         gone: Duration::from_millis(100),
         early: Duration::from_millis(100),
         linger: Duration::from_millis(300),
+        alert: Duration::from_millis(50),
     };
     let mut game = Game::steam(10, "Half-Life");
     game.installed = true;
@@ -267,6 +269,23 @@ impl Rig {
             ws,
             fullscreen: false,
         });
+    }
+    fn close(&self, id: u64) {
+        self.sway.0.lock().unwrap().wins.retain(|w| w.id != id);
+    }
+    /// Polls until the page is told that Steam needs `what`.
+    async fn needs(&self, what: Value) -> Value {
+        for _ in 0..200 {
+            let v = self.play().await;
+            if v["steamNeeds"] == what {
+                return v;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("never {what}: {}", self.play().await);
+    }
+    fn window_log(&self) -> String {
+        std::fs::read_to_string(self.data.join("steam-windows.jsonl")).unwrap_or_default()
     }
     fn win(&self, id: u64) -> Win {
         let s = self.sway.0.lock().unwrap();
@@ -437,6 +456,68 @@ async fn a_launch_that_gets_nowhere_times_out_and_can_still_start() {
     r.game_starts();
     r.phase("running").await;
     assert_eq!(r.called("steam steam://rungameid/10"), 1);
+}
+
+#[tokio::test]
+async fn a_steam_question_during_a_launch_is_an_alert_without_its_title() {
+    let r = rig("");
+    r.toggle(true).await;
+    r.start(Some("steam:10")).await;
+    r.phase("starting").await;
+    r.open(30, "steam", "Half-Life EULA for jane_doe", 400);
+    let v = r.needs(json!("agreement")).await;
+    assert!(!v.to_string().contains("jane_doe"), "{v}");
+    assert!(r.window_log().contains("Half-Life EULA for jane_doe"));
+    assert_eq!(r.shown(), "1", "the alert does not switch the view");
+    r.close(30);
+    r.needs(Value::Null).await;
+    r.game_starts();
+    r.phase("running").await;
+}
+
+#[tokio::test]
+async fn steam_windows_during_a_game_never_move_the_focus() {
+    let r = rig("");
+    r.toggle(true).await;
+    r.start(Some("steam:10")).await;
+    r.game_starts();
+    r.phase("running").await;
+    let before = r.calls().len();
+    r.open(30, "steam", "Half-Life EULA", 400);
+    r.open(31, "steam", "Sign in to Steam", 400);
+    r.needs(json!("sign-in")).await;
+    assert!(r.window_log().contains("\"game_fullscreen\":true"));
+    let put_away = |id| {
+        format!("[con_id={id}] move --no-auto-back-and-forth container to workspace \"{STEAM_WS}\"")
+    };
+    assert_eq!(r.calls().split_off(before), [put_away(30), put_away(31)]);
+    assert!(r.win(16).fullscreen);
+    assert_eq!(r.shown(), "1");
+}
+
+#[tokio::test]
+async fn steams_windows_are_only_watched_while_the_toggle_is_on() {
+    let r = rig("");
+    r.open(30, "steam", "Sign in to Steam", 400);
+    r.start(Some("steam:10")).await;
+    r.game_starts();
+    r.until("the game is fullscreen", |r| r.win(16).fullscreen)
+        .await;
+    assert_eq!(r.play().await["steamNeeds"], Value::Null);
+    assert_eq!(r.window_log(), "");
+    r.call("DELETE", "/api/stream", Value::Null).await;
+    // Turned off during a stream without Big Picture: that stream goes on, the watching stops.
+    r.toggle(true).await;
+    r.start(Some("steam:10")).await;
+    r.needs(json!("sign-in")).await;
+    r.toggle(false).await;
+    r.needs(Value::Null).await;
+    let log = r.window_log();
+    r.open(32, "steam", "Friends List", 400);
+    r.until("it is put away", |r| r.win(32).ws == STEAM_WS)
+        .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(r.window_log(), log);
 }
 
 #[tokio::test]

@@ -658,7 +658,7 @@ Off runs the same code as before the setting existed: `BRISK_APP`, `launch_and_f
 - Turning it off: when nothing streams, at once; during a stream, when that stream ends. hostd moves Steam's windows back
   to the workspaces they came from, leaves `brisk-steam` if it is on screen, and runs `steam://open/bigpicture` if it had
   closed Big Picture and Steam is still open. What to put back is in `desktop.json`, so a restarted hostd still does it.
-- API: GET /api/stream/play `{desktop, live, steamShown, game: {id, name, phase, message} | null, error}`; PUT
+- API: GET /api/stream/play `{desktop, live, steamShown, steamNeeds, game: {id, name, phase, message} | null, error}`; PUT
   /api/stream/desktop `{on}` and POST /api/stream/view `{show: "steam" | "game"}` answer the same (view: 409 unless a
   stream without Big Picture is live). They sit under `/stream` so an older hub passes them on. An older hostd answers
   404: the setting is then greyed out and the Stream page stops asking.
@@ -666,6 +666,32 @@ Off runs the same code as before the setting existed: `BRISK_APP`, `launch_and_f
   that open their own launcher first (EA, Rockstar) get no special care.
 - [U] On a real machine: that `steam://close/bigpicture` leaves a usable window, that Steam's windows show up on sway, and
   the Steam manifest flags during a real update.
+
+## Steam needs you
+Steam has no signal for "I am waiting for an answer", so hostd goes by window titles (`popups.rs`). It works only on a stream
+without Big Picture, and stops when the setting is turned off, also during a stream.
+
+- It uses the launch watch's look at sway's windows (every second, every 2 s once the game runs). A window that is gone
+  within that time can be missed. It only reads: it moves no window and never changes the focus.
+- Log: every new Steam window, and each new title of one, is a line in `<data_dir>/steam-windows.jsonl`:
+  `{time, class, title, game_fullscreen, phase, needs}`. Windows that are open when a stream starts are logged for that
+  stream too. The file is 0600 and at most 256 KiB; past that the older half goes. One window adds at most 10 titles, 200
+  characters each.
+- Titles can hold account, friend and game names. They stay in that file: the page gets only the kind (`steamNeeds`), and
+  the journal too. No route serves the file.
+- Alert: a title on the list, open for 3 s (Steam shows its sign-in window for a moment at every start). Sign-in and Steam
+  Guard count at any time (`"when": "always"`), the rest only while a game is on its way.
+- **Every title on the list is a guess** until the log from a real machine says otherwise. The built-in list is
+  `crates/brisk-hostd/src/steam-alerts.json`. To change it without a new build, put a file in the same format at
+  `<data_dir>/steam-alerts.json`: it replaces the whole list from the next stream on, `[]` turns the alerts off, and a file
+  that cannot be read is a warning in the journal and the built-in list. `title` is whole words in a row, case does not
+  matter. `needs` is `sign-in`, `steam-guard`, `cloud-conflict`, `agreement`, `launch-options` or `other`.
+- The titles are English. Steam in another language needs its own list.
+- Page: a card "Steam needs you" over the stream with Show Steam and Hide, and a row in the menu. During a game the card
+  goes by itself after 15 s and the row stays. A question that is not on the list still ends in "has not started yet" after
+  two minutes, with the same button.
+- Tests: `popups.rs`, `tests/desktop.rs` (no title in the answer, no focus change during a game), `launch.test.ts`,
+  `Stream.browser.test.ts`, `StreamMenu.browser.test.ts`.
 
 ## Menu on the stream
 Ctrl+Alt+B, or Menu in the ghost bar (`modules/stream/StreamMenu.svelte`, logic in `menu.ts`). The page draws it, so the

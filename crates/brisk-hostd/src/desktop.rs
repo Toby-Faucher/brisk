@@ -59,6 +59,7 @@ pub(crate) struct Window {
     pub class: String,
     pub title: String,
     pub pid: Option<u32>,
+    pub fullscreen: bool,
 }
 
 /// Sway's windows and the workspace that has the focus.
@@ -66,8 +67,8 @@ pub(crate) struct Window {
 pub(crate) struct Tree {
     pub windows: Vec<Window>,
     /// Every workspace but the scratchpad, in tree order.
-    workspaces: Vec<String>,
-    focused: Option<String>,
+    pub workspaces: Vec<String>,
+    pub focused: Option<String>,
 }
 
 impl Tree {
@@ -103,6 +104,7 @@ impl Tree {
                     class: props["class"].as_str().unwrap_or_default().into(),
                     title: node["name"].as_str().unwrap_or_default().into(),
                     pid,
+                    fullscreen: node["fullscreen_mode"].as_u64().is_some_and(|m| m > 0),
                 });
             }
         }
@@ -123,6 +125,13 @@ impl Tree {
 /// `steam_app_<appid>`, which an unanchored sway criterion such as `[class="steam"]` also matches.
 fn is_steam(class: &str) -> bool {
     matches!(class, "steam" | "Steam")
+}
+
+/// Like [`is_steam`], but any class that looks like the client's: the window log also has to show a
+/// client whose class is not what Brisk expects.
+pub(crate) fn is_steam_like(class: &str) -> bool {
+    let class = class.to_lowercase();
+    class.starts_with("steam") && !class.starts_with("steam_app_")
 }
 
 /// A workspace name as one sway argument; a name that could break out of the quotes becomes `1`.
@@ -347,6 +356,8 @@ mod tests {
         ] {
             assert!(!is_steam(class), "{class:?}");
         }
+        assert!(is_steam_like("Steam") && is_steam_like("steamwebhelper"));
+        assert!(!is_steam_like("steam_app_10") && !is_steam_like("xsteam"));
     }
 
     #[test]

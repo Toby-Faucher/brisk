@@ -29,7 +29,7 @@
   import { keepShot } from './hostShot';
   import { enterPlay, pageEnv, releaseKeys } from './keylock';
   import { padChord } from './osk';
-  import { followPlay } from './launch';
+  import { followPlay, steamNeeds } from './launch';
   import GhostBar from './GhostBar.svelte';
   import LaunchNotice from './LaunchNotice.svelte';
   import { quitAll } from './menu';
@@ -544,6 +544,7 @@
       bind:muted
       micOn={$micOn}
       steamShown={play?.live ? play.steamShown : null}
+      needs={steamNeeds(play)}
       onplay={playNext}
       onquit={askQuit}
       onview={view}

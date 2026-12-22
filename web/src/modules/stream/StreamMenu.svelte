@@ -1,9 +1,10 @@
 <script lang="ts">
   // The menu over the stream (Ctrl+Alt+B). Drawn by the page, so the game on the host never notices it.
   import { Command, Dialog } from 'bits-ui';
-  import type { Game } from '../../state/api';
+  import type { Game, SteamNeeds } from '../../state/api';
   import { gameKey } from '../../state/gameId';
   import Icon from '../../ui/Icon.svelte';
+  import { steamAsks } from './launch';
   import { menuGames, names, toQuit } from './menu';
 
   let {
@@ -16,6 +17,7 @@
     muted = $bindable(false),
     micOn,
     steamShown = null,
+    needs = null,
     onplay,
     onquit,
     onview,
@@ -38,6 +40,8 @@
     micOn: boolean;
     /** A stream without Big Picture: is Steam on screen? Null hides the button. */
     steamShown?: boolean | null;
+    /** A Steam window waits for an answer. */
+    needs?: SteamNeeds | null;
     /** Start `g` after quitting `quit`. */
     onplay: (g: Game, quit: Game[]) => void;
     onquit: (g: Game, force: boolean) => void;
@@ -58,6 +62,7 @@
     if (open) (q = ''), (ask = null);
   });
   const shown = $derived(menuGames(games ?? [], q));
+  const asks = $derived(steamShown === false ? needs : null);
   const running = $derived((games ?? []).filter((g) => g.running));
 
   /** Close for something else than going back to the game. */
@@ -103,6 +108,12 @@
           </div>
         </div>
       {:else}
+        {#if asks}
+          <div class="now need">
+            <span class="q"><b>Steam needs you</b> <small class="muted">{steamAsks(asks)}</small></span>
+            <button class="btn sm" onclick={() => (onview('steam'), back())}>Show Steam</button>
+          </div>
+        {/if}
         {#each running as g (gameKey(g))}
           <div class="now">
             <span class="dot"></span><span class="n"><b>{g.name}</b> <small class="muted">running</small></span>
@@ -133,7 +144,7 @@
           <button class="btn ghost sm" onclick={onshot}><Icon name="shot" size={16} /> Screenshot</button>
         </div>
         <div class="ctl">
-          {#if steamShown !== null}
+          {#if steamShown !== null && !asks}
             <button class="btn ghost sm" onclick={() => (onview(steamShown ? 'game' : 'steam'), back())}>{steamShown ? 'Show the game' : 'Show Steam'}</button>
           {/if}
           <button class="btn ghost sm" onclick={() => leave(onstop)}>Stop and go to Library</button>
@@ -150,6 +161,9 @@
   .sm { padding: 6px 12px; font-size: 13px; }
   .now { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; }
   .now .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .need { padding: 10px 10px 10px 14px; margin: 0 2px 4px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .q { flex: 1; min-width: 0; }
+  .q small { display: block; }
   .none { margin: 0; padding: 12px; }
   .ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 6px 4px; }
   .ctl input { flex: 1; min-width: 90px; accent-color: var(--accent); }
