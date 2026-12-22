@@ -301,6 +301,10 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .post(stream::stream_start)
                 .delete(stream::stream_stop),
         )
+        // Under /stream, so a hub routes them to the machine without knowing them.
+        .route("/stream/play", get(stream::play_get))
+        .route("/stream/desktop", put(stream::desktop_put))
+        .route("/stream/view", post(stream::view_post))
         .route("/launch", post(games::launch))
         .route("/install", post(games::install))
         .route("/quit", post(games::quit))

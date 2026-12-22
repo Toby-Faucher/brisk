@@ -597,6 +597,7 @@ A hostd with a `machines.json` is a hub. Deployment, auth, gotchas and troublesh
 - GET /api/games, GET /api/host, GET /api/sessions (last 100, no series), GET /api/sessions/<started>,
   PUT /api/sessions/<started>/series (see Session history)
 - GET/POST/DELETE /api/stream (state / start / stop the bridge)
+- GET /api/stream/play, PUT /api/stream/desktop, POST /api/stream/view (see Play without Big Picture)
 - GET /api/prefs, PUT/DELETE /api/prefs/<appid> (see Per-game quality); GET also returns `homeOrder` (Home card ids,
   `[]` when unset); PUT /api/prefs/layout `{homeOrder: string[]}` (400 unless an array of strings; ids not 1..32 of
   `a-z 0-9 -`, repeats and anything past 32 ids are dropped; answers the stored order), DELETE /api/prefs/layout = Reset
@@ -623,6 +624,48 @@ the bridge keeps running. The game itself keeps running on bawn: GET /api/games 
 `SteamLaunch AppId=<id>`, is in /proc), the page says Resume, and POST /api/stream with its appid skips
 `steam://rungameid`. Either way, once the tap connects hostd polls up to 60 s for a sway window in the reaper's process
 tree and runs `swaymsg '[con_id=N] focus, fullscreen enable'`; no window or no sway is only logged.
+
+## Play without Big Picture
+Settings > Streaming > "Play without Big Picture". Off by default. It is kept on the machine that plays (hostd's
+`<data_dir>/desktop.json`), counts from the next stream on, and a quality change keeps the mode the stream started in.
+Off runs the same code as before the setting existed: `BRISK_APP`, `launch_and_focus`, no workspace changes.
+
+- App: hostd streams `BRISK_DESKTOP_APP` ("Desktop"). The bridge finds its id by title in Sunshine's app list
+  (`--app-name`), because the ids differ between machines. No such app: the bridge prints `noapp`, and the page says so.
+- Steam's windows (X11 class exactly `steam` or `Steam`) are kept on a sway workspace of their own, `brisk-steam`. A
+  Proton game's class is `steam_app_<appid>`, which a sway rule like `[class="steam"]` would match too, so hostd compares
+  the whole class itself and moves windows by con id (desktop.rs). It adds no sway rules: those cannot be taken back
+  without reloading sway's config. sway keeps one fullscreen window per workspace, so the game stays fullscreen while
+  Steam is shown.
+- If Steam is in Big Picture when the stream starts, hostd runs `steam://close/bigpicture`.
+- Launch watch (play.rs), one look every second, every 2 s once the game runs. The game is alive while its reaper (Steam) or
+  its process (emulators) is:
+
+  | Phase | When |
+  |---|---|
+  | `starting` | launched, no window yet |
+  | `updating` | Steam's manifest says an update of the game is running; the 120 s start over after it |
+  | `running` | it has a window, or its process is 60 s old |
+  | `timed-out` | 120 s without a process |
+  | `failed` | Steam or the emulator did not take the launch, or the process went away for 15 s before any window |
+  | `ended` | it ran and has been gone for 5 s (at once after Quit in Brisk) |
+
+  `timed-out` and `failed` are not the end: a game that turns up later goes to `running`.
+- Back to the Library: hostd ends the stream itself 2.5 s after `ended`, so it works with the laptop shut. The page asks
+  `/api/stream/play` every second, sees `ended` first, closes its side and opens the Library.
+- Show Steam / Back to game (ghost bar, and on the card of a late or failed launch) switches the workspace. With no Steam
+  window, Show Steam runs `steam://open/games`. A stream started without a game opens on Steam.
+- Turning it off: when nothing streams, at once; during a stream, when that stream ends. hostd moves Steam's windows back
+  to the workspaces they came from, leaves `brisk-steam` if it is on screen, and runs `steam://open/bigpicture` if it had
+  closed Big Picture and Steam is still open. What to put back is in `desktop.json`, so a restarted hostd still does it.
+- API: GET /api/stream/play `{desktop, live, steamShown, game: {id, name, phase, message} | null, error}`; PUT
+  /api/stream/desktop `{on}` and POST /api/stream/view `{show: "steam" | "game"}` answer the same (view: 409 unless a
+  stream without Big Picture is live). They sit under `/stream` so an older hub passes them on. An older hostd answers
+  404: the setting is then greyed out and the Stream page stops asking.
+- Not covered: a game started inside Steam's own window is not followed (only games started from Brisk are), and games
+  that open their own launcher first (EA, Rockstar) get no special care.
+- [U] On a real machine: that `steam://close/bigpicture` leaves a usable window, that Steam's windows show up on sway, and
+  the Steam manifest flags during a real update.
 
 ## Quit game
 - UI: a Quit button on the Library hero and on cards of running games, per game under "Running apps" on Machines,

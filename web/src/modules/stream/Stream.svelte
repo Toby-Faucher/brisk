@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { navigate } from 'astro:transitions/client';
-  import { api, type StreamInfo, type StreamReq } from '../../state/api';
+  import { api, type PlayInfo, type StreamInfo, type StreamReq } from '../../state/api';
   import { host } from '../../state/host';
   import { ACCENT_HEX, settings } from '../../state/settings';
   import { games, watchGames } from '../../state/games';
@@ -28,7 +28,9 @@
   import { keepShot } from './hostShot';
   import { enterPlay, pageEnv, releaseKeys } from './keylock';
   import { padChord } from './osk';
+  import { followPlay } from './launch';
   import GhostBar from './GhostBar.svelte';
+  import LaunchNotice from './LaunchNotice.svelte';
   import StatsCard from './StatsCard.svelte';
 
   // History: 5 s points PUT in the background (never awaited; a failure is dropped).
@@ -79,6 +81,8 @@
   let running = $state<Live | null>(null); // the size, fps and bitrate hostd started the bridge with
   let appid = $state<string | null>(null); // the live game, null for the Desktop
   let captured = $state(false);
+  let locked = $state(false); // the stream holds the mouse (Pointer Lock)
+  let play = $state<PlayInfo | null>(null); // a stream without Big Picture: the game's progress, and why a stream could not run
   let starting = $state(false);
   let hold = $state<Hold>({ progress: 0, fired: false });
   let kbLocked = false; // Keyboard Lock holds Esc (and LOCK_KEYS): a tap on Esc goes to the game
@@ -108,7 +112,11 @@
       return void (page = 'idle');
     }
     if (!info) return; // left the page while waiting
-    if (info.state !== 'live') return void (page = 'idle');
+    if (info.state !== 'live') {
+      page = 'idle';
+      play = await api.play().catch(() => null); // the last start may have left a reason
+      return;
+    }
     await enter(info);
   }
 
@@ -118,6 +126,7 @@
     preset = info.preset;
     codec = info.codec;
     running = info;
+    play = null;
     page = 'session';
     return session.connect(info);
   }
@@ -212,6 +221,31 @@
     }
   }
 
+  // Follow the game on a stream without Big Picture. hostd ends that stream itself a moment after the game.
+  let left = false;
+  function onPlay(p: PlayInfo) {
+    play = p;
+    if (left || p.game?.phase !== 'ended') return;
+    left = true;
+    session.disconnect(); // before hostd stops the stream, so this is no lost connection
+    series.close();
+    toast(`${p.game.name} closed`);
+    void navigate('/library');
+  }
+  $effect(() => {
+    if (page !== 'session') return;
+    let on = true;
+    void followPlay(api.play, onPlay, () => on);
+    return () => void (on = false);
+  });
+  async function view(show: 'steam' | 'game') {
+    try {
+      play = await api.showView(show);
+    } catch (e) {
+      toastError(show === 'steam' ? 'show Steam' : 'go back to the game', e);
+    }
+  }
+
   async function disconnect() {
     session.disconnect();
     series.close();
@@ -234,7 +268,7 @@
   // Said once per page load: a lock that failed, so the user knows why Esc frees the mouse.
   let lockWarned = false;
   /** Fullscreen with Keyboard Lock. Inside a click only (Chrome wants a gesture for fullscreen). */
-  async function play(fromButton: boolean) {
+  async function goFull(fromButton: boolean) {
     const r = await enterPlay(pageEnv());
     kbLocked = r.locked;
     if (r.locked) {
@@ -250,7 +284,7 @@
 
   function fullscreen() {
     if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
-    void play(true);
+    void goFull(true);
   }
 
   const clipboardSync = $derived($settings.clipboardSync);
@@ -301,14 +335,15 @@
     // Reserved hotkeys, in the capture phase so input.ts (window, bubble phase) never sees them.
     const unhot = reserveHotkeys(window, () => page === 'session', (k) => void (k === 'shot' ? shot() : saveReplay()));
     const cap = () => {
-      captured = !!document.pointerLockElement || document.activeElement?.id === 'video';
+      locked = !!document.pointerLockElement;
+      captured = locked || document.activeElement?.id === 'video';
     };
     // A click that captures the stream also goes fullscreen with the keys locked (the click is the
     // gesture Chrome wants). Capture phase: before input.ts asks for Pointer Lock on the same click.
     const captureClick = (e: MouseEvent) => {
       if ((e.target as Element | null)?.id !== 'video' || document.pointerLockElement || page !== 'session') return;
       if (document.fullscreenElement && kbLocked) return;
-      void play(false);
+      void goFull(false);
     };
     const fs = () => {
       if (!document.fullscreenElement) kbLocked = false;
@@ -430,9 +465,18 @@
       live={running}
       onkey={(code, down, mods) => void session.key(code, down, mods)}
       bind:keysOpen
+      steamShown={play?.live ? play.steamShown : null}
+      onview={view}
     />
     {#if statsOn}<StatsCard stats={$stats} path={$host?.path === 'relay' ? 'Relay' : $host?.path === 'direct' ? 'Direct' : null} />{/if}
-    {#if $phase === 'connecting'}
+    {#if $phase === 'live'}<LaunchNotice info={play} {locked} onview={view} onstop={disconnect} />{/if}
+    {#if play?.error}
+      <div class="center glass card" role="alert">
+        <h3>The stream could not start</h3>
+        <p class="muted">{play.error}.</p>
+        <div class="row"><a class="btn" href="/settings#streaming">Settings</a><a class="btn ghost" href="/library">Library</a></div>
+      </div>
+    {:else if $phase === 'connecting'}
       <div class="center glass pill"><span class="spin"></span> Connecting to {$host?.name ?? 'the host'}…</div>
     {:else if $phase === 'failed'}
       <div class="center glass card">
@@ -454,6 +498,7 @@
     <div class="bg" aria-hidden="true"><Smoke idle accent={ACCENT_HEX[$settings.accent]} /></div>
     <div class="center glass card">
       <h3>Nothing is streaming</h3>
+      {#if play?.error}<p class="why" role="alert">The last stream could not start: {play.error}.</p>{/if}
       <p class="muted">Start the desktop of {$host?.name ?? 'your host'}, or pick a game in the Library.</p>
       <div class="row">
         <button class="btn" disabled={starting} onclick={start}>{starting ? 'Starting…' : 'Start'}</button>
@@ -484,6 +529,7 @@
   .pill { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-radius: 999px; font-weight: 500; }
   .card { padding: 22px 24px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 10px; border-radius: var(--r-card); }
   .card p { margin: 0; }
+  .why { color: var(--warn); }
   .row { display: flex; gap: 10px; margin-top: 6px; }
   .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, #fff 25%, transparent); border-top-color: var(--accent); animation: sp .8s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }

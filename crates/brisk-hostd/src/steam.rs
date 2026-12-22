@@ -194,6 +194,16 @@ fn library_dirs(steam_dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// Is Steam updating this game right now? Reads only the game's own manifests.
+pub(crate) fn updating(steam_dir: &Path, appid: u32) -> bool {
+    library_dirs(steam_dir).iter().any(|d| {
+        std::fs::read_to_string(d.join(format!("appmanifest_{appid}.acf")))
+            .ok()
+            .and_then(|t| parse_acf(&t))
+            .is_some_and(|i| i.update.as_deref() == Some("running"))
+    })
+}
+
 fn installed_manifests(steam_dir: &Path) -> Vec<Installed> {
     let mut seen: HashMap<u32, Installed> = HashMap::new();
     for d in library_dirs(steam_dir) {

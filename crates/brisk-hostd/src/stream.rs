@@ -3,8 +3,10 @@
 //! else the tailscale IP looked up at each start, see `resolve_listen`).
 
 use crate::config::Config;
+use crate::desktop::{Desktop, Mode, View};
 use crate::game::{Game, GameId, Source};
 use crate::host::Runner;
+use crate::play::{Host, Limits, Play, PlayInfo};
 use crate::sessions::{Report, SessionRec, Sessions, now_ms};
 use crate::source::of;
 use serde::{Deserialize, Serialize};
@@ -223,6 +225,8 @@ pub struct Supervisor {
     data_dir: PathBuf,
     listen: Option<String>,
     app_id: u32,
+    desktop_app: String,
+    steam_dir: PathBuf,
     tls: PathBuf,
     /// Service mode: bridge lines with the session token are not re-printed (see `bridge_line`).
     pub quiet: bool,
@@ -240,6 +244,11 @@ pub struct Supervisor {
     pub focus_poll: Duration,
     /// Switches the captured output to the stream's size and back.
     output: Arc<crate::output::OutputCtl>,
+    /// The Big Picture or plain desktop toggle.
+    desktop: Arc<Desktop>,
+    play: Arc<Play>,
+    /// How long the launch watch of a desktop stream waits.
+    pub limits: Limits,
 }
 
 impl Supervisor {
@@ -251,6 +260,8 @@ impl Supervisor {
             data_dir: cfg.data_dir.clone(),
             listen: cfg.bridge_listen.clone(),
             app_id: cfg.app_id,
+            desktop_app: cfg.desktop_app.clone(),
+            steam_dir: cfg.steam_dir.clone(),
             tls: cfg.tls_dir.clone(),
             quiet: cfg.service,
             runner: runner.clone(),
@@ -272,6 +283,74 @@ impl Supervisor {
                 cfg.output_name.clone(),
                 cfg.output_mode,
             )),
+            desktop: Arc::new(Desktop::load(runner, cfg.data_dir.join("desktop.json"))),
+            play: Arc::new(Play::new()),
+            limits: Limits::default(),
+        }
+    }
+
+    /// The toggle, and how the game on a desktop stream is doing.
+    pub fn play_info(&self) -> PlayInfo {
+        let streaming = self.info().state != State::Idle;
+        self.play.info(self.desktop.mode(), streaming)
+    }
+
+    /// Stores the toggle for the next stream. Off puts sway and Steam back at once when nothing
+    /// streams, else when the stream ends.
+    pub async fn set_desktop(&self, mode: Mode) -> std::io::Result<PlayInfo> {
+        let d = self.desktop.clone();
+        tokio::task::spawn_blocking(move || d.set_mode(mode))
+            .await
+            .map_err(std::io::Error::other)??;
+        self.play.forget_error();
+        // Held: no start may set the desktop up while this puts it back. A start or stop that
+        // holds it now does the same thing itself.
+        if let Ok(_slot) = self.child.try_lock()
+            && self.info().state == State::Idle
+        {
+            self.leave_desktop().await;
+        }
+        Ok(self.play_info())
+    }
+
+    /// Shows Steam or the game on a desktop stream; `None` when none is live, false when sway did
+    /// not take it.
+    pub async fn show(&self, view: View) -> Option<bool> {
+        if !self.play_info().live {
+            return None;
+        }
+        let d = self.desktop.clone();
+        let done = tokio::task::spawn_blocking(move || {
+            let env = graphical_env();
+            d.show(&crate::running::sway_sock(&env), &env, view)
+        })
+        .await
+        .unwrap_or(false);
+        if done {
+            self.play.set_steam_shown(view == View::Steam);
+        }
+        Some(done)
+    }
+
+    /// The page's Quit closed `id`: a desktop stream of it ends without the usual wait.
+    pub fn game_closed(&self, id: &GameId) {
+        self.play.game_closed(id);
+    }
+
+    /// Puts sway and Steam back if the toggle is off and a desktop stream (or a hostd that died
+    /// during one) left them changed.
+    pub async fn leave_desktop(&self) {
+        leave_desktop(self.desktop.clone()).await;
+    }
+
+    /// The bridge arguments that pick the Sunshine app.
+    fn app_args(&self, mode: Mode) -> [String; 2] {
+        match mode {
+            Mode::BigPicture => ["--app".into(), self.app_id.to_string()],
+            Mode::Desktop if self.desktop_app.parse::<u32>().is_ok() => {
+                ["--app".into(), self.desktop_app.clone()]
+            }
+            Mode::Desktop => ["--app-name".into(), self.desktop_app.clone()],
         }
     }
 
@@ -329,9 +408,30 @@ impl Supervisor {
         // Before the bridge (so before Sunshine captures and before a game starts): the captured
         // output takes the stream's size. The old bridge's stop did not put it back, so a quality
         // change goes straight from one size to the next.
-        let o = self.output.clone();
+        // A quality change stays on the app the stream started with, whatever the toggle says now.
+        let (mode, turn) = if quality_change {
+            (self.play.mode(), self.play.turn())
+        } else {
+            let mode = self.desktop.mode();
+            (mode, self.play.begin(mode, game.as_ref()))
+        };
+        let (o, d, proc) = (
+            self.output.clone(),
+            self.desktop.clone(),
+            self.proc_dir.clone(),
+        );
+        let has_game = game.is_some();
         let host_size = tokio::task::spawn_blocking(move || {
-            o.apply(&crate::running::sway_sock(&graphical_env()), w, h, fps)
+            let env = graphical_env();
+            let sock = crate::running::sway_sock(&env);
+            if mode == Mode::BigPicture {
+                d.leave(&sock, &env);
+            } else if !quality_change {
+                // Without a game there would only be an empty workspace to look at.
+                let game = has_game || !crate::running::running_appids(&proc).is_empty();
+                d.enter(&sock, &env, if game { View::Game } else { View::Steam });
+            }
+            o.apply(&sock, w, h, fps)
         })
         .await
         .ok()
@@ -367,14 +467,9 @@ impl Supervisor {
             });
         }
         let child = cmd
-            .args([
-                "--host",
-                "127.0.0.1",
-                "--app",
-                &n(self.app_id),
-                "--listen",
-                &listen,
-            ])
+            .args(["--host", "127.0.0.1"])
+            .args(self.app_args(mode))
+            .args(["--listen", &listen])
             .arg("--cert")
             .arg(&cert)
             .arg("--key")
@@ -414,8 +509,22 @@ impl Supervisor {
             self.runner.clone(),
             self.output.clone(),
         );
-        let mut launch = game.as_ref().map(|g| g.id.clone());
+        let mut launch = game
+            .as_ref()
+            .filter(|_| mode == Mode::BigPicture)
+            .map(|g| g.id.clone());
         let (proc, data) = (self.proc_dir.clone(), self.data_dir.clone());
+        let host = Host {
+            runner: self.runner.clone(),
+            desktop: self.desktop.clone(),
+            play: self.play.clone(),
+            proc: proc.clone(),
+            data: data.clone(),
+            steam: self.steam_dir.clone(),
+            poll: self.focus_poll,
+            limits: self.limits,
+        };
+        let stop_wait = self.stop_wait;
         let (quiet, poll) = (self.quiet, self.focus_poll);
         let report = Arc::new(Mutex::new(Report::default()));
         let rep = report.clone();
@@ -426,9 +535,20 @@ impl Supervisor {
             let mut page_tx = Some(page_tx);
             let mut eof = false;
             let mut tok: Option<String> = None;
+            // The game on a desktop stream ended: SIGTERM like a stop, SIGKILL if that is ignored.
+            let ending = async {
+                host.play.ending(turn).await;
+                signal(pid, rustix::process::Signal::TERM);
+                tokio::time::sleep(stop_wait).await;
+                tracing::warn!("bridge {pid} ignored SIGTERM for {stop_wait:?}, killing");
+                signal(pid, rustix::process::Signal::KILL);
+                std::future::pending::<()>().await
+            };
+            tokio::pin!(ending);
             // Ends on the child's exit, not on stdout EOF: a grandchild may hold the pipe open.
             loop {
                 tokio::select! {
+                    _ = &mut ending => {}
                     l = lines.next_line(), if !eof => match l {
                         Ok(Some(l)) => {
                             if let Some(p) = l.strip_prefix("page\t") {
@@ -438,10 +558,14 @@ impl Supervisor {
                                         let _ = tx.send(wh);
                                     }
                                 }
-                            } else if l.starts_with("tap\tconnected")
-                                && let Some(id) = launch.take()
-                            {
-                                tokio::spawn(launch_and_focus(runner.clone(), proc.clone(), data.clone(), id, poll));
+                            } else if l.starts_with("tap\tconnected") {
+                                if let Some(id) = launch.take() {
+                                    tokio::spawn(launch_and_focus(runner.clone(), proc.clone(), data.clone(), id, poll));
+                                } else if let Some(id) = host.play.take_pending(turn) {
+                                    tokio::spawn(host.clone().watch(turn, id));
+                                }
+                            } else {
+                                no_app(&host.play, turn, &l);
                             }
                             rep.lock().expect("lock poisoned").line(&l);
                             forward(bridge_line(l, quiet, tok.as_deref()));
@@ -455,6 +579,7 @@ impl Supervisor {
             // The exit report may still be in the pipe: read it before the session is handed over.
             let rest = async {
                 while let Ok(Some(l)) = lines.next_line().await {
+                    no_app(&host.play, turn, &l);
                     rep.lock().expect("lock poisoned").line(&l);
                     forward(bridge_line(l, quiet, tok.as_deref()));
                 }
@@ -471,19 +596,22 @@ impl Supervisor {
                     (true, s.rec.take())
                 }
             };
-            // The bridge ended on its own (crash, Sunshine gone): the output goes back before
-            // `done`, so a start waiting on it sees the restored mode. A stop by a request
-            // (epoch moved on) leaves it to that request.
-            if ours {
-                restore_output(output).await;
-            }
-            let _ = done_tx.send(true);
+            // First: closing the record is quick, asking sway may not be.
             if let Some(mut r) = rec {
                 r.add_stats(std::mem::take(
                     &mut rep.lock().expect("lock poisoned").stats,
                 ));
                 sessions.close(r);
             }
+            // The bridge ended on its own (crash, Sunshine gone): the output goes back before
+            // `done`, so a start waiting on it sees the restored mode. A stop by a request
+            // (epoch moved on) leaves it to that request.
+            if ours {
+                host.play.over(turn);
+                leave_desktop(host.desktop.clone()).await;
+                restore_output(output).await;
+            }
+            let _ = done_tx.send(true);
         });
         *slot = Some(Running {
             pid,
@@ -510,7 +638,8 @@ impl Supervisor {
         if gone {
             self.stop_locked(&mut slot).await;
             self.fail(rec).await;
-            return Err("the bridge stopped before it was ready".into());
+            let why = self.play_info().error;
+            return Err(why.unwrap_or_else(|| "the bridge stopped before it was ready".into()));
         }
         let mut fresh = None;
         let rec = match rec {
@@ -579,6 +708,8 @@ impl Supervisor {
         if let Some(r) = rec {
             self.sessions.close(r);
         }
+        self.play.clear();
+        self.leave_desktop().await;
         restore_output(self.output.clone()).await;
         IDLE
     }
@@ -588,6 +719,8 @@ impl Supervisor {
         if let Some(r) = rec {
             self.sessions.close(r);
         }
+        self.play.over(self.play.turn());
+        self.leave_desktop().await;
         restore_output(self.output.clone()).await;
     }
 
@@ -653,6 +786,24 @@ impl Supervisor {
         }
         true
     }
+}
+
+/// The bridge's `noapp` line: Sunshine has no app with the asked title, so the stream cannot run.
+fn no_app(play: &Play, turn: u64, line: &str) {
+    if let Some(app) = line.strip_prefix("noapp\t") {
+        play.fail(turn, format!(
+            "Sunshine on this machine has no app called \"{app}\". Add it in Sunshine, or turn off \"Play without Big Picture\" in Settings"
+        ));
+    }
+}
+
+/// Puts sway and Steam back (see `Desktop::leave`); sway is asked off the runtime.
+async fn leave_desktop(d: Arc<Desktop>) {
+    let _ = tokio::task::spawn_blocking(move || {
+        let env = graphical_env();
+        d.leave(&crate::running::sway_sock(&env), &env);
+    })
+    .await;
 }
 
 /// Puts the captured output back (see `OutputCtl::restore`); sway is asked off the runtime.

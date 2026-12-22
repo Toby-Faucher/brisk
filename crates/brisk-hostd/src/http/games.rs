@@ -417,7 +417,13 @@ pub(super) async fn quit(State(s): State<Arc<AppState>>, b: axum::body::Bytes) -
     };
     // Own task: a client that hangs up must not stop a quit between its steps.
     let s2 = s.clone();
-    let job = tokio::spawn(async move { s2.quit.quit(&g.id, force.into()).await });
+    let job = tokio::spawn(async move {
+        let done = s2.quit.quit(&g.id, force.into()).await;
+        if done == Ok(Quit::Closed) {
+            s2.stream.game_closed(&g.id);
+        }
+        done
+    });
     let state = match tokio::time::timeout(std::time::Duration::from_secs(25), job).await {
         Ok(Ok(Ok(st))) => st,
         Ok(Ok(Err(QuitError::NotRunning))) => return err(StatusCode::CONFLICT, "not running"),

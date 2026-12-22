@@ -1,0 +1,49 @@
+<script lang="ts">
+  // Over the stream while a game started without Big Picture is not running yet: starting, updating, late or failed.
+  import type { PlayInfo } from '../../state/api';
+  import { notice } from './launch';
+
+  let {
+    info,
+    locked = false,
+    onview,
+    onstop,
+  }: {
+    info: PlayInfo | null;
+    /** The stream has the mouse: say how to get it back before asking for a click. */
+    locked?: boolean;
+    onview: (show: 'steam' | 'game') => void;
+    /** Stop the stream and go to the Library. */
+    onstop: () => void;
+  } = $props();
+  const n = $derived(notice(info));
+</script>
+
+<!-- Always rendered, so a screen reader hears each change. Under the ghost bar: Steam's dialogs open in the middle, toasts and the sound button are at the bottom. -->
+<div class="at" role="status" aria-live="polite">
+  {#if n?.tone === 'wait'}
+    <div class="glass pill"><span class="spin"></span><span>{n.title}{#if n.detail}<small class="muted">{n.detail}</small>{/if}</span></div>
+  {:else if n}
+    <div class="glass card">
+      <h3>{n.title}</h3>
+      <p class="muted">{n.detail}</p>
+      {#if locked}<p class="muted">Hold Esc to get your mouse back.</p>{/if}
+      <div class="row">
+        {#if info?.steamShown}<button class="btn" onclick={() => onview('game')}>Back to game</button>
+        {:else}<button class="btn" onclick={() => onview('steam')}>Show Steam</button>{/if}
+        <button class="btn ghost" onclick={onstop}>Stop and go to Library</button>
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .at { position: absolute; left: 50%; top: 76px; transform: translateX(-50%); z-index: 34; }
+  .pill { display: flex; gap: 12px; align-items: center; padding: 10px 18px; border-radius: 999px; font-weight: 500; }
+  .pill small { display: block; font-size: 12px; font-weight: 400; }
+  .card { padding: 18px 20px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 8px; border-radius: var(--r-card); }
+  .card p { margin: 0; }
+  .row { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
+  .spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, #fff 25%, transparent); border-top-color: var(--accent); animation: sp .8s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+</style>

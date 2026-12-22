@@ -103,6 +103,8 @@ async fn main() -> std::process::ExitCode {
     ));
     // A hostd that died mid-stream may have left the captured output at the stream's size.
     state.stream.restore_output().await;
+    // The same for Steam's windows, if the desktop toggle is off by now.
+    state.stream.leave_desktop().await;
     state.files.clean_partials();
     {
         let (cfg, art) = (state.cfg.clone(), state.art.clone());

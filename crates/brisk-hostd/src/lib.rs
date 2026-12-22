@@ -5,6 +5,7 @@ pub mod auth;
 pub mod clipboard;
 pub mod config;
 pub mod controls;
+pub mod desktop;
 pub mod discid;
 #[cfg(feature = "embed")]
 pub mod embed;
@@ -26,6 +27,7 @@ pub(crate) mod net;
 pub mod notes;
 pub mod notify;
 pub mod output;
+pub mod play;
 pub mod playtime;
 pub mod power;
 pub mod prefs;

@@ -1,9 +1,12 @@
 //! brisk-bridge: launches a Sunshine session with the brisk tap and forwards its H.264 or HEVC frames
 //! to a browser over WebTransport (one uni stream per frame, see `session.rs`).
 //!
-//!   brisk-bridge --host HOST --app ID --listen IP:PORT --cert PEM --key PEM
+//!   brisk-bridge --host HOST (--app ID | --app-name TITLE) --listen IP:PORT --cert PEM --key PEM
 //!                [--config DIR] [--secs N] [--page URL] [--take-over]
 //!                [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--codec h264|hevc]
+//!
+//! --app-name looks the id up in Sunshine's app list by title, ignoring case; without such an app
+//! the bridge prints `noapp` and the title, and exits.
 //!
 //! Stream settings, with defaults: --width and --height 320..=3840 (1920x1080), --fps 24..=144
 //! (60), --bitrate-kbps 1000..=150000 (20000), --codec h264 or hevc (h264).
@@ -26,6 +29,7 @@ use brisk_client::stop::Stop;
 use brisk_client::stream::{StreamRx, media_setup, race};
 use brisk_client::tap::{TapListener, tap_path};
 use brisk_client::{Error, StderrLog, SystemRng};
+use brisk_proto::http::App;
 use brisk_proto::pair::Rng;
 use brisk_proto::sdp::{Codec, SS_ENC_AUDIO, StreamConfig};
 use rustls::pki_types::pem::PemObject;
@@ -39,11 +43,18 @@ use std::time::{Duration, Instant};
 /// Audio datagrams waiting for the forward loop (64 = 160 ms of packets plus parity).
 const AUDIO_QUEUE: usize = 64;
 
-const USAGE: &str = "usage: brisk-bridge --host HOST --app ID --listen IP:PORT --cert PEM --key PEM [--config DIR] [--secs N] [--page URL] [--take-over] [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--codec h264|hevc]";
+const USAGE: &str = "usage: brisk-bridge --host HOST (--app ID | --app-name TITLE) --listen IP:PORT --cert PEM --key PEM [--config DIR] [--secs N] [--page URL] [--take-over] [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--codec h264|hevc]";
+
+/// Which Sunshine app to stream.
+#[derive(Clone, Debug, PartialEq)]
+enum AppRef {
+    Id(u32),
+    Title(String),
+}
 
 struct Args {
     host: String,
-    app: u32,
+    app: AppRef,
     listen: SocketAddr,
     cert: PathBuf,
     key: PathBuf,
@@ -74,7 +85,11 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Args, String> {
         let mut val = || it.next().ok_or(format!("{a} needs a value"));
         match a.as_str() {
             "--host" => host = Some(val()?),
-            "--app" => app = Some(val()?.parse().map_err(|_| "--app must be a number")?),
+            "--app" => {
+                let id = val()?.parse().map_err(|_| "--app must be a number")?;
+                app = Some(AppRef::Id(id));
+            }
+            "--app-name" => app = Some(AppRef::Title(val()?)),
             "--listen" => listen = Some(val()?.parse().map_err(|_| "--listen must be IP:PORT")?),
             "--cert" => cert = Some(PathBuf::from(val()?)),
             "--key" => key = Some(PathBuf::from(val()?)),
@@ -101,7 +116,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Args, String> {
         .ok_or("no --config, XDG_CONFIG_HOME or HOME")?;
     Ok(Args {
         host: host.ok_or("missing --host")?,
-        app: app.ok_or("missing --app")?,
+        app: app.ok_or("missing --app or --app-name")?,
         listen: listen.ok_or("missing --listen")?,
         cert: cert.ok_or("missing --cert")?,
         key: key.ok_or("missing --key")?,
@@ -137,6 +152,14 @@ fn stopping(stop: &Stop) {
     );
 }
 
+/// The id of the app titled `title`, ignoring case. Sunshine derives ids from each app's entry, so
+/// they differ between machines; the title does not.
+fn find_app(apps: &[App], title: &str) -> Option<u32> {
+    apps.iter()
+        .find(|a| a.title.trim().eq_ignore_ascii_case(title.trim()))
+        .map(|a| a.id)
+}
+
 async fn run(a: Args) -> brisk_client::Result<()> {
     let mut stop = Stop::on_signals()?;
     let setup = |e: String| Error::Setup(e);
@@ -170,6 +193,17 @@ async fn run(a: Args) -> brisk_client::Result<()> {
             info.codec_mode_support
         )));
     }
+    let app = match &a.app {
+        AppRef::Id(id) => *id,
+        AppRef::Title(title) => {
+            let apps = s.applist(&ident, &server).await?;
+            find_app(&apps, title).ok_or_else(|| {
+                println!("noapp\t{title}"); // hostd tells the page
+                let have: Vec<&str> = apps.iter().map(|a| a.title.as_str()).collect();
+                setup(format!("Sunshine has no app {title:?}, only {have:?}"))
+            })?
+        }
+    };
     let cfg = StreamConfig {
         width: a.width,
         height: a.height,
@@ -272,7 +306,7 @@ async fn run(a: Args) -> brisk_client::Result<()> {
             &mut stop,
             &ident,
             &server,
-            a.app,
+            app,
             &info.app_version,
             &cfg,
             if a.take_over {
@@ -345,6 +379,20 @@ mod tests {
             (a.width, a.height, a.fps, a.bitrate_kbps),
             (2560, 1440, 120, 40000)
         );
+    }
+
+    #[test]
+    fn the_app_is_an_id_or_a_title() {
+        assert_eq!(parse(&[]).unwrap().app, AppRef::Id(1));
+        let named = parse(&["--app-name", "Desktop"]).unwrap().app;
+        assert_eq!(named, AppRef::Title("Desktop".into()));
+        let app = |id, title: &str| App {
+            id,
+            title: title.into(),
+        };
+        let apps = [app(7, "Steam Big Picture"), app(9, "desktop ")];
+        assert_eq!(find_app(&apps, "Desktop"), Some(9));
+        assert_eq!(find_app(&apps, "Desk"), None);
     }
 
     #[test]
