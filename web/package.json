@@ -52,6 +52,9 @@
     "vitest-browser-svelte": "3.1.0"
   },
   "overrides": {
+    "css-select": {
+      "domutils": "4.1.2"
+    },
     "ws": "8.23.0"
   }
 }
