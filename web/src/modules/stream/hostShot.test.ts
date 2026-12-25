@@ -31,6 +31,7 @@ describe('storesShots', () => {
   });
   it('never for Steam games or an old hostd (no caps, no source)', () => {
     expect(storesShots({ appid: 620, id: 'steam:620', source: 'steam', caps: { ...caps, screenshots: true } })).toBe(false);
+    expect(storesShots({ appid: 0xf0000000, id: 'app:sober', source: 'app', caps: { ...caps, screenshots: true } })).toBe(true);
     expect(storesShots({ appid: 620 })).toBe(false);
     expect(storesShots({ appid: 0xe0000001 })).toBe(false);
     expect(storesShots({ appid: 0xe0000001, emulator: 'dolphin' })).toBe(false);

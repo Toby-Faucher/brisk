@@ -53,6 +53,8 @@ pub struct AppState {
     pub scan_gate: Mutex<ScanGate>,
     pub scan_gap: std::time::Duration,
     pub quit: Quitter,
+    /// For the few commands a handler runs itself.
+    pub runner: Arc<dyn Runner>,
     pub prefs: Prefs,
     /// Your notes and tags (`data_dir/notes.json`); private text, never logged.
     pub notes: NotesStore,
@@ -108,6 +110,7 @@ impl AppState {
             notes: NotesStore::load(cfg.data_dir.join("notes.json")),
             launch: LaunchStore::load(cfg.data_dir.join("launch.json")),
             controls: Controls::new(cfg.dolphin_dir.clone(), cfg.melonds_dir.clone()),
+            runner: runner.clone(),
             quit: Quitter::new(runner.clone(), cfg.proc_dir.clone(), cfg.data_dir.clone()),
             hosts: Hosts::new(&cfg.allowed_hosts, runner.clone()),
             site: Site::Disk(cfg.dist.clone()),

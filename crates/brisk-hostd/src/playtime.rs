@@ -112,8 +112,8 @@ impl Entry {
     }
 }
 
-/// One poll: every library game running at `now` gets its session extended to `now`. Returns the
-/// ids running. A session is never extended past the last time a poll saw the game running.
+/// One poll: every library game and Flatpak app running at `now` gets its session extended to
+/// `now`. Returns the ids running. A session is never extended past the last time a poll saw the game running.
 pub fn tick(store: &mut Store, recs: &[Record], proc: &Path, now: u64) -> HashSet<String> {
     let ps = crate::running::procs(proc);
     let mut up = HashSet::new();
@@ -121,6 +121,13 @@ pub fn tick(store: &mut Store, recs: &[Record], proc: &Path, now: u64) -> HashSe
         if !emu::pids(&ps, r).is_empty() {
             store.add(r.id.as_str(), now, now);
             up.insert(r.id.to_string());
+        }
+    }
+    for app in crate::apps::APPS {
+        if crate::apps::processes(&ps, proc, app).is_some() {
+            let id = crate::apps::id(app);
+            store.add(id.as_str(), now, now);
+            up.insert(id.to_string());
         }
     }
     up
@@ -182,6 +189,22 @@ mod tests {
     use super::*;
 
     const DAY: u64 = 24 * 3600;
+
+    #[test]
+    fn a_running_app_is_counted_like_a_game() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("7");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(p.join("stat"), "7 (sober) S 1 1 1 0").unwrap();
+        let mut s = Store::default();
+        assert!(tick(&mut s, &[], d.path(), 1000).is_empty());
+        let scope = "0::/app.slice/app-flatpak-org.vinegarhq.Sober-1.scope\n";
+        std::fs::write(p.join("cgroup"), scope).unwrap();
+        let up = tick(&mut s, &[], d.path(), 1000);
+        tick(&mut s, &[], d.path(), 1000 + GAP_S);
+        assert!(up.contains("app:sober"));
+        assert_eq!(s.total_minutes("app:sober"), GAP_S / 60);
+    }
 
     #[test]
     fn sessions_merge_inside_the_gap_and_split_beyond_it() {

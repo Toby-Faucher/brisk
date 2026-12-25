@@ -2,6 +2,7 @@
 //! `steam://` commands. The bridge's wt URL carries its own `--listen` address (`BRISK_LISTEN`,
 //! else the tailscale IP looked up at each start, see `resolve_listen`).
 
+use crate::apps::Waits;
 use crate::config::Config;
 use crate::desktop::{Desktop, Mode, View};
 use crate::game::{Game, GameId, Source};
@@ -421,14 +422,22 @@ impl Supervisor {
             self.proc_dir.clone(),
         );
         let has_game = game.is_some();
+        let app_game = game.as_ref().is_some_and(|g| g.source == Source::App);
         let host_size = tokio::task::spawn_blocking(move || {
             let env = graphical_env();
             let sock = crate::running::sway_sock(&env);
             if mode == Mode::BigPicture {
                 d.leave(&sock, &env);
+                // A Flatpak app left its workspace on screen: another game belongs elsewhere.
+                let other = has_game && !app_game;
+                if !quality_change && (other || !has_game && !crate::apps::any_running(&proc)) {
+                    d.leave_app(&sock, None);
+                }
             } else if !quality_change {
                 // Without a game there would only be an empty workspace to look at.
-                let game = has_game || !crate::running::running_appids(&proc).is_empty();
+                let game = has_game
+                    || !crate::running::running_appids(&proc).is_empty()
+                    || crate::apps::any_running(&proc);
                 d.enter(&sock, &env, if game { View::Game } else { View::Steam });
             }
             o.apply(&sock, w, h, fps)
@@ -514,6 +523,7 @@ impl Supervisor {
             .filter(|_| mode == Mode::BigPicture)
             .map(|g| g.id.clone());
         let (proc, data) = (self.proc_dir.clone(), self.data_dir.clone());
+        let desktop = self.desktop.clone();
         let host = Host {
             runner: self.runner.clone(),
             desktop: self.desktop.clone(),
@@ -525,7 +535,7 @@ impl Supervisor {
             limits: self.limits,
         };
         let stop_wait = self.stop_wait;
-        let (quiet, poll) = (self.quiet, self.focus_poll);
+        let quiet = self.quiet;
         let report = Arc::new(Mutex::new(Report::default()));
         let rep = report.clone();
         // Owns the child: forwards its stdout (keeps the pipe drained), launches the game after
@@ -560,7 +570,7 @@ impl Supervisor {
                                 }
                             } else if l.starts_with("tap\tconnected") {
                                 if let Some(id) = launch.take() {
-                                    tokio::spawn(launch_and_focus(runner.clone(), proc.clone(), data.clone(), id, poll));
+                                    tokio::spawn(launch_and_focus(desktop.clone(), runner.clone(), proc.clone(), data.clone(), id, host.waits()));
                                 } else if let Some(id) = host.play.take_pending(turn) {
                                     tokio::spawn(host.clone().watch(turn, id));
                                 }
@@ -763,16 +773,26 @@ impl Supervisor {
         of(id).install(&*self.runner, id)
     }
 
-    /// Starts the game through its source (an emulator already running it is left alone), stamps
+    /// Starts the game through its source (an emulator or app already running is left alone), stamps
     /// last-played if the source keeps one, and for a source that names a window class focuses
-    /// that window in the background for up to a minute. Blocking; needs a tokio runtime context.
+    /// that window in the background for up to a minute (an app's windows are followed while it
+    /// runs). Blocking; needs a tokio runtime context.
     pub fn launch(&self, id: &GameId) -> bool {
         let (src, env) = (of(id), graphical_env());
         if !src.launch(&*self.runner, &self.proc_dir, &self.data_dir, id, &env) {
             return false;
         }
         src.after_launch(&self.data_dir, id);
-        if src.focus_class(&self.data_dir, id).is_some() {
+        if let Some(app) = crate::apps::of(id) {
+            tokio::spawn(crate::apps::follow(
+                self.desktop.clone(),
+                self.runner.clone(),
+                self.proc_dir.clone(),
+                env,
+                app,
+                waits(self.focus_poll, self.limits),
+            ));
+        } else if src.focus_class(&self.data_dir, id).is_some() {
             let (r, p, d, id, poll) = (
                 self.runner.clone(),
                 self.proc_dir.clone(),
@@ -962,6 +982,16 @@ fn parse_page(p: &str) -> Option<(String, String)> {
     (!wt.is_empty() && !hash.is_empty()).then(|| (wt.to_string(), hash.to_string()))
 }
 
+/// The waits of a window search: a minute for the window, and `limits.gone` with only an app's
+/// crash box on screen.
+pub(crate) fn waits(poll: Duration, limits: Limits) -> Waits {
+    Waits {
+        window: Duration::from_secs(60),
+        crash: limits.gone,
+        poll,
+    }
+}
+
 /// Waits up to `wait` for the game's window, then focuses and fullscreens it: found by the
 /// source's window class, else through the game's process tree. A miss is only logged.
 pub(crate) async fn focus(
@@ -983,18 +1013,19 @@ pub(crate) async fn focus(
 /// A running game is only brought to the front: launching it again does nothing useful and
 /// leaves its window small on the desktop. Then waits up to a minute for the window to fullscreen it.
 async fn launch_and_focus(
+    desktop: Arc<Desktop>,
     runner: Arc<dyn Runner>,
     proc: PathBuf,
     data: PathBuf,
     id: GameId,
-    poll: Duration,
+    waits: Waits,
 ) {
     let (r, p, d, i) = (runner.clone(), proc.clone(), data.clone(), id.clone());
     let (ok, env) = tokio::task::spawn_blocking(move || {
         let src = of(&i);
         let env = graphical_env();
-        let running = src.scope(&crate::running::procs(&p), &d, &i).is_some();
-        // The emulator source skips a spawn for a running game itself; Steam is told here.
+        let running = src.scope(&crate::running::procs(&p), &p, &d, &i).is_some();
+        // The emulator and app sources skip a spawn for a running game themselves; Steam is told here.
         let ok = if running && i.source() == Source::Steam {
             tracing::info!("game {i} is already running; streaming it without relaunch");
             true
@@ -1009,7 +1040,12 @@ async fn launch_and_focus(
     .await
     .unwrap_or_default();
     if ok {
-        focus(runner, proc, data, env, id, Duration::from_secs(60), poll).await;
+        // An app's windows are followed while it runs; a game's is looked for once.
+        if let Some(app) = crate::apps::of(&id) {
+            crate::apps::follow(desktop, runner, proc, env, app, waits).await;
+        } else {
+            focus(runner, proc, data, env, id, waits.window, waits.poll).await;
+        }
     }
 }
 

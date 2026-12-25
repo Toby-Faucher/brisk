@@ -49,6 +49,9 @@ pub struct Config {
     pub melonds_dir: PathBuf,
     /// Dolphin's user dir, holding `StateSaves/`, `GC/`, `Wii/` (`BRISK_DOLPHIN_USER_DIR`).
     pub dolphin_user_dir: PathBuf,
+    /// The user's and the system's Flatpak folders (`FLATPAK_USER_DIR`, `FLATPAK_SYSTEM_DIR`), looked
+    /// in to see which apps are installed.
+    pub flatpak_dirs: Vec<PathBuf>,
     /// How often the playtime watcher looks at running games (`BRISK_PLAYTIME_POLL_S`).
     pub playtime_poll: std::time::Duration,
     /// RetroAchievements: line 1 user name, line 2 Web API key (`BRISK_RA_KEY_FILE`). Missing = off.
@@ -131,6 +134,15 @@ impl Config {
                     .unwrap_or_else(|| home.join(".local/share"))
                     .join("dolphin-emu")
             }),
+            flatpak_dirs: vec![
+                env_path("FLATPAK_USER_DIR").unwrap_or_else(|| {
+                    env_path("XDG_DATA_HOME")
+                        .filter(|p| p.is_absolute())
+                        .unwrap_or_else(|| home.join(".local/share"))
+                        .join("flatpak")
+                }),
+                env_path("FLATPAK_SYSTEM_DIR").unwrap_or_else(|| "/var/lib/flatpak".into()),
+            ],
             playtime_poll: crate::playtime::poll_from(env_str("BRISK_PLAYTIME_POLL_S").as_deref()),
             ra_key_file: env_path("BRISK_RA_KEY_FILE")
                 .unwrap_or_else(|| home.join(".config/brisk/retroachievements")),

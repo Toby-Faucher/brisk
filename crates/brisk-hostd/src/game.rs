@@ -1,6 +1,7 @@
 //! The one game model for every source: ids, the `Game` the API returns, and `Caps`.
 //!
-//! Ids are strings: `steam:<appid>` and `emu:<emulator>:<stable id>`. The stable id is chosen by the
+//! Ids are strings: `steam:<appid>`, `app:<slug>` (a Flatpak app, see `apps.rs`) and
+//! `emu:<emulator>:<stable id>`. The stable id is chosen by the
 //! emulator library record (a slug of the name today, a disc-header id later), so the scheme only
 //! fixes the shape. Old numeric ids still read in requests (see [`GameId::compat`]) for one release.
 
@@ -16,9 +17,10 @@ pub(crate) const LEGACY_EMU_BASE: u32 = 0xE000_0000;
 pub enum Source {
     Steam,
     Emu,
+    App,
 }
 
-/// A validated game id. Only the two shapes above exist; the type is why no handler needs to
+/// A validated game id. Only the three shapes above exist; the type is why no handler needs to
 /// look at an id range.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GameId(String);
@@ -45,11 +47,19 @@ impl GameId {
         (e_ok && id_part(id)).then(|| GameId(format!("emu:{emulator}:{id}")))
     }
 
+    /// The id of the Flatpak app in `apps.rs` whose slug this is.
+    pub(crate) fn app(slug: &str) -> GameId {
+        GameId(format!("app:{slug}"))
+    }
+
     /// The new form only. `steam:0620` is not canonical and is refused.
     pub fn parse(s: &str) -> Option<GameId> {
         if let Some(n) = s.strip_prefix("steam:") {
             let n: u32 = n.parse().ok()?;
             return Some(GameId::steam(n)).filter(|g| g.0 == s);
+        }
+        if let Some(slug) = s.strip_prefix("app:") {
+            return id_part(slug).then(|| GameId::app(slug));
         }
         let rest = s.strip_prefix("emu:")?;
         let (emulator, id) = rest.split_once(':')?;
@@ -76,10 +86,12 @@ impl GameId {
         &self.0
     }
 
-    /// Steam or emulator, from the prefix.
+    /// Steam, emulator or app, from the prefix.
     pub fn source(&self) -> Source {
         if self.0.starts_with("steam:") {
             Source::Steam
+        } else if self.0.starts_with("app:") {
+            Source::App
         } else {
             Source::Emu
         }
@@ -88,6 +100,11 @@ impl GameId {
     /// The Steam app id; None for an emulator game.
     pub(crate) fn steam_appid(&self) -> Option<u32> {
         self.0.strip_prefix("steam:")?.parse().ok()
+    }
+
+    /// The slug of a Flatpak app.
+    pub(crate) fn app_slug(&self) -> Option<&str> {
+        self.0.strip_prefix("app:")
     }
 
     /// `(emulator, stable id)` of an emulator game.
@@ -172,6 +189,9 @@ pub struct Game {
     /// Emulator games only (e.g. "dolphin"): the card's system badge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emulator: Option<String>,
+    /// Flatpak apps only: what runs the game ("Sober"), the card's badge.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
     /// Description fields from the art cache (emulator games, only what a source gave).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Details>,
@@ -234,6 +254,7 @@ impl Game {
             controller: None,
             coop: false,
             emulator: None,
+            via: None,
             details: None,
             credits: vec![],
             needs_match: false,
@@ -252,6 +273,7 @@ mod tests {
             "steam:0",
             "emu:dolphin:RMCE01",
             "emu:dolphin:a.b_c~2-d1",
+            "app:sober",
         ] {
             assert_eq!(GameId::parse(ok).unwrap().as_str(), ok);
         }
@@ -276,6 +298,10 @@ mod tests {
             "emu:dolphin:a%3Ab",
             "gog:5",
             "STEAM:5",
+            "app:",
+            "app:a:b",
+            "app:a/b",
+            "App:sober",
         ] {
             assert!(GameId::parse(bad).is_none(), "{bad:?}");
         }
@@ -294,6 +320,11 @@ mod tests {
         assert_eq!(
             (e.source(), e.steam_appid(), e.emu_parts()),
             (Source::Emu, None, Some(("dolphin", "mkw")))
+        );
+        let a = GameId::parse("app:sober").unwrap();
+        assert_eq!(
+            (a.source(), a.steam_appid(), a.emu_parts(), a.app_slug()),
+            (Source::App, None, None, Some("sober"))
         );
     }
 

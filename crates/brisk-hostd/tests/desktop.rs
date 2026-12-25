@@ -23,13 +23,15 @@ struct Win {
     pid: u32,
     ws: String,
     fullscreen: bool,
+    floating: bool,
 }
 
-/// Just enough sway: windows on workspaces, and the four commands hostd sends.
+/// Just enough sway: windows on workspaces, and the commands hostd sends.
 #[derive(Default)]
 struct Sway {
     wins: Vec<Win>,
     ws: String,
+    focus: Option<u64>,
     calls: Vec<String>,
 }
 
@@ -47,9 +49,16 @@ impl Sway {
                     .iter()
                     .filter(|w| w.ws == *n)
                     .map(|w| {
-                        json!({"id": w.id, "type": "con", "name": w.title, "pid": w.pid,
-                            "fullscreen_mode": u8::from(w.fullscreen),
-                            "window_properties": {"class": w.class}})
+                        let kind = if w.floating { "floating_con" } else { "con" };
+                        let mut v = json!({"id": w.id, "type": kind, "name": w.title,
+                            "pid": w.pid, "fullscreen_mode": u8::from(w.fullscreen)});
+                        // A dotted name is a native Wayland window: an app id, no X11 class.
+                        if w.class.contains('.') || w.class == "sober_services" {
+                            v["app_id"] = json!(w.class);
+                        } else {
+                            v["window_properties"] = json!({"class": w.class});
+                        }
+                        v
                     })
                     .collect();
                 json!({"type": "workspace", "name": n, "focused": *n == self.ws, "nodes": nodes})
@@ -61,6 +70,9 @@ impl Sway {
     fn command(&mut self, cmd: &str) {
         if let Some(name) = cmd.strip_prefix("workspace --no-auto-back-and-forth ") {
             self.ws = name.trim_matches('"').into();
+            return;
+        }
+        if cmd.starts_with("exec ") {
             return;
         }
         let (id, what) = cmd
@@ -75,6 +87,15 @@ impl Sway {
         let to = "move --no-auto-back-and-forth container to workspace ";
         if let Some(name) = what.strip_prefix(to) {
             self.wins[i].ws = name.trim_matches('"').into();
+        } else if what == "floating disable, border none, fullscreen disable" {
+            (self.wins[i].floating, self.wins[i].fullscreen) = (false, false);
+        } else if what == "floating enable, move position center" {
+            self.wins[i].floating = true;
+        } else if what == "fullscreen disable" {
+            self.wins[i].fullscreen = false;
+        } else if what == "focus" {
+            self.ws = self.wins[i].ws.clone();
+            self.focus = Some(self.wins[i].id);
         } else if what == "focus, fullscreen enable" {
             self.ws = self.wins[i].ws.clone();
             self.wins[i].fullscreen = true;
@@ -91,6 +112,9 @@ struct Fake(Mutex<Sway>);
 impl brisk_hostd::host::Runner for Fake {
     fn run(&self, prog: &str, args: &[&str]) -> Option<String> {
         let mut s = self.0.lock().unwrap();
+        if prog == "flatpak" {
+            s.calls.push(format!("{prog} {}", args.join(" ")));
+        }
         if prog != "swaymsg" || args.contains(&"get_outputs") || args.contains(&"output") {
             return Some("[]".into());
         }
@@ -104,7 +128,12 @@ impl brisk_hostd::host::Runner for Fake {
     }
     fn spawn(&self, prog: &str, args: &[&str], _: &[(String, String)]) -> bool {
         let mut s = self.0.lock().unwrap();
-        s.calls.push(format!("{prog} {}", args.join(" ")));
+        // `env -u NAME... flatpak run ...` starts the same thing (see `apps::command`).
+        let line = match args.iter().position(|a| *a == "flatpak") {
+            Some(i) if prog == "env" => args[i..].join(" "),
+            _ => format!("{prog} {}", args.join(" ")),
+        };
+        s.calls.push(line);
         true
     }
 }
@@ -155,6 +184,7 @@ fn rig(bridge: &str) -> Rig {
     cfg.steam_api_base = "http://127.0.0.1:1".into();
     cfg.steam_store_base = "http://127.0.0.1:1".into();
     cfg.proc_dir = dir.path().join("proc");
+    cfg.flatpak_dirs = vec![dir.path().join("flatpak")];
     let iso = dir.path().join("mk.iso");
     std::fs::write(&iso, "x").unwrap();
     std::fs::write(
@@ -268,6 +298,7 @@ impl Rig {
             pid,
             ws,
             fullscreen: false,
+            floating: false,
         });
     }
     fn close(&self, id: u64) {
@@ -670,4 +701,133 @@ async fn the_routes_need_the_secret_and_a_good_body() {
         let (st, _) = r.call("PUT", "/api/stream/desktop", bad).await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
     }
+}
+
+const SOBER: &str = "org.vinegarhq.Sober";
+const RUN_SOBER: &str = "flatpak run org.vinegarhq.Sober";
+const KILL_SOBER: &str = "flatpak kill org.vinegarhq.Sober";
+const APP_WS: &str = "brisk-app";
+
+impl Rig {
+    /// Sober is installed and the library has read it.
+    async fn install_sober(&self) {
+        let flatpak = self.data.parent().unwrap().join("flatpak");
+        let d = flatpak.join("app").join(SOBER).join("current/active");
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("metadata"), "[Application]\n").unwrap();
+        let (st, v) = self.call("GET", "/api/games", Value::Null).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+    }
+    /// A process inside Sober's sandbox.
+    fn sandboxed(&self, pid: u32, comm: &str) {
+        self.process(pid, 1, comm, &[comm]);
+        let c = format!("0::/user.slice/app.slice/app-flatpak-{SOBER}-7.scope\n");
+        std::fs::write(self.proc.join(pid.to_string()).join("cgroup"), c).unwrap();
+    }
+}
+
+impl Rig {
+    fn focused(&self) -> Option<u64> {
+        self.sway.0.lock().unwrap().focus
+    }
+    /// Sober is up: its sandbox and its main window.
+    fn sober_starts(&self) {
+        self.sandboxed(600, "bwrap");
+        self.sandboxed(601, "sober_services");
+        // A native Wayland window: no X11 class to go by.
+        self.open(30, SOBER, "Sober", 601);
+    }
+    fn sober_exits(&self) {
+        for pid in [600, 601] {
+            std::fs::remove_dir_all(self.proc.join(pid.to_string())).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_app_on_the_desktop_has_its_own_workspace_and_the_stream_ends_with_it() {
+    let r = rig("");
+    r.install_sober().await;
+    r.toggle(true).await;
+    r.start(Some("app:sober")).await;
+    r.until("flatpak run", |r| r.called(RUN_SOBER) == 1).await;
+    r.sober_starts();
+    let v = r.phase("running").await;
+    assert_eq!(v["game"]["name"], "Roblox");
+    r.until("in front", |r| r.focused() == Some(30)).await;
+    assert_eq!((r.win(30).ws.as_str(), r.shown()), (APP_WS, APP_WS.into()));
+    assert!(!r.win(30).floating && !r.win(30).fullscreen);
+    // Its own windows float over it, whatever they are named; a pid finds them.
+    r.open(31, "org.roblox.Player", "Servers", 601);
+    r.until("the pop-up in front", |r| r.focused() == Some(31))
+        .await;
+    assert!(r.win(31).floating && !r.win(31).fullscreen);
+    assert!(!r.win(30).floating && !r.win(30).fullscreen);
+    r.close(31);
+    r.until("the main window again", |r| r.focused() == Some(30))
+        .await;
+    r.close(30);
+    r.sober_exits();
+    r.phase("ended").await;
+    r.idle().await;
+    assert_ne!(r.shown(), APP_WS);
+}
+
+#[tokio::test]
+async fn an_app_that_runs_already_is_streamed_without_a_second_start() {
+    let r = rig("");
+    r.install_sober().await;
+    r.sober_starts();
+    r.toggle(true).await;
+    r.start(Some("app:sober")).await;
+    r.phase("running").await;
+    r.until("in front", |r| r.focused() == Some(30)).await;
+    assert_eq!(r.shown(), APP_WS);
+    assert_eq!(r.called(RUN_SOBER), 0);
+}
+
+#[tokio::test]
+async fn an_app_left_with_its_crash_box_has_ended_and_is_stopped() {
+    let r = rig("");
+    r.install_sober().await;
+    r.toggle(true).await;
+    r.start(Some("app:sober")).await;
+    r.until("flatpak run", |r| r.called(RUN_SOBER) == 1).await;
+    r.sober_starts();
+    r.phase("running").await;
+    r.open(32, "sober_services", "", 601);
+    r.close(30);
+    r.phase("ended").await;
+    r.until("flatpak kill", |r| r.called(KILL_SOBER) == 1).await;
+    r.idle().await;
+}
+
+#[tokio::test]
+async fn an_app_that_dies_at_start_has_failed() {
+    let r = rig("");
+    r.install_sober().await;
+    r.toggle(true).await;
+    r.start(Some("app:sober")).await;
+    r.until("flatpak run", |r| r.called(RUN_SOBER) == 1).await;
+    r.process(600, 1, "flatpak", &["/usr/bin/flatpak", "run", SOBER]);
+    r.phase("starting").await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    std::fs::remove_dir_all(r.proc.join("600")).unwrap();
+    let v = r.phase("failed").await;
+    assert_eq!(v["game"]["message"], "It closed before its window opened");
+    assert_eq!(r.stream_state().await, "live");
+}
+
+#[tokio::test]
+async fn an_app_that_crashes_before_its_window_has_failed() {
+    let r = rig("");
+    r.install_sober().await;
+    r.toggle(true).await;
+    r.start(Some("app:sober")).await;
+    r.until("flatpak run", |r| r.called(RUN_SOBER) == 1).await;
+    r.sandboxed(601, "sober_services");
+    r.open(32, "sober_services", "", 601);
+    let v = r.phase("failed").await;
+    assert_eq!(v["game"]["message"], "It crashed");
+    assert_eq!(r.stream_state().await, "live");
 }

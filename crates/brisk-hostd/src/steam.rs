@@ -570,13 +570,19 @@ pub(crate) async fn load_games_with(cfg: &Config, refresh: Refresh) -> GamesResu
             .filter(|&(id, lp)| crate::steam_info::cached_updated(&cfg2, id, lp, t))
             .map(|(id, _)| id)
             .collect();
-        // The emulator half does a /proc scan and a stat per game, so it shares this blocking section.
+        // The emulator half does a /proc scan and a stat per game, so it shares this blocking
+        // section; the apps do too.
         let mut emu = crate::emu::games(
             &crate::emu::load(&cfg2.data_dir),
             &cfg2.proc_dir,
             &cfg2.data_dir,
         );
         crate::ra_game::caps_on(&cfg2, &mut emu);
+        emu.extend(crate::apps::games(
+            &cfg2.flatpak_dirs,
+            &cfg2.proc_dir,
+            &cfg2.data_dir,
+        ));
         (
             crate::running::running_appids(&proc),
             counts,

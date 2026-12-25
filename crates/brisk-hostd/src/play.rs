@@ -2,8 +2,9 @@
 //! running, stuck or over. When the game is over the stream is ended too, so the page can go back
 //! to the Library. Only for [`Mode::Desktop`]; a Big Picture stream is left as it always was.
 
-use crate::desktop::{Desktop, Mode, Window};
-use crate::game::{Game, GameId};
+use crate::apps::{self, App, Shows};
+use crate::desktop::{Desktop, Layout, Mode, Window};
+use crate::game::{Game, GameId, Source};
 use crate::host::Runner;
 use crate::popups::{Needs, Popups};
 use crate::source::of;
@@ -69,6 +70,8 @@ struct Seen {
     alive: bool,
     window: bool,
     updating: bool,
+    /// Only its crash box is left (a Flatpak app): the game is gone, though its processes are not.
+    crashed: bool,
     /// The page's Quit closed it: no need to wait for a restart.
     quit: bool,
 }
@@ -84,6 +87,8 @@ struct Look {
 struct Memory {
     /// The game's window was brought to the front, once.
     focused: bool,
+    /// Where a Flatpak app's windows were put.
+    layout: Layout,
     phase: Option<Phase>,
     popups: Popups,
 }
@@ -129,6 +134,9 @@ impl Launch {
             } else {
                 Phase::Running
             };
+        }
+        if seen.crashed {
+            return Phase::Failed;
         }
         if seen.updating {
             // The clock starts once the update is done.
@@ -371,9 +379,16 @@ impl Host {
     /// Starts the game unless it runs already. `Err` says why it did not start. Blocking.
     fn launch(&self, id: &GameId) -> Result<(), String> {
         let src = of(id);
-        if src
-            .scope(&crate::running::procs(&self.proc), &self.data, id)
-            .is_some()
+        // A Flatpak app's own start looks further: one that is down to its crash box starts anew.
+        if id.source() != Source::App
+            && src
+                .scope(
+                    &crate::running::procs(&self.proc),
+                    &self.proc,
+                    &self.data,
+                    id,
+                )
+                .is_some()
         {
             tracing::info!("game {id} is already running; streaming it without relaunch");
         } else if !src.launch(
@@ -383,11 +398,7 @@ impl Host {
             id,
             &crate::stream::graphical_env(),
         ) {
-            return Err(if id.steam_appid().is_some() {
-                "Steam didn't take the command".into()
-            } else {
-                "The emulator didn't start (is the game file there?)".into()
-            });
+            return Err(src.refused(id));
         }
         src.after_launch(&self.data, id);
         Ok(())
@@ -412,7 +423,8 @@ impl Host {
         let Some(id) = id else {
             return look(Seen::default());
         };
-        let Some(scope) = of(id).scope(&crate::running::procs(&self.proc), &self.data, id) else {
+        let ps = crate::running::procs(&self.proc);
+        let Some(scope) = of(id).scope(&ps, &self.proc, &self.data, id) else {
             let updating = id
                 .steam_appid()
                 .is_some_and(|n| crate::steam::updating(&self.steam, n));
@@ -421,11 +433,36 @@ impl Host {
                 ..Seen::default()
             });
         };
+        if let Some(app) = apps::of(id) {
+            let seen = match tree.as_ref().map(|t| apps::shows(t, app, &scope.kids)) {
+                Some(Shows::Game(windows)) => {
+                    self.desktop
+                        .lay_out(&sock, &windows, app.title, &mut memory.layout);
+                    Seen {
+                        alive: true,
+                        window: true,
+                        ..Seen::default()
+                    }
+                }
+                Some(Shows::Crash) => Seen {
+                    crashed: true,
+                    ..Seen::default()
+                },
+                _ => Seen {
+                    alive: true,
+                    ..Seen::default()
+                },
+            };
+            return look(seen);
+        }
         // A Proton window can carry the pid of a helper outside the reaper's tree; its class still
         // names the game.
         let proton = id.steam_appid().map(|n| format!("steam_app_{n}"));
         let ours = |w: &&Window| {
-            scope.class.is_some_and(|c| c == w.class)
+            scope
+                .classes
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case(&w.class))
                 || proton.as_ref().is_some_and(|c| *c == w.class)
                 || w.pid.is_some_and(|p| scope.kids.contains(&p))
         };
@@ -444,6 +481,22 @@ impl Host {
             window: window.is_some(),
             ..Seen::default()
         })
+    }
+
+    pub(crate) fn waits(&self) -> apps::Waits {
+        crate::stream::waits(self.poll, self.limits)
+    }
+
+    /// After an app's game: what a crash left running is stopped, and the games' workspace is
+    /// shown again. Blocking.
+    fn tidy(&self, app: &App) {
+        let env = crate::stream::graphical_env();
+        let pids = apps::processes(&crate::running::procs(&self.proc), &self.proc, app);
+        if pids.is_some_and(|p| apps::crashed(&*self.runner, &env, app, &p)) {
+            apps::kill(&*self.runner, app);
+        }
+        self.desktop
+            .leave_app(&crate::running::sway_sock(&env), None);
     }
 
     /// Launches `id` and follows it until the turn is over, ending the stream when the game ends.
@@ -465,6 +518,7 @@ impl Host {
         };
         let mut memory = Memory {
             focused: false,
+            layout: Layout::default(),
             phase: id.is_some().then_some(Phase::Starting),
             popups,
         };
@@ -485,7 +539,11 @@ impl Host {
                 // It was refused, and nothing has turned up since.
                 (Some(why), _) if !seen.alive => (Phase::Failed, Some(why.clone())),
                 (_, Phase::Failed) => {
-                    let why = "It closed before its window opened".to_string();
+                    let why = if seen.crashed {
+                        "It crashed".to_string()
+                    } else {
+                        "It closed before its window opened".to_string()
+                    };
                     (phase, Some(why))
                 }
                 _ => (phase, None),
@@ -496,6 +554,10 @@ impl Host {
                 return;
             }
             if phase == Phase::Ended && id.is_some() {
+                if let Some(app) = id.as_ref().and_then(apps::of) {
+                    let me = self.clone();
+                    let _ = tokio::task::spawn_blocking(move || me.tidy(app)).await;
+                }
                 tokio::time::sleep(self.limits.linger).await;
                 self.play.end(turn);
                 return;
@@ -514,11 +576,16 @@ mod tests {
         alive: true,
         window: false,
         updating: false,
+        crashed: false,
         quit: false,
     };
     const WINDOW: Seen = Seen {
         window: true,
         ..ALIVE
+    };
+    const CRASH_BOX: Seen = Seen {
+        crashed: true,
+        ..NOTHING
     };
     const NOTHING: Seen = Seen {
         alive: false,
@@ -604,6 +671,16 @@ mod tests {
             (60, ALIVE, Phase::Running),
             (70, NOTHING, Phase::Running),
             (75, NOTHING, Phase::Ended),
+        ]);
+    }
+
+    #[test]
+    fn a_crash_box_is_a_failure_at_start_and_an_end_later() {
+        follow(&[(0, ALIVE, Phase::Starting), (2, CRASH_BOX, Phase::Failed)]);
+        follow(&[
+            (0, WINDOW, Phase::Running),
+            (10, CRASH_BOX, Phase::Running),
+            (15, CRASH_BOX, Phase::Ended),
         ]);
     }
 

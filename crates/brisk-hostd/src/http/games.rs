@@ -1,7 +1,7 @@
 //! Game routes: the library, details, screenshots, launch, quit, scan and uploads.
 
 use super::{AppState, ScanGate, blocking, err, need_game, parse, query_flag, raw_id};
-use crate::game::{Game, GameId};
+use crate::game::{Game, GameId, Source};
 use crate::running::{Quit, QuitError};
 use crate::stream::RawId;
 use crate::{steam, steam_info};
@@ -28,7 +28,18 @@ pub(super) async fn path_game(s: &AppState, raw: &str) -> Result<Game, Response>
 
 pub(super) async fn games(State(s): State<Arc<AppState>>, req: Request) -> Response {
     let refresh = query_flag(req.uri().query(), "refresh=1");
-    let g = steam::load_games_with(&s.cfg, refresh.into()).await;
+    let mut g = steam::load_games_with(&s.cfg, refresh.into()).await;
+    if g.games.iter().any(|x| x.source == Source::App && x.running) {
+        g = match blocking(&s, move |s| {
+            crate::apps::not_running_if_crashed(&*s.runner, &s.cfg.proc_dir, &mut g.games);
+            g
+        })
+        .await
+        {
+            Ok(g) => g,
+            Err(r) => return r,
+        };
+    }
     *s.games.lock().unwrap() = Some(g.clone());
     // Games with play time are the ones worth warming; the task never delays this answer.
     steam_info::warm(
@@ -165,7 +176,7 @@ pub(super) async fn game_local(
         Ok(g) => g,
         Err(r) => return r,
     };
-    if g.source == crate::game::Source::Emu {
+    if g.source != crate::game::Source::Steam {
         let (d, id) = (s.cfg.data_dir.clone(), g.id.as_str().to_string());
         let names = tokio::task::spawn_blocking(move || crate::shots::list_names(&d, &id)).await;
         let names = names.unwrap_or_default();
@@ -233,7 +244,7 @@ pub(super) async fn game_screenshot(
         Ok(g) => g,
         Err(r) => return r,
     };
-    if g.source == crate::game::Source::Emu {
+    if g.source != crate::game::Source::Steam {
         return shot_get(&s, &g, name).await;
     }
     let id = g.appid;
@@ -255,10 +266,10 @@ pub(super) async fn game_screenshot(
 
 pub(super) const NO_SHOTS: &str = "no stored screenshots for this game";
 
-/// An emulator game that takes screenshots, else the error to send.
+/// A game whose stream screenshots are stored here (emulator games and apps), else the error to send.
 pub(super) async fn shot_game(s: &AppState, raw: &str) -> Result<Game, Response> {
     let g = path_game(s, raw).await?;
-    if g.source == crate::game::Source::Emu && g.caps.screenshots {
+    if g.source != crate::game::Source::Steam && g.caps.screenshots {
         Ok(g)
     } else {
         Err(err(StatusCode::NOT_FOUND, NO_SHOTS))
@@ -389,6 +400,10 @@ pub(super) async fn game_cmd(s: Arc<AppState>, b: &[u8], install: bool) -> Respo
         (_, crate::game::Source::Emu) => err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "the emulator didn't start (is the game file there?)",
+        ),
+        (_, crate::game::Source::App) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "the app didn't start (is it still installed?)",
         ),
         _ => err(
             StatusCode::INTERNAL_SERVER_ERROR,

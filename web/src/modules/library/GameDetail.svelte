@@ -25,10 +25,13 @@
   // Store facts load when the panel opens (never for the grid); keyed by key so a games refresh does not refetch.
   const key = $derived(gameKey(game));
   const caps = $derived(gameCaps(game));
+  // A Flatpak app has no store page or news: nothing is asked and those sections are not there.
+  const app = $derived(game.source === 'app');
   let info = $state<GameInfo | null | 'none'>(null);
   $effect(() => {
     const id = key;
     info = null;
+    if (app) return;
     api.gameInfo(id).then(
       (v) => id === key && (info = v.available ? v : 'none'),
       () => id === key && (info = 'none'),
@@ -81,6 +84,7 @@
   $effect(() => {
     const id = key;
     news = null;
+    if (app) return;
     api.gameNews(id).then(
       (v) => id === key && (news = v),
       () => {},
@@ -249,27 +253,30 @@
       <div class="gd-side"><GameSide {game} {busy} {info} {ach} {onplay} {oninstall} onremoved={() => (open = false)} /></div>
 
       <div class="gd-main">
-        <div class="rbar"><button class="btn ghost rf" aria-label="Refresh Steam data" aria-busy={reloading} aria-disabled={cool || reloading || info === null} aria-describedby={cool ? 'rf-why' : undefined} title={cool ? 'Steam data was just refreshed. Wait 10 seconds to refresh again.' : 'Ask Steam for fresh store details, achievements and news'} onclick={refresh}><Icon name="replay" size={14} /> Refresh</button>{#if cool}<span id="rf-why" class="vh">Steam data was just refreshed. Wait 10 seconds to refresh again.</span>{/if}</div>
+        {#if !app}<div class="rbar"><button class="btn ghost rf" aria-label="Refresh Steam data" aria-busy={reloading} aria-disabled={cool || reloading || info === null} aria-describedby={cool ? 'rf-why' : undefined} title={cool ? 'Steam data was just refreshed. Wait 10 seconds to refresh again.' : 'Ask Steam for fresh store details, achievements and news'} onclick={refresh}><Icon name="replay" size={14} /> Refresh</button>{#if cool}<span id="rf-why" class="vh">Steam data was just refreshed. Wait 10 seconds to refresh again.</span>{/if}</div>{/if}
         <!-- emulator games: a note and a link to the mappings in Settings; hides itself when hostd has no editor for it -->
         {#if caps.controls}{#key key}<ControlsSummary emu={game.emulator} />{/key}{/if}
         <!-- Steam and emulator games: wrappers, environment and arguments, per field default or override -->
         {#if caps.launchOptions}{#key key}<GameLaunch {game} />{/key}{/if}
+        {#if app}<section class="sec"><p class="lab">Runs on this machine through {game.via}. Stream screenshots are kept here.</p></section>{/if}
         <!-- store description and screenshots -->
-        <section class="sec" aria-busy={info === null}>
-          {#if info === null}
-            <p class="lab">Loading store details…</p>
-          {:else if info === 'none'}
-            <p class="lab">No store details</p>
-          {:else}
-            {#if info.description}<p class="desc">{info.description}</p>{/if}
-            {#if storeShots.length}
-              <h3>Screenshots</h3>
-              <div class="shots">
-                {#each storeShots as s, i (i)}<button class="shot" aria-label="Open {s.alt}" aria-haspopup="dialog" onclick={() => show('store', i)}><img src={info.screenshots[i]} alt={s.alt} loading="lazy" decoding="async" /></button>{/each}
-              </div>
+        {#if !app}
+          <section class="sec" aria-busy={info === null}>
+            {#if info === null}
+              <p class="lab">Loading store details…</p>
+            {:else if info === 'none'}
+              <p class="lab">No store details</p>
+            {:else}
+              {#if info.description}<p class="desc">{info.description}</p>{/if}
+              {#if storeShots.length}
+                <h3>Screenshots</h3>
+                <div class="shots">
+                  {#each storeShots as s, i (i)}<button class="shot" aria-label="Open {s.alt}" aria-haspopup="dialog" onclick={() => show('store', i)}><img src={info.screenshots[i]} alt={s.alt} loading="lazy" decoding="async" /></button>{/each}
+                </div>
+              {/if}
             {/if}
-          {/if}
-        </section>
+          </section>
+        {/if}
 
         <!-- the host's own screenshots and cloud-save summary -->
         {#if local && (local.screenshots.length || saves)}

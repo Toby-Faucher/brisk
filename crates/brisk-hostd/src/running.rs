@@ -1,7 +1,8 @@
-//! Running Steam games and their sway windows. Steam starts every game under a launcher reaper
-//! (`reaper SteamLaunch AppId=<id> -- ...`); the reaper's descendants are the game's processes.
+//! Running games and their sway windows, and quitting them. Steam starts every game under a
+//! launcher reaper (`reaper SteamLaunch AppId=<id> -- ...`); the reaper's descendants are the
+//! game's processes. The other sources say what is theirs through `source.rs`.
 
-use crate::game::GameId;
+use crate::game::{GameId, Source};
 use crate::host::Runner;
 use crate::source::{Scope, of};
 use serde::Serialize;
@@ -201,11 +202,18 @@ fn find_window(tree: &Value, pids: &HashSet<u32>) -> Option<u64> {
     v.into_iter().max()
 }
 
-/// Every window (con id) whose X11 class is `class`. Xwayland windows have no app_id, so an
-/// emulator is found by class rather than by pid.
-fn class_windows(tree: &Value, class: &str, out: &mut Vec<u64>) {
+/// What names a window: its X11 class, or for a Wayland window its app id.
+pub(crate) fn window_class(node: &Value) -> Option<&str> {
+    node["window_properties"]["class"]
+        .as_str()
+        .or_else(|| node["app_id"].as_str())
+}
+
+/// Every window (con id) named one of `classes`, without case. An emulator's Xwayland window
+/// is found by class rather than by pid.
+fn class_windows(tree: &Value, classes: &[&str], out: &mut Vec<u64>) {
     if matches!(tree["type"].as_str(), Some("con" | "floating_con"))
-        && tree["window_properties"]["class"].as_str() == Some(class)
+        && window_class(tree).is_some_and(|w| classes.iter().any(|c| c.eq_ignore_ascii_case(w)))
         && let Some(id) = tree["id"].as_u64()
     {
         out.push(id);
@@ -215,14 +223,14 @@ fn class_windows(tree: &Value, class: &str, out: &mut Vec<u64>) {
         .filter_map(|k| tree.get(k)?.as_array())
         .flatten()
     {
-        class_windows(n, class, out);
+        class_windows(n, classes, out);
     }
 }
 
-/// How to find a game's windows: by the pids of its process tree, or by X11 class (emulators).
-enum Find<'a> {
-    Pids(&'a HashSet<u32>),
-    Class(&'a str),
+/// How to find a game's windows: by the pids of its processes, by class, or both.
+struct Find<'a> {
+    pids: &'a HashSet<u32>,
+    classes: &'a [&'a str],
 }
 
 /// The matching windows in sway's tree, lowest con id first.
@@ -234,12 +242,11 @@ fn find_windows(runner: &dyn Runner, sock: &[String], by: Find) -> Vec<u64> {
         .run("swaymsg", &a)
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
     {
-        match by {
-            Find::Pids(p) => windows(&t, p, &mut v),
-            Find::Class(c) => class_windows(&t, c, &mut v),
-        }
+        windows(&t, by.pids, &mut v);
+        class_windows(&t, by.classes, &mut v);
     }
     v.sort_unstable();
+    v.dedup();
     v
 }
 
@@ -325,7 +332,11 @@ pub(crate) async fn focus_game(
         poll,
         move |r, sock| {
             let (_, pids) = tree(&procs(&proc), appid)?;
-            find_windows(r, sock, Find::Pids(&pids)).last().copied()
+            let by = Find {
+                pids: &pids,
+                classes: &[],
+            };
+            find_windows(r, sock, by).last().copied()
         },
     )
     .await;
@@ -341,7 +352,11 @@ pub(crate) async fn focus_class(
     poll: Duration,
 ) {
     focus_window(runner, env, what, wait, poll, move |r, sock| {
-        find_windows(r, sock, Find::Class(class)).last().copied()
+        let by = Find {
+            pids: &HashSet::new(),
+            classes: &[class],
+        };
+        find_windows(r, sock, by).last().copied()
     })
     .await;
 }
@@ -380,7 +395,8 @@ impl From<bool> for QuitMode {
 }
 
 /// Quits running games: sway's polite close on the game's windows, then SIGTERM, then (forced
-/// only) SIGKILL, each to the reaper's descendants only. One quit per game at a time.
+/// only) SIGKILL, each to the processes under the game's top ones only. One quit per game at a
+/// time.
 pub struct Quitter {
     runner: Arc<dyn Runner>,
     proc: PathBuf,
@@ -444,12 +460,12 @@ impl Quitter {
             .ok()
     }
 
-    /// True once the game's reapers are gone, polling every 100 ms up to `wait`.
+    /// True once the game's processes are gone, polling every 100 ms up to `wait`.
     async fn gone_within(&self, id: &GameId, wait: Duration) -> bool {
         let end = tokio::time::Instant::now() + wait;
         loop {
             let id = id.clone();
-            let gone = self.blocking(move |_, p, d| of(&id).scope(&procs(p), d, &id).is_none());
+            let gone = self.blocking(move |_, p, d| of(&id).scope(&procs(p), p, d, &id).is_none());
             if gone.await.unwrap_or(false) {
                 return true;
             }
@@ -469,7 +485,7 @@ impl Quitter {
         let s = self.signaller.clone();
         self.blocking(move |_, p, d| {
             let ps = procs(p);
-            let Some(Scope { reapers, kids, .. }) = of(&id).scope(&ps, d, &id) else {
+            let Some(Scope { reapers, kids, .. }) = of(&id).scope(&ps, p, d, &id) else {
                 return;
             };
             let targets = if kids.is_empty() { reapers } else { kids };
@@ -522,12 +538,15 @@ impl Quitter {
         let polite = !force;
         let qid = id.clone();
         let asked = self.blocking(move |r, p, d| {
-            let Scope { kids, class, .. } = of(&qid).scope(&procs(p), d, &qid)?;
+            let Scope { kids, classes, .. } = of(&qid).scope(&procs(p), p, d, &qid)?;
             // An emulator has no reaper tree (kids is empty) but does have a window to close.
-            let closable = !kids.is_empty() || class.is_some();
+            let closable = !kids.is_empty() || !classes.is_empty();
             if polite && closable {
                 let sock = sway_sock(&crate::stream::graphical_env());
-                let by = class.map_or(Find::Pids(&kids), Find::Class);
+                let by = Find {
+                    pids: &kids,
+                    classes,
+                };
                 // sway's `kill` is the polite close request, the same as the window's X button.
                 for id in find_windows(r, &sock, by) {
                     let cmd = format!("[con_id={id}] kill");
@@ -536,7 +555,7 @@ impl Quitter {
                     r.run("swaymsg", &a);
                 }
             }
-            Some((kids.is_empty(), closable, class.is_some()))
+            Some((kids.is_empty(), closable, qid.source() == Source::Emu))
         });
         let Some((lone, closable, emu)) = asked.await.flatten() else {
             return Err(QuitError::NotRunning);
@@ -549,6 +568,16 @@ impl Quitter {
                 return Ok(Quit::Closed);
             }
             tracing::info!("game {id} still running after closing its windows; SIGTERM");
+        }
+        // A source with its own stop (a Flatpak app) takes it in place of the signals.
+        let qid = id.clone();
+        if self.blocking(move |r, _, _| of(&qid).kill(r, &qid)).await == Some(true) {
+            let gone = self.gone_within(id, self.wait).await;
+            return Ok(if gone {
+                Quit::Closed
+            } else {
+                Quit::StillRunning
+            });
         }
         self.signal(id, Sig::Term).await;
         let wait = if force || (lone && !emu) {
