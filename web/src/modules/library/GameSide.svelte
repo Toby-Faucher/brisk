@@ -43,7 +43,8 @@
   {#if game.running}
     <button class="btn ghost" aria-disabled={q} aria-busy={q} onclick={() => askQuit(game)} aria-label={q ? `Quitting ${game.name}` : `Quit ${game.name}`}><QuitLabel busy={q} icon={14} label="Quit" /></button>
   {/if}
-  {#if !gameCaps(game).install}<RemoveGame {game} onremoved={() => onremoved?.()} />{/if}
+  <!-- Only an emulator game has a library record to forget; an app's card goes with the app. -->
+  {#if !gameCaps(game).install && game.source !== 'app'}<RemoveGame {game} onremoved={() => onremoved?.()} />{/if}
 </div>
 
 <ArtActions {game} />

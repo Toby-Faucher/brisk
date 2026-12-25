@@ -13,7 +13,8 @@ export type Caps = {
 export type Game = {
   /** The key to use: `steam:620`, `emu:dolphin:mario-kart-wii`. An old hostd sends none (see gameKey in gameId.ts). */
   id?: string;
-  source?: 'steam' | 'emu';
+  /** `app`: a Flatpak app played like a game (`app:sober`). */
+  source?: 'steam' | 'emu' | 'app';
   caps?: Caps;
   /** The old number as text (for a release). */
   legacyId?: string;
@@ -46,6 +47,8 @@ export type Game = {
   coop: boolean;
   /** Emulator games only (e.g. 'dolphin'): these have no art, so the cover is a title card with this badge. */
   emulator?: string;
+  /** Flatpak apps only: what runs the game (`Sober`), the badge on the title card. */
+  via?: string;
   /** Cached details (only what a source gave) and who they came from, for the credit line. */
   details?: { year?: number; publisher?: string; developer?: string; languages?: string[] };
   credits?: string[];

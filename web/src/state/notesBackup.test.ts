@@ -97,6 +97,11 @@ describe('parseBackup', () => {
     for (const bad of ['steam:0620', 'emu:dolphin', 'emu:Dolphin:x', 'emu:dolphin:a/b'])
       expect(err(file({ tags: {}, games: { [bad]: { note: 'n', tags: [] } } }))).toMatch(/game id/);
   });
+  it('accepts an app id as a game key', () => {
+    expect(parseBackup(file({ tags: {}, games: { 'app:sober': { note: 'n', tags: [] } } })).ok).toBe(true);
+    for (const bad of ['app:', 'app:a:b', 'app:a/b'])
+      expect(err(file({ tags: {}, games: { [bad]: { note: 'n', tags: [] } } }))).toMatch(/game id/);
+  });
   it('accepts the largest u32 appid', () => {
     expect(parseBackup(file({ tags: {}, games: { 4294967295: { note: 'n', tags: [] } } })).ok).toBe(true);
   });

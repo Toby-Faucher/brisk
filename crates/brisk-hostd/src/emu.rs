@@ -6,7 +6,7 @@
 //! (`migrate::library_from_emulators`); startup writes the converted file and never deletes the
 //! old one. A missing or corrupt file is just no emulator games.
 //! Last-played times (unix seconds, by game id) live in `data_dir/emu-played.json`, written at
-//! launch. Playtime is not tracked here (roadmap Stage 6a).
+//! launch (Flatpak apps use it too). Playtime is not tracked here (roadmap Stage 6a).
 //! A game is running when a process of the emulator's command has the game file as an argument (a
 //! scan of the proc dir, so it survives a hostd restart). Play on a running game only focuses it.
 
@@ -107,7 +107,7 @@ const PLAYED_FILE: &str = "emu-played.json";
 const PLAYED_MAX: usize = 500;
 
 /// `{"<game id>": unix seconds}`; a missing or corrupt file is empty.
-fn played(data_dir: &Path) -> BTreeMap<String, u64> {
+pub(crate) fn played(data_dir: &Path) -> BTreeMap<String, u64> {
     std::fs::read(data_dir.join(PLAYED_FILE))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())

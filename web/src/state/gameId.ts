@@ -1,5 +1,5 @@
 // The one place that knows both game id shapes: an old hostd sends only a numeric `appid`, a new one also `id`
-// (`steam:620`, `emu:dolphin:mario-kart-wii`), `caps` and `legacyId`. Everything else keys games by `gameKey`.
+// (`steam:620`, `emu:dolphin:mario-kart-wii`, `app:sober`), `caps` and `legacyId`. Everything else keys games by `gameKey`.
 import type { Caps, Game } from './api';
 
 /** Old hostds gave emulator games numbers from here up. Only the fallbacks below read it. */
@@ -18,9 +18,9 @@ export function gameCaps(g: GameRef): Caps {
   return { install: !emu, controls: emu, achievements: !emu, launchOptions: false, saves: false, screenshots: !emu, art: false };
 }
 
-/** Stream screenshots are stored on the machine for emulator games with `caps.screenshots`. Steam games keep Steam's own
- *  folder, and an old hostd sends no caps, so `gameCaps` says false for its emulator games: nothing is uploaded. */
-export const storesShots = (g: GameRef): boolean => g.source === 'emu' && gameCaps(g).screenshots;
+/** Stream screenshots are stored on the machine for emulator games and apps with `caps.screenshots`. Steam games keep
+ *  Steam's own folder, and an old hostd sends no caps, so `gameCaps` says false for its emulator games: nothing is uploaded. */
+export const storesShots = (g: GameRef): boolean => (g.source === 'emu' || g.source === 'app') && gameCaps(g).screenshots;
 
 /** A key as a Steam number text, when it is one (`steam:620` or `620`). */
 const steamNum = (k: string) => /^(?:steam:)?([1-9]\d*)$/.exec(k)?.[1];

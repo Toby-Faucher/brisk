@@ -1123,3 +1123,36 @@ describe('stored stream screenshots (emulator games)', () => {
     await expect.element(page.getByRole('button', { name: /^Delete screenshot/ })).not.toBeInTheDocument();
   });
 });
+
+describe('A Flatpak app', () => {
+  const roblox: Game = {
+    ...game,
+    id: 'app:sober',
+    source: 'app',
+    via: 'Sober',
+    appid: 0xf0000000,
+    name: 'Roblox',
+    caps: capsWith({ screenshots: true }),
+  };
+  beforeEach(() => {
+    vi.spyOn(api, 'gameLocal').mockResolvedValue({ screenshots: [], saves: null });
+  });
+
+  it('has Play and its title card, and nothing that needs Steam or an emulator', async () => {
+    const asked = [vi.spyOn(api, 'gameNews'), vi.spyOn(api, 'emulatorControls'), vi.spyOn(api, 'gameLaunch')];
+    await render(GameDetail, { props: props(roblox) });
+    await expect.element(page.getByRole('dialog', { name: 'Roblox' })).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    await expect.element(page.getByText('Runs on this machine through Sober. Stream screenshots are kept here.')).toBeInTheDocument();
+    for (const name of ['Install', 'Remove from library', 'Refresh Steam data', 'Quit Roblox'])
+      expect(page.getByRole('button', { name }).elements(), name).toHaveLength(0);
+    expect(page.getByText(/store details|Steam|unlocked|Cloud saves/).elements()).toHaveLength(0);
+    for (const spy of [...asked, vi.mocked(api.gameInfo), vi.mocked(api.gameAchievements)]) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('can be resumed and quit while it runs', async () => {
+    await render(GameDetail, { props: props({ ...roblox, running: true }) });
+    await expect.element(page.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Quit Roblox' })).toBeInTheDocument();
+  });
+});

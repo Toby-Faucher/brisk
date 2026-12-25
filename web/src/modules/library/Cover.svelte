@@ -14,13 +14,15 @@
   // set by onerror; a different cover in the same slot gets another try
   let failed = $derived.by(() => (void game.cover, false));
   const h = $derived(hue(game));
+  // No art to fetch: the title on a dark card, with what runs it as the badge.
+  const badge = $derived(game.emulator ? (SYSTEMS[game.system ?? ''] ?? SYSTEMS[game.emulator] ?? game.emulator) : game.via);
 </script>
 
-<div class="cover" style="background:{game.emulator && !(game.cover && !failed) ? `linear-gradient(160deg,hsl(${h} 45% 26%),#12151c)` : `linear-gradient(145deg,hsl(${h} 62% 48%),hsl(${(h + 50) % 360} 55% 24%))`};{style}">
+<div class="cover" style="background:{badge && !(game.cover && !failed) ? `linear-gradient(160deg,hsl(${h} 45% 26%),#12151c)` : `linear-gradient(145deg,hsl(${h} 62% 48%),hsl(${(h + 50) % 360} 55% 24%))`};{style}">
   {#if game.cover && !failed}
     <img {@attach artSrc(game.cover)} alt="" loading="lazy" decoding="async" onerror={() => (failed = true)} />
-  {:else if game.emulator}
-    <span class="card"><i class="badge">{SYSTEMS[game.system ?? ''] ?? SYSTEMS[game.emulator] ?? game.emulator}</i><b class="name">{game.name}</b></span>
+  {:else if badge}
+    <span class="card"><i class="badge">{badge}</i><b class="name">{game.name}</b></span>
   {:else}
     <span class="shape a"></span><span class="shape b"></span><b>{game.name.trim().charAt(0).toUpperCase() || '?'}</b>
   {/if}
