@@ -11,7 +11,7 @@
 //! behind a fullscreen one. The main window goes alone on a workspace of its own, where it fills
 //! the screen, and the others float on top (see `Desktop::lay_out`).
 
-use crate::desktop::{Desktop, Layout, Tree, Window};
+use crate::desktop::{APP_WORKSPACE, Desktop, Layout, Tree, Window};
 use crate::game::{Caps, Game, GameId, Source};
 use crate::host::Runner;
 use crate::running::{Proc, procs, sway_sock};
@@ -264,8 +264,8 @@ struct Follow {
     app: &'static App,
     waits: Waits,
     layout: Layout,
-    /// The workspace to return to.
-    back: Option<String>,
+    /// The workspace to return to was looked for.
+    looked: bool,
     ran: bool,
     boxed_since: Option<Instant>,
 }
@@ -275,13 +275,16 @@ impl Follow {
     fn look(&mut self, late: bool) -> bool {
         let (app, sock) = (self.app, &self.sock);
         let tree = Tree::read(&*self.runner, sock);
-        if self.back.is_none() {
-            let focused = tree.as_ref().and_then(|t| t.focused.clone());
-            self.back = focused.filter(|w| w != crate::desktop::APP_WORKSPACE);
+        let shown = tree.as_ref().and_then(|t| t.focused.as_deref());
+        if !self.looked && tree.is_some() {
+            self.looked = true;
+            if let Some(w) = shown.filter(|w| *w != APP_WORKSPACE) {
+                self.desktop.set_app_back(w);
+            }
         }
         let Some(pids) = processes(&procs(&self.proc), &self.proc, app) else {
             if self.ran || late {
-                self.desktop.leave_app(sock, self.back.as_deref());
+                self.desktop.leave_app(sock);
                 return false;
             }
             return true;
@@ -290,29 +293,28 @@ impl Follow {
         match tree.as_ref().map(|t| shows(t, app, &pids)) {
             Some(Shows::Game(windows)) => {
                 self.boxed_since = None;
+                let on_screen = shown == Some(APP_WORKSPACE);
                 self.desktop
-                    .lay_out(sock, &windows, app.title, &mut self.layout);
+                    .lay_out(sock, &windows, app.title, on_screen, &mut self.layout);
             }
-            Some(Shows::Crash) if self.layout.placed() => {
+            // A while, in case it is a box that goes by itself.
+            Some(Shows::Crash) => {
                 let since = *self.boxed_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= self.waits.crash {
                     kill(&*self.runner, app);
+                    // Once; again only if the box stays.
+                    self.boxed_since = None;
                 }
             }
-            _ => {}
-        }
-        if late && !self.layout.placed() {
-            let wait = self.waits.window;
-            tracing::warn!("no sway window for {} after {wait:?}; left as is", app.name);
-            return false;
+            _ => self.boxed_since = None,
         }
         true
     }
 }
 
-/// Keeps the app's windows in their places for as long as it runs, on a Big Picture stream,
-/// where no launch watch does, and goes back to the workspace it came from once it is gone.
-/// A later call takes over from an earlier one.
+/// Keeps the app's windows in their places for as long as it runs, whatever the stream does,
+/// stops it when only its crash box is left, and goes back to the workspace it came from once it
+/// is gone. A later call takes over from an earlier one.
 pub(crate) async fn follow(
     desktop: Arc<Desktop>,
     runner: Arc<dyn Runner>,
@@ -331,7 +333,7 @@ pub(crate) async fn follow(
         app,
         waits,
         layout: Layout::default(),
-        back: None,
+        looked: false,
         ran: false,
         boxed_since: None,
     };

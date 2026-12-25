@@ -2,8 +2,8 @@
 //! running, stuck or over. When the game is over the stream is ended too, so the page can go back
 //! to the Library. Only for [`Mode::Desktop`]; a Big Picture stream is left as it always was.
 
-use crate::apps::{self, App, Shows};
-use crate::desktop::{Desktop, Layout, Mode, Window};
+use crate::apps::{self, Shows};
+use crate::desktop::{Desktop, Mode, Window};
 use crate::game::{Game, GameId, Source};
 use crate::host::Runner;
 use crate::popups::{Needs, Popups};
@@ -87,8 +87,6 @@ struct Look {
 struct Memory {
     /// The game's window was brought to the front, once.
     focused: bool,
-    /// Where a Flatpak app's windows were put.
-    layout: Layout,
     phase: Option<Phase>,
     popups: Popups,
 }
@@ -100,6 +98,8 @@ struct Launch {
     alive_since: Option<Instant>,
     gone_since: Option<Instant>,
     ran: bool,
+    /// It was down to its crash box before it ran.
+    crashed: bool,
 }
 
 impl Launch {
@@ -110,6 +110,7 @@ impl Launch {
             alive_since: None,
             gone_since: None,
             ran: false,
+            crashed: false,
         }
     }
 
@@ -135,7 +136,9 @@ impl Launch {
                 Phase::Running
             };
         }
-        if seen.crashed {
+        // Still failed once the box is stopped too.
+        self.crashed |= seen.crashed;
+        if self.crashed {
             return Phase::Failed;
         }
         if seen.updating {
@@ -433,17 +436,14 @@ impl Host {
                 ..Seen::default()
             });
         };
+        // An app's windows are looked after by `apps::follow`; here they are only seen.
         if let Some(app) = apps::of(id) {
             let seen = match tree.as_ref().map(|t| apps::shows(t, app, &scope.kids)) {
-                Some(Shows::Game(windows)) => {
-                    self.desktop
-                        .lay_out(&sock, &windows, app.title, &mut memory.layout);
-                    Seen {
-                        alive: true,
-                        window: true,
-                        ..Seen::default()
-                    }
-                }
+                Some(Shows::Game(_)) => Seen {
+                    alive: true,
+                    window: true,
+                    ..Seen::default()
+                },
                 Some(Shows::Crash) => Seen {
                     crashed: true,
                     ..Seen::default()
@@ -487,18 +487,6 @@ impl Host {
         crate::stream::waits(self.poll, self.limits)
     }
 
-    /// After an app's game: what a crash left running is stopped, and the games' workspace is
-    /// shown again. Blocking.
-    fn tidy(&self, app: &App) {
-        let env = crate::stream::graphical_env();
-        let pids = apps::processes(&crate::running::procs(&self.proc), &self.proc, app);
-        if pids.is_some_and(|p| apps::crashed(&*self.runner, &env, app, &p)) {
-            apps::kill(&*self.runner, app);
-        }
-        self.desktop
-            .leave_app(&crate::running::sway_sock(&env), None);
-    }
-
     /// Launches `id` and follows it until the turn is over, ending the stream when the game ends.
     /// Without a game it only watches Steam's windows and keeps them in place.
     pub(crate) async fn watch(self, turn: u64, id: Option<GameId>) {
@@ -509,6 +497,21 @@ impl Host {
                 .await
                 .unwrap_or_else(|e| Some(e.to_string()));
         }
+        if let Some(app) = id.as_ref().and_then(apps::of)
+            && refused.is_none()
+        {
+            let env = tokio::task::spawn_blocking(crate::stream::graphical_env)
+                .await
+                .unwrap_or_default();
+            tokio::spawn(apps::follow(
+                self.desktop.clone(),
+                self.runner.clone(),
+                self.proc.clone(),
+                env,
+                app,
+                self.waits(),
+            ));
+        }
         let mut launch = Launch::new(self.limits, Instant::now());
         let me = self.clone();
         let popups = tokio::task::spawn_blocking(move || Popups::load(&me.data));
@@ -518,7 +521,6 @@ impl Host {
         };
         let mut memory = Memory {
             focused: false,
-            layout: Layout::default(),
             phase: id.is_some().then_some(Phase::Starting),
             popups,
         };
@@ -539,7 +541,7 @@ impl Host {
                 // It was refused, and nothing has turned up since.
                 (Some(why), _) if !seen.alive => (Phase::Failed, Some(why.clone())),
                 (_, Phase::Failed) => {
-                    let why = if seen.crashed {
+                    let why = if launch.crashed {
                         "It crashed".to_string()
                     } else {
                         "It closed before its window opened".to_string()
@@ -554,10 +556,6 @@ impl Host {
                 return;
             }
             if phase == Phase::Ended && id.is_some() {
-                if let Some(app) = id.as_ref().and_then(apps::of) {
-                    let me = self.clone();
-                    let _ = tokio::task::spawn_blocking(move || me.tidy(app)).await;
-                }
                 tokio::time::sleep(self.limits.linger).await;
                 self.play.end(turn);
                 return;
@@ -676,7 +674,12 @@ mod tests {
 
     #[test]
     fn a_crash_box_is_a_failure_at_start_and_an_end_later() {
-        follow(&[(0, ALIVE, Phase::Starting), (2, CRASH_BOX, Phase::Failed)]);
+        follow(&[
+            (0, ALIVE, Phase::Starting),
+            (2, CRASH_BOX, Phase::Failed),
+            // the box is stopped
+            (3, NOTHING, Phase::Failed),
+        ]);
         follow(&[
             (0, WINDOW, Phase::Running),
             (10, CRASH_BOX, Phase::Running),

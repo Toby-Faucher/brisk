@@ -431,7 +431,7 @@ impl Supervisor {
                 // A Flatpak app left its workspace on screen: another game belongs elsewhere.
                 let other = has_game && !app_game;
                 if !quality_change && (other || !has_game && !crate::apps::any_running(&proc)) {
-                    d.leave_app(&sock, None);
+                    d.leave_app(&sock);
                 }
             } else if !quality_change {
                 // Without a game there would only be an empty workspace to look at.

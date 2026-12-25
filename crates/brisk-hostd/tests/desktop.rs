@@ -770,7 +770,27 @@ async fn an_app_on_the_desktop_has_its_own_workspace_and_the_stream_ends_with_it
     r.sober_exits();
     r.phase("ended").await;
     r.idle().await;
-    assert_ne!(r.shown(), APP_WS);
+    r.until("back", |r| r.shown() != APP_WS).await;
+}
+
+#[tokio::test]
+async fn game_on_the_view_switch_is_the_app_even_with_a_window_at_home() {
+    let r = rig("");
+    r.install_sober().await;
+    r.open(7, "foot", "a terminal", 700);
+    r.toggle(true).await;
+    r.start(Some("app:sober")).await;
+    r.until("flatpak run", |r| r.called(RUN_SOBER) == 1).await;
+    r.sober_starts();
+    r.phase("running").await;
+    r.until("in front", |r| r.focused() == Some(30)).await;
+    for (show, ws) in [("steam", STEAM_WS), ("game", APP_WS)] {
+        let (st, v) = r
+            .call("POST", "/api/stream/view", json!({"show": show}))
+            .await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        r.until(show, |r| r.shown() == ws).await;
+    }
 }
 
 #[tokio::test]
@@ -798,7 +818,7 @@ async fn an_app_left_with_its_crash_box_has_ended_and_is_stopped() {
     r.open(32, "sober_services", "", 601);
     r.close(30);
     r.phase("ended").await;
-    r.until("flatpak kill", |r| r.called(KILL_SOBER) == 1).await;
+    r.until("flatpak kill", |r| r.called(KILL_SOBER) > 0).await;
     r.idle().await;
 }
 
@@ -829,5 +849,11 @@ async fn an_app_that_crashes_before_its_window_has_failed() {
     r.open(32, "sober_services", "", 601);
     let v = r.phase("failed").await;
     assert_eq!(v["game"]["message"], "It crashed");
+    r.until("the box is stopped", |r| r.called(KILL_SOBER) > 0)
+        .await;
+    r.close(32);
+    std::fs::remove_dir_all(r.proc.join("601")).unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(r.play().await["game"]["message"], "It crashed");
     assert_eq!(r.stream_state().await, "live");
 }

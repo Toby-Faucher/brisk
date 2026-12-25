@@ -71,9 +71,12 @@ impl Sway {
                         })
                         .collect()
                 };
-                // As sway has it: the workspace itself is focused only when it is empty.
-                let empty = self.wins.iter().all(|w| w.ws != *n);
-                json!({"type": "workspace", "name": n, "focused": empty && *n == self.ws,
+                // As sway has it: one node is focused, a window or else the workspace on screen.
+                let none = !self
+                    .wins
+                    .iter()
+                    .any(|w| w.ws == *n && self.focus == Some(w.id));
+                json!({"type": "workspace", "name": n, "focused": none && *n == self.ws,
                     "nodes": of(false), "floating_nodes": of(true)})
             })
             .collect();
@@ -468,6 +471,17 @@ async fn a_crash_box_left_by_a_game_is_stopped() {
     r.close(50);
     r.until_called(&format!("flatpak kill {SOBER}")).await;
     r.until("back", |r| r.shown() == "1").await;
+}
+
+#[tokio::test]
+async fn a_crash_before_any_window_is_stopped_too() {
+    let r = rig(Exits::Close);
+    r.install();
+    assert_eq!(r.launch().await, StatusCode::NO_CONTENT);
+    r.running();
+    r.close(50);
+    r.window(60, "sober_services", "");
+    r.until_called(&format!("flatpak kill {SOBER}")).await;
 }
 
 #[tokio::test(start_paused = true)]

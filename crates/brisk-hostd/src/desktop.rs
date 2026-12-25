@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 /// The workspace Steam's windows are kept on.
@@ -27,13 +28,6 @@ pub(crate) struct Layout {
     main: Option<u64>,
     seen: std::collections::HashSet<u64>,
     focused: Option<u64>,
-}
-
-impl Layout {
-    /// A window was put in place at least once.
-    pub(crate) fn placed(&self) -> bool {
-        self.main.is_some()
-    }
 }
 
 /// How a stream is set up on the host.
@@ -177,6 +171,10 @@ pub struct Desktop {
     saved: Mutex<Saved>,
     /// Which caller of `apps::follow` is the newest.
     follower: std::sync::atomic::AtomicU64,
+    /// A Flatpak app's window was brought forward after any game's.
+    app_front: std::sync::atomic::AtomicBool,
+    /// The workspace to return to from an app's.
+    app_back: Mutex<Option<String>>,
 }
 
 impl Desktop {
@@ -188,6 +186,8 @@ impl Desktop {
             file,
             saved,
             follower: 0.into(),
+            app_front: false.into(),
+            app_back: Mutex::default(),
         }
     }
 
@@ -312,12 +312,14 @@ impl Desktop {
     pub(crate) fn show(&self, sock: &[String], env: &[(String, String)], view: View) -> bool {
         let name = match view {
             View::Steam => STEAM_WORKSPACE.to_string(),
-            // An app's windows are on their own workspace; with nothing at home, that is the game.
+            // An app's windows are on their own workspace: that is the game if it was in front
+            // last, or if there is nothing at home.
             View::Game => {
                 let home = self.home();
+                let front = self.app_front.load(Ordering::Relaxed);
                 let app = self.tree(sock).is_some_and(|t| {
                     let on = |ws: &str| t.windows.iter().any(|w| w.workspace == ws);
-                    on(APP_WORKSPACE) && !on(&home)
+                    on(APP_WORKSPACE) && (front || !on(&home))
                 });
                 if app { APP_WORKSPACE.into() } else { home }
             }
@@ -336,6 +338,7 @@ impl Desktop {
 
     /// Brings a game's window to the games' workspace, focused and fullscreen.
     pub(crate) fn focus_game(&self, sock: &[String], w: &Window) -> bool {
+        self.app_front.store(false, Ordering::Relaxed);
         let home = self.home();
         if w.workspace != home {
             self.move_window(sock, w.id, &home);
@@ -347,12 +350,14 @@ impl Desktop {
     /// Puts an app's windows where they are played: the main one (titled `title`, else the
     /// oldest) alone on the app's workspace, where it fills the screen without being fullscreen,
     /// and the others floating on top, centred. A new window gets the focus; when the focused one
-    /// closes, the focus goes back. Called on every look, so it acts only on changes.
+    /// closes, the focus goes back, if the app's workspace is `on_screen`. Called on every look,
+    /// so it acts only on changes.
     pub(crate) fn lay_out(
         &self,
         sock: &[String],
         windows: &[&Window],
         title: &str,
+        on_screen: bool,
         layout: &mut Layout,
     ) {
         let mut windows = windows.to_vec();
@@ -400,39 +405,44 @@ impl Desktop {
         let lost = layout
             .focused
             .is_none_or(|f| !windows.iter().any(|w| w.id == f));
-        if new || lost {
+        // Someone looking at another workspace is not pulled away by a window that closed.
+        if new || (lost && on_screen) {
             let to = others.last().map_or(main.id, |w| w.id);
             if self
                 .swaymsg(sock, &[&format!("[con_id={to}] focus")])
                 .is_some()
             {
                 layout.focused = Some(to);
+                self.app_front.store(true, Ordering::Relaxed);
             }
         }
         layout.seen = windows.iter().map(|w| w.id).collect();
     }
 
-    /// Leaves the app's workspace, if it is on screen, for `back` or else the games' one.
-    pub(crate) fn leave_app(&self, sock: &[String], back: Option<&str>) {
+    pub(crate) fn set_app_back(&self, workspace: &str) {
+        *self.app_back.lock().unwrap() = Some(workspace.into());
+    }
+
+    /// Leaves the app's workspace, if it is on screen, for the one the app was started from.
+    pub(crate) fn leave_app(&self, sock: &[String]) {
         let Some(tree) = self.tree(sock) else {
             return;
         };
         if tree.focused.as_deref() != Some(APP_WORKSPACE) {
             return;
         }
-        let to = back.map_or_else(|| self.home(), String::from);
+        let back = self.app_back.lock().unwrap().clone();
+        let to = back.unwrap_or_else(|| self.home());
         let cmd = format!("workspace --no-auto-back-and-forth {}", quoted(&to));
         self.swaymsg(sock, &[&cmd]);
     }
 
     pub(crate) fn new_follower(&self) -> u64 {
-        self.follower
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-            + 1
+        self.follower.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     pub(crate) fn follower_is(&self, turn: u64) -> bool {
-        self.follower.load(std::sync::atomic::Ordering::Relaxed) == turn
+        self.follower.load(Ordering::Relaxed) == turn
     }
 
     /// Puts back what `enter` and `arrange` changed, unless the toggle is on: Steam's windows go to
