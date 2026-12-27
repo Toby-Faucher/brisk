@@ -6,11 +6,11 @@ import { livePads, nextBox, padDone, padFocus, watchPads, type Dir } from '../li
 const CONTROL = ':is(a[href], button, input, select, textarea, [tabindex="0"]):not(:disabled, [data-nopad])';
 /** Tabs and radio buttons are one Tab stop, with the others at tabindex -1; a controller goes to each of them. */
 const SKIP = '[tabindex="-1"]:not([role="tab"], [role="radio"])';
-/** What the page has besides its content: a drag handle only works with a mouse or keys, and a shelf's own buttons and a
- *  card's Quit would sit between the cards (a game's panel has Quit too). */
-const ASIDE = '.grip, .shelf :not(.g)';
+/** What the page has besides its content: a drag handle only works with a mouse or keys, and the buttons in a shelf's
+ *  heading and a card's Quit would sit between the cards (Y works "Show all"; a game's panel has Quit too). */
+const ASIDE = '.grip, .shelf :not(.g, .page)';
 const PAGE = `main ${CONTROL}, .wake button, .toasts button`;
-const LIBRARY = ':is(.top input, .top button, .filters button, .hero button, .shelf .g, .empty button)';
+const LIBRARY = ':is(.top input, .top button, .filters button, .hero button, .shelf .g, .shelf .page, .empty button)';
 const DOCK = '.side :is(a.nav, .pill)';
 const START = '.hero .btn, .g';
 
@@ -66,7 +66,8 @@ const ARROW: Record<Dir, string> = { left: 'ArrowLeft', right: 'ArrowRight', up:
 const BACK: Record<Dir, Dir> = { left: 'right', right: 'left', up: 'down', down: 'up' };
 
 /** A controller on every page but the stream: d-pad or left stick moves (and repeats while held), A presses, B is Escape,
- *  and with nothing to close or go back to it goes between the page and the navigation. The shoulder buttons go from shelf to shelf. */
+ *  and with nothing to close or go back to it goes between the page and the navigation. The shoulder buttons go from shelf to
+ *  shelf, and Y opens or closes "Show all" on the shelf with the focus. */
 export function pageNav(): () => void {
   let left: HTMLElement | null = null; // where the page was left for the navigation
 
@@ -156,6 +157,12 @@ export function pageNav(): () => void {
     if (card) padFocus(card);
   }
 
+  /** "Show all" or "Show less", whichever the shelf with the focus has. The d-pad passes that button by. */
+  function showAll() {
+    if (popup() || dialog()) return;
+    focused()?.closest('.shelf')?.querySelector<HTMLElement>('.more')?.click();
+  }
+
   const stop = watchPads(
     (a) => {
       if (document.querySelector('[data-own-pad]')) return; // Settings' controller pages read the pad themselves
@@ -163,6 +170,7 @@ export function pageNav(): () => void {
       else if (a.type === 'press') press();
       else if (a.type === 'close') back();
       else if (a.type === 'jump') jump(a.by);
+      else if (a.type === 'y') showAll();
     },
     { repeat: true, pads: () => livePads().filter((p) => (p as Gamepad | null)?.mapping === 'standard') },
   );

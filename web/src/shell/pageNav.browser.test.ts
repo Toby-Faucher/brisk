@@ -206,12 +206,102 @@ describe('a controller on the pages', () => {
     await expect.poll(() => document.querySelectorAll('[data-shelf="Installed"] .g').length).toBeGreaterThan(5);
     const row = document.querySelector('[data-shelf="Installed"] .row')!;
     row.scrollLeft = 1500;
-    await wait(100);
+    // The cards for the new place are mounted once a frame has drawn, which on a loaded machine takes a while.
+    const first = () => row.querySelector('.g .name')?.textContent;
+    await until(() => first() !== 'Here 0');
+    expect(first()).not.toBe('Here 0');
     document.querySelector<HTMLElement>('.hero .btn')!.focus();
     await tap(PAD.RB);
     expect(at().closest('[data-shelf="Installed"]')).not.toBeNull();
     expect(at().getBoundingClientRect().left).toBeGreaterThanOrEqual(row.getBoundingClientRect().left);
     expect(row.scrollLeft).toBeGreaterThan(1300);
+  });
+
+  describe("Library: a shelf's Show all", () => {
+    const shelf = (s = 'Installed') => document.querySelector<HTMLElement>(`[data-shelf="${s}"]`)!;
+    const toggle = () => shelf().querySelector<HTMLElement>('.more')!;
+    const inView = () => {
+      const r = at().getBoundingClientRect();
+      return r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight;
+    };
+    /** The Library with the focus on the first card of the Installed shelf. */
+    async function open(shown: Game[] = list) {
+      games.set({ games: shown, ownedAvailable: true });
+      vi.spyOn(api, 'games').mockResolvedValue({ games: shown, ownedAvailable: true });
+      await render(ShellHarness, { props: { path: '/library', page: Library } });
+      await expect.poll(() => shelf()?.querySelectorAll('.g').length ?? 0).toBeGreaterThan(5);
+      shelf().querySelector<HTMLElement>('.g')!.focus();
+    }
+
+    it('Y opens and closes it, on the game that was chosen', async () => {
+      await open();
+      await tap(PAD.RIGHT, PAD.RIGHT, PAD.Y);
+      await expect.poll(() => shelf().querySelector('.grid')).not.toBeNull();
+      expect(name()).toBe('Here 2');
+      expect(toggle().getAttribute('aria-expanded')).toBe('true');
+      expect(toggle().textContent).toContain('Show less');
+      await tap(PAD.Y);
+      await expect.poll(() => shelf().querySelector('.row')).not.toBeNull();
+      expect(name()).toBe('Here 2');
+      expect(shelf().querySelector<HTMLElement>('.row')!.scrollLeft).toBe(0);
+    });
+
+    it('closing it far down the list brings the row to that game', async () => {
+      await open();
+      await tap(PAD.Y);
+      await expect.poll(() => shelf().querySelector('.grid')).not.toBeNull();
+      shelf().querySelectorAll<HTMLElement>('.g')[25].focus();
+      await tap(PAD.Y);
+      await expect.poll(() => shelf().querySelector('.row')).not.toBeNull();
+      await expect.poll(name).toBe('Here 25');
+      expect(shelf().querySelector<HTMLElement>('.row')!.scrollLeft).toBeGreaterThan(1000);
+      expect(inView()).toBe(true);
+    });
+
+    it('the d-pad passes the button by, and Y away from a shelf does nothing', async () => {
+      await open();
+      const stops: Element[] = [];
+      for (const d of [PAD.UP, PAD.DOWN, PAD.DOWN, PAD.UP, PAD.UP]) {
+        await tap(d);
+        stops.push(at());
+      }
+      expect(stops.filter((e) => e.matches('.more, .chev'))).toEqual([]);
+      expect(stops.some((e) => e.closest('.hero'))).toBe(true);
+      document.querySelector<HTMLElement>('.hero .btn')!.focus();
+      await tap(PAD.Y);
+      await tap(PAD.B, PAD.Y); // in the dock
+      expect(document.querySelector('.shelf .grid')).toBeNull();
+    });
+
+    it('its Y shows on the shelf with the focus, only for a controller', async () => {
+      await open();
+      const keys = () => [...document.querySelectorAll<HTMLElement>('.more .key')].filter((e) => e.getClientRects().length > 0);
+      await tap(PAD.RIGHT);
+      expect(keys().map((e) => e.closest<HTMLElement>('.shelf')!.dataset.shelf)).toEqual(['Installed']);
+      await expect.element(page.getByRole('button', { name: 'Show all' }).first()).toBeInTheDocument(); // not "YShow all"
+      await userEvent.click(document.querySelector('main')!);
+      shelf().querySelector<HTMLElement>('.g')!.focus();
+      expect(keys()).toEqual([]);
+    });
+
+    it('a long list: the d-pad reaches "Show more", and A goes on to the games it adds', async () => {
+      await open(Array.from({ length: 130 }, (_, i) => testGame({ appid: 300 + i, name: `Big ${i}`, playtimeMin: 900 - i })));
+      await tap(PAD.Y);
+      await expect.poll(() => shelf().querySelectorAll('.grid .g').length).toBe(60);
+      shelf().querySelectorAll<HTMLElement>('.grid .g')[59].focus();
+      await tap(PAD.DOWN);
+      expect(at().textContent).toBe('Show 60 more');
+      await tap(PAD.A);
+      await expect.poll(name).toBe('Big 60');
+      expect(shelf().querySelectorAll('.grid .g').length).toBe(120);
+      // closing and opening again keeps the game, past the first page too
+      shelf().querySelectorAll<HTMLElement>('.grid .g')[70].focus();
+      await tap(PAD.Y);
+      await expect.poll(name).toBe('Big 70');
+      await tap(PAD.Y);
+      await expect.poll(() => shelf().querySelector('.grid')).not.toBeNull();
+      await expect.poll(name).toBe('Big 70');
+    });
   });
 
   it('Library: the sort list opens with A, and B closes only the list', async () => {

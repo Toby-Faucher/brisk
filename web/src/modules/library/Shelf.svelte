@@ -72,10 +72,28 @@
     return () => ((stop = true), off());
   });
   const page = (dir: number) => row?.scrollBy({ left: dir * Math.max(CARD + GAP, row.clientWidth - 2 * (CARD + GAP)), behavior: 'smooth' });
-  const toggle = () => {
+  const focusCard = (gid: string) => section?.querySelector<HTMLElement>(`[data-gid="${CSS.escape(gid)}"] .g`)?.focus();
+  // A controller's Y toggles with the focus on a card (or on "Show more"), which this takes off the page: the focus
+  // goes back to the same game, or to the first one.
+  const toggle = async () => {
+    const at = section?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    const gid = at?.closest<HTMLElement>('[data-gid]')?.dataset.gid;
+    const i = Math.max(0, games.findIndex((g) => gameKey(g) === gid));
     grid = !grid;
-    shown = PAGE;
-    left = 0;
+    shown = PAGE * Math.ceil((i + 1) / PAGE);
+    left = grid || (i + 1) * (CARD + GAP) <= width ? 0 : Math.min(i * (CARD + GAP), full - width);
+    if (!at || at.closest('h4')) return;
+    await tick();
+    focusCard(gid ?? gameKey(games[0]));
+  };
+  // With a controller the focus goes on to the first of the new games, not down with the button.
+  const showMore = async (e: MouseEvent) => {
+    const pad = 'pad' in document.documentElement.dataset && document.activeElement === e.currentTarget;
+    const next = games[shown];
+    shown += PAGE;
+    if (!pad || !next) return;
+    await tick();
+    focusCard(gameKey(next));
   };
 </script>
 
@@ -87,14 +105,14 @@
         <button class="chev" aria-label="Scroll {title} left" aria-disabled={atStart} onclick={() => page(-1)}><Icon name="chev" size={16} /></button>
         <button class="chev r" aria-label="Scroll {title} right" aria-disabled={atEnd} onclick={() => page(1)}><Icon name="chev" size={16} /></button>
       {/if}
-      {#if games.length > 6}<button class="more" aria-expanded={grid} onclick={toggle}>{grid ? 'Show less' : 'Show all'}</button>{/if}
+      {#if games.length > 6}<button class="more" aria-expanded={grid} onclick={toggle}><span class="key" aria-hidden="true">Y</span>{grid ? 'Show less' : 'Show all'}</button>{/if}
     </span>
   </h4>
   {#if grid}
     <div class="grid">
       {#each games.slice(0, shown) as g (gameKey(g))}<GameCard game={g} {onpick} {showFortnight} />{/each}
     </div>
-    {#if shown < games.length}<button class="btn ghost page" onclick={() => (shown += PAGE)}>Show {Math.min(PAGE, games.length - shown)} more</button>{/if}
+    {#if shown < games.length}<button class="btn ghost page" onclick={showMore}>Show {Math.min(PAGE, games.length - shown)} more</button>{/if}
   {:else}
     <!-- Only the cards near the viewport are mounted; the track keeps the full scroll width. -->
     <div class="row" {@attach track}>
@@ -113,6 +131,9 @@
   .n { margin-left: 6px; font-family: var(--mono); color: var(--dim); }
   .more { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; padding: 2px 6px; border-radius: 8px; }
   .more:hover, .chev:hover { color: var(--fg); }
+  /* the controller's key for this button, on the shelf it would act on */
+  .key { display: none; }
+  :global([data-pad]) .shelf:focus-within .key { display: inline-block; width: 16px; margin-right: 6px; border: 1px solid; border-radius: 50%; font: 700 10px/14px var(--mono); text-align: center; }
   .acts { display: flex; gap: 4px; align-items: center; }
   .chev { border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; padding: 0; }
   .chev:not(.r) :global(svg) { transform: scaleX(-1); }
