@@ -909,12 +909,16 @@ describe('GameDetail with the Quit confirm', () => {
     // its overlay covers the panel too
     const dim = document.querySelector('.rs-dim')!;
     expect(Number(getComputedStyle(dim).zIndex)).toBeGreaterThan(Number(getComputedStyle(panel.element()).zIndex));
+    // A dialog is gone, and focus is back, two frames after Escape.
+    const open = (name: string) => page.getByRole('dialog', { name, exact: true }).elements().length;
     await userEvent.keyboard('{Escape}');
-    await expect.poll(() => page.getByRole('dialog', { name: 'Quit Portal 2?' }).elements().length).toBe(0);
+    await until(() => open('Quit Portal 2?') === 0 && document.activeElement === quit);
+    expect(open('Quit Portal 2?')).toBe(0);
     expect(panel.element().isConnected).toBe(true);
-    await expect.poll(() => document.activeElement).toBe(quit);
+    expect(document.activeElement).toBe(quit);
     await userEvent.keyboard('{Escape}');
-    await expect.poll(() => page.getByRole('dialog', { name: 'Portal 2', exact: true }).elements().length).toBe(0);
+    await until(() => open('Portal 2') === 0);
+    expect(open('Portal 2')).toBe(0);
   });
 
   describe('Saves section', () => {

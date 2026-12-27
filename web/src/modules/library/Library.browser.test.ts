@@ -7,6 +7,7 @@ import { notes, notesLoaded } from '../../state/notes';
 import Library from './Library.svelte';
 import Toasts from '../../shell/Toasts.svelte';
 import { testGame } from '../../test/game';
+import { until } from '../../test/frames';
 
 const g = (appid: number, name: string, o: Partial<Game> = {}): Game => testGame({ appid, name, playtimeMin: 100, ...o });
 const list = [
@@ -340,7 +341,9 @@ describe('Library on a wide screen', () => {
     try {
       await render(Library);
       const focus = () => document.activeElement?.querySelector('.name')?.textContent ?? document.activeElement?.getAttribute('aria-label');
-      await expect.poll(() => document.querySelectorAll('[data-shelf="Installed"] .g').length).toBeGreaterThan(15);
+      const cards = () => document.querySelectorAll('[data-shelf="Installed"] .g').length;
+      await until(() => cards() > 15); // the shelf measures itself on a frame, then mounts what fits
+      expect(cards()).toBeGreaterThan(15);
       const press = async (i: number, done: () => void) => {
         buttons[i].pressed = true;
         await expect.poll(focus).toBeDefined();
