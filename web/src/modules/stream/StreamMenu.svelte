@@ -6,9 +6,11 @@
   import Icon from '../../ui/Icon.svelte';
   import { steamAsks } from './launch';
   import { menuGames, names, toQuit } from './menu';
+  import { padNav } from './padnav';
 
   let {
     open = $bindable(false),
+    pad = false,
     games,
     failed = false,
     streamed,
@@ -28,6 +30,8 @@
     onclosed,
   }: {
     open?: boolean;
+    /** Opened with a controller, which then moves in it. Otherwise it keeps playing the game. */
+    pad?: boolean;
     /** Null until the list is here. */
     games: Game[] | null;
     failed?: boolean;
@@ -76,6 +80,7 @@
     else leave(() => onplay(g, []));
   }
   const focusIn = (el: HTMLElement) => el.focus();
+  const first = (el: HTMLElement) => void (pad || el.focus()); // with a controller "Back to stream" is first, see padNav
 </script>
 
 <Dialog.Root bind:open onOpenChangeComplete={(o) => !o && onclosed()}>
@@ -83,6 +88,7 @@
     <Dialog.Overlay class="cm-dim" />
     <Dialog.Content
       class="cm glass smenu"
+      {@attach padNav({ on: () => pad && open, onback: () => (ask ? (ask = null) : back()) })}
       onOpenAutoFocus={(e) => e.preventDefault() /* the search takes it, see focusIn */}
       onCloseAutoFocus={(e) => e.preventDefault()}
       onInteractOutside={(e) => (e.preventDefault(), back())}
@@ -123,7 +129,7 @@
         {/each}
 
         <Command.Root shouldFilter={false} loop label="Search games">
-          <Command.Input {@attach focusIn} bind:value={q} placeholder="Play something…" class="cm-in" />
+          <Command.Input {@attach first} bind:value={q} placeholder="Play something…" class="cm-in" />
           <Command.List class="cm-list">
             <Command.Viewport class="cm-vp">
               {#each shown as g (gameKey(g))}
@@ -156,6 +162,8 @@
 </Dialog.Root>
 
 <style>
+  /* A button has the focus: the marked game is not what A or Enter would press. */
+  :global(.smenu:has(:is(button, input[type='range']):focus-visible) .cm-it[data-selected]) { opacity: .5; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 8px 12px; }
   .head :global(.t) { margin: 0; font-size: 15px; font-weight: 650; }
   .sm { padding: 6px 12px; font-size: 13px; }

@@ -717,7 +717,12 @@ game keeps the screen on the machine that plays. It works the same with and with
 - The chord is caught like the other hotkeys (`reserveHotkeys`), so the B never reaches the game. Opening the menu gives
   the mouse back and lets go of every held key. Closing it takes the mouse again if the stream had it. After Esc, and
   without Keyboard Lock, the next click does that: Chrome does not count Esc as a gesture.
-- A controller still plays the game while the menu is open. The menu itself is for keyboard and mouse.
+- Opened with Ctrl+Alt+B or the bar, the menu is for keyboard and mouse and a controller still plays the game. Opened with
+  a controller (Back + Start for the on-screen keys, then Menu) the controller moves in the menu instead (`padnav.ts`):
+  d-pad or left stick, A presses, B goes back, left and right on the volume. It starts on "Back to stream". The game sees
+  every pad at rest until the button that closed the menu is up again. Back + Start closes the menu too.
+- The same works in the Quit question the menu asks, and on the cards of the Stream page (nothing is streaming, could not start, lost the
+  connection). Their first button has the focus when a controller is connected.
 - Another game: "Quit X and start Y?" with Cancel focused. Then X is quit through `/api/quit`, one game after the other and
   the streamed one last. Only once they are gone does the page close its connection (`StreamSession.switchTo`) and start Y
   with its saved quality. The old game's `ended` does not open the Library meanwhile.
@@ -728,6 +733,18 @@ game keeps the screen on the machine that plays. It works the same with and with
   `session.test.ts`.
 - [U] With a real stream: the mouse going back to the game after the menu closes in fullscreen, and how long the switch
   from one game to the other takes.
+
+## While there is no picture
+- A pill in the middle says what is going on until the first picture is drawn (`StreamSession.picture`), not only until the
+  connection is up: Connecting, Reconnecting, Switching to a quality, Stopping. When hostd takes longer than 0.3 s to
+  answer, the pill shows then too.
+- A new connection gets a new canvas. The last picture of the old one stays on top of it, dimmed, until the new one has a
+  picture. So a drop or a quality change is never a black screen.
+- The keyboard focus and Pointer Lock go to the new canvas while the old one is still in the page. After a short drop the
+  player can go on without a click. Held keys are released at the drop, as before.
+- The check for the first picture is one boolean per frame. Nothing here is drawn or animated once there is a picture.
+- Tests: `feel.browser.test.ts`, `padnav.test.ts`, "picture is true" in `session.test.ts`.
+- [U] With a real stream: how long Sunshine takes to the first picture, and Pointer Lock going over in a real Chrome window.
 
 ## Quit game
 - UI: a Quit button on the Library hero and on cards of running games, per game under "Running apps" on Machines,
@@ -934,7 +951,7 @@ game keeps the screen on the machine that plays. It works the same with and with
   `KeysPanel.svelte`). Keys go by `KeyboardEvent.code` through `StreamSession.key` to the same input stream as physical keys.
   Shift, Ctrl, Alt and Win are sticky: a tap holds it until the next key is up. Pointer events, so touch works; a touch
   within 32 px of the top shows the bar. Enter or Space on a focused key is a tap.
-- Controller: Back + Start held 0.6 s opens or closes the keys (and frees the mouse). While they are open the page reads
+- Controller: Back + Start held 0.6 s opens or closes the keys (and frees the mouse). Menu, in their last row, opens the menu. While they are open the page reads
   the pads (d-pad or left stick moves, A holds the key, B closes) and the host sees every pad at rest. The chord itself
   does reach the game while it is held.
 - Tests: `keylock.test.ts`, `osk.test.ts`, `input.test.ts` (Esc tap, hold, no lock), `gamepad.test.ts` (held pads),

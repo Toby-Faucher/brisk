@@ -13,9 +13,12 @@
   /** The confirm is on screen. */
   export const askingQuit = flow.ask;
   let back: HTMLElement | null = null;
+  let byPad = false;
 
-  /** Opens the confirm; focus returns to what had it when the confirm closes. */
-  export function askQuit(g: Game, force = false) {
+  /** Opens the confirm; focus returns to what had it when the confirm closes. `pad`: asked from the stream's menu with a
+   *  controller, which then answers here. (The Library moves its own controller focus in dialogs, library/nav.ts.) */
+  export function askQuit(g: Game, force = false, pad = false) {
+    byPad = pad;
     back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     flow.request(g, force);
   }
@@ -23,6 +26,7 @@
 
 <script lang="ts">
   import { Dialog } from 'bits-ui';
+  import { padNav } from '../modules/stream/padnav';
   const ask = flow.ask;
   // the text stays while the dialog plays its exit (ask is already null then)
   let last = $state($ask);
@@ -36,6 +40,7 @@
     <Dialog.Overlay class="cm-dim rs-dim" />
     <Dialog.Content
       class="rs rs-q glass"
+      {@attach padNav({ on: () => byPad, onback: flow.cancel })}
       onCloseAutoFocus={(e) => {
         if (back?.isConnected) {
           e.preventDefault();

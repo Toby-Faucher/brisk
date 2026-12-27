@@ -19,6 +19,7 @@ function fakeTransport(ok = true) {
 function fakeDeps(over: Partial<Deps> = {}) {
   const transports: ReturnType<typeof fakeTransport>[] = [];
   const release = vi.fn();
+  const firsts: (() => void)[] = []; // per connection: its first picture
   const ctxs: { state: string; resume: any; close: any }[] = [];
   const deps: Deps = {
     api: {
@@ -35,7 +36,9 @@ function fakeDeps(over: Partial<Deps> = {}) {
       ctxs.push(c);
       return c;
     },
-    startVideo: () => ({ stats: { framesPresented: 0 } as any, done: new Promise(() => {}) }),
+    startVideo: (_t, _c, _d, onFirst) => (
+      firsts.push(() => onFirst?.()), { stats: { framesPresented: 0 } as any, done: new Promise(() => {}) }
+    ),
     startAudio: async () => ({ stats: {} as any, done: new Promise(() => {}) }),
     startInput: async () => ({ stats: {} as any, release }),
     canvas: () => ({}) as HTMLCanvasElement,
@@ -43,7 +46,7 @@ function fakeDeps(over: Partial<Deps> = {}) {
     ...over,
   };
   const failAfterFirst = { on: true };
-  return { deps, transports, release, ctxs, failAfterFirst };
+  return { deps, transports, release, ctxs, failAfterFirst, firsts };
 }
 
 const flush = async () => {
@@ -62,7 +65,6 @@ describe('StreamSession', () => {
     f.transports[0].drop();
     await flush();
     expect(get(s.state)).toBe('reconnecting');
-    expect(f.deps.notify).toHaveBeenCalled();
     for (const [i, ms] of RETRY_MS.entries()) {
       await vi.advanceTimersByTimeAsync(ms - 1);
       expect(f.deps.open).toHaveBeenCalledTimes(1 + i);
@@ -88,6 +90,7 @@ describe('StreamSession', () => {
     await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
     await flush();
     expect(get(s.state)).toBe('live');
+    f.firsts[1]();
     expect(f.deps.notify).toHaveBeenLastCalledWith('Reconnected');
   });
 
@@ -258,15 +261,30 @@ describe('StreamSession', () => {
       await flush();
       expect(stop).toHaveBeenCalledTimes(1);
       expect(get(s.micOn)).toBe(false);
-      expect(f.deps.notify).toHaveBeenCalledWith('Reconnecting… your keys and mic are released');
+      f.failAfterFirst.on = false;
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+      expect(f.deps.notify).not.toHaveBeenCalled(); // connected, no picture yet
+      f.firsts[1]();
+      expect(f.deps.notify).toHaveBeenCalledWith('Reconnected. Your mic is off now');
     });
-    it('reconnect without a mic keeps the keys-only text', async () => {
+    it('picture is true from the first picture of a connection to its end', async () => {
       const f = mk(async () => ({ stop: vi.fn() }));
+      f.failAfterFirst.on = false;
       const s = new StreamSession(f.deps);
       await s.connect(LIVE);
+      expect([get(s.state), get(s.picture)]).toEqual(['live', false]);
+      f.firsts[0]();
+      expect(get(s.picture)).toBe(true);
+      expect(f.deps.notify).not.toHaveBeenCalled();
       f.transports[0].drop();
       await flush();
-      expect(f.deps.notify).toHaveBeenCalledWith('Reconnecting… your keys are released');
+      expect(get(s.picture)).toBe(false);
+      await vi.advanceTimersByTimeAsync(RETRY_MS[0]);
+      f.firsts[0](); // a late one of the old connection
+      expect([get(s.state), get(s.picture)]).toEqual(['live', false]);
+      f.firsts[1]();
+      expect(get(s.picture)).toBe(true);
+      expect(f.deps.notify).toHaveBeenLastCalledWith('Reconnected');
     });
     it('late_mic_after_reconnect_is_stopped', async () => {
       const stop = vi.fn();
