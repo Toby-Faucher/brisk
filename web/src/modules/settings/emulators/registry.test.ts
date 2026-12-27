@@ -15,6 +15,11 @@ describe('emulator registry', () => {
     expect(shownSections(m).map((s) => s.id)).toEqual(['controllers', 'launch', 'folders', 'art']);
     expect(sectionOf(m, null).id).toBe('controllers');
   });
+  it('PCSX2 has the same sections', () => {
+    const p = emulatorOf('pcsx2');
+    expect(p.name).toBe('PCSX2');
+    expect(shownSections(p).map((s) => s.id)).toEqual(['controllers', 'launch', 'folders', 'art']);
+  });
   it('RPCS3 has the same sections', () => {
     const r = emulatorOf('rpcs3');
     expect(r.name).toBe('RPCS3');

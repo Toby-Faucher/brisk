@@ -52,10 +52,10 @@
   const holder = $derived(selPad && draft ? padHolder(draft.bindings, selPad) : null);
   const current = $derived(selPad ?? (selRow && draft ? ((draft.bindings[selRow] as PadName | null) ?? null) : null));
   const offered = $derived(selPad ? defs.filter((c) => ACCEPTS[c.kind].includes(selPad!)) : []);
-  // A stick is selected either way: its dead zone slider shows.
+  // A stick is selected either way: its dead zone slider shows, if the emulator has one for it.
   const stickId = $derived.by(() => {
     const id = selRow ?? holder;
-    return id && controlOf(type, id).kind === 'stick' ? id : null;
+    return id && controlOf(type, id).kind === 'stick' && draft?.deadZone[id] !== undefined ? id : null;
   });
   const dz = $derived(stickId ? (dzLive[stickId] ?? draft?.deadZone[stickId] ?? 0) : 0);
   const needTarget = $derived(!!s.data?.running && s.changed);
@@ -277,7 +277,8 @@
         <div class="err"><span role="alert">{s.note?.text ?? 'Could not load the mapping.'}</span><button type="button" class="btn ghost sm" onclick={() => ctl.retry()}>Try again</button></div>
       {:else}
         {#if s.data?.source === 'default'}<p class="note">Using the default mapping. The first change creates the file.</p>{/if}
-        {#if type === 'ps3'}<p class="note">L3 and R3 stay on the stick clicks.</p>{/if}
+        {#if type === 'ps3' || type === 'ps2'}<p class="note">L3 and R3 stay on the stick clicks.</p>{/if}
+        {#if type === 'ps2'}<p class="note">PCSX2 has one dead zone for both sticks. Change it in PCSX2 if a stick drifts.</p>{/if}
         {#if type === 'gamecube' && s.data?.portReady === false}<p class="note warn">Port 1 is not set to a standard controller. Saving a mapping fixes that.</p>{/if}
 
         <div class="grid">

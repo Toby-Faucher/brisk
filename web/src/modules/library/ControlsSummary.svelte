@@ -12,6 +12,7 @@
       text: 'Dolphin uses one mapping for every game on this machine. Wii games use the Classic Controller mapping. GameCube games use the GameCube controller mapping.',
     },
     melonds: { type: 'ds', text: 'melonDS uses one mapping for every DS game on this machine.' },
+    pcsx2: { type: 'ps2', text: 'PCSX2 uses one mapping for every PS2 game on this machine.' },
     rpcs3: { type: 'ps3', text: 'RPCS3 uses one mapping for every PS3 game on this machine.' },
   };
   const id = $derived(emu in ABOUT ? emu : 'dolphin');

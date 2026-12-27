@@ -177,6 +177,11 @@ identified by its `PARAM.SFO` (`ps3.rs`), and titles RPCS3 installed from packag
 them. Its controller editor (type `ps3`) edits brisk's own input file, and it has no achievements.
 Set-up and limits: `docs/hosting-runbook.md`, "RPCS3 (PS3) on the games VM".
 
+PS2 games (in `~/Games/ps2/`) run through PCSX2, the fourth row. A game there is an `.iso`, a CD's `.bin` or
+a `.chd`, identified by the serial in its `SYSTEM.CNF` (`ps2.rs`). Its controller editor (type `ps2`) edits
+`[Pad1]` of `PCSX2.ini`, and PCSX2 earns RetroAchievements itself. The BIOS is the owner's own dump.
+Set-up and limits: `docs/hosting-runbook.md`, "PCSX2 (PS2) on the games VM".
+
 ### 2.5 API changes
 
 All under `/api`, all machine-scoped paths go through `/api/m/{id}/` on a hub exactly as today.

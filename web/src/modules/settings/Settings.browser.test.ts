@@ -111,6 +111,20 @@ describe('Settings tabs', () => {
     vi.restoreAllMocks();
   });
 
+  it('#emulators/pcsx2/controllers shows the PS2 mapping, with no dead zone slider', async () => {
+    const { api } = await import('../../state/api');
+    const fx = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-ps2-get.json')).default;
+    const c = vi.spyOn(api, 'emulatorControls').mockResolvedValue(fx as never);
+    history.replaceState(null, '', '#emulators/pcsx2/controllers');
+    await render(Settings);
+    await expect.element(page.getByRole('tab', { name: 'PCSX2' })).toHaveAttribute('aria-selected', 'true');
+    await expect.element(page.getByText(/PCSX2 has one dead zone for both sticks/)).toBeInTheDocument();
+    await page.getByRole('button', { name: 'Left stick, bound to Left stick. Press Enter to change.' }).click();
+    expect(document.getElementById('em-dz')).toBeNull();
+    expect(c).toHaveBeenCalledWith('ps2');
+    vi.restoreAllMocks();
+  });
+
   it('#emulators/rpcs3/controllers shows the PS3 mapping', async () => {
     const { api } = await import('../../state/api');
     const fx = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-ps3-get.json')).default;

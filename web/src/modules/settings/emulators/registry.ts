@@ -24,6 +24,16 @@ export const EMULATORS: EmulatorEntry[] = [
     ],
   },
   {
+    id: 'pcsx2',
+    name: 'PCSX2',
+    sections: [
+      { id: 'controllers', name: 'Controllers' },
+      { id: 'launch', name: 'Launch options' },
+      { id: 'folders', name: 'Games folders' },
+      { id: 'art', name: 'Art and details' },
+    ],
+  },
+  {
     id: 'rpcs3',
     name: 'RPCS3',
     sections: [

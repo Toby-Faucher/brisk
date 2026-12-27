@@ -267,9 +267,15 @@ export type DsLayout = {
 };
 
 /** An emulator controller mapping (GET/PUT/reset /api/emulators/{emulator}/controls/{type}); see docs/plans/2026-10-28-emulator-controls-v2.md. */
-export type ControllerType = 'classic' | 'gamecube' | 'ds' | 'ps3';
+export type ControllerType = 'classic' | 'gamecube' | 'ds' | 'ps2' | 'ps3';
 /** The emulator whose config holds each controller type. */
-export const EMU_OF: Record<ControllerType, string> = { classic: 'dolphin', gamecube: 'dolphin', ds: 'melonds', ps3: 'rpcs3' };
+export const EMU_OF: Record<ControllerType, string> = {
+  classic: 'dolphin',
+  gamecube: 'dolphin',
+  ds: 'melonds',
+  ps2: 'pcsx2',
+  ps3: 'rpcs3',
+};
 const ctlPath = (type: ControllerType) => `/api/emulators/${EMU_OF[type]}/controls/${type}`;
 /** Game control ids of the type (`a`, `zl`, `ms`...); the key sets are in modules/settings/emulators/mapping.ts. */
 export type Bindings = Record<string, string | null>;

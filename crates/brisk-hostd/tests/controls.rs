@@ -154,6 +154,7 @@ fn rig_with(emulators: Option<&str>, running: bool) -> T {
     cfg.dolphin_dir = d.path().join("dolphin");
     cfg.melonds_dir = d.path().join("melonds");
     cfg.rpcs3_dir = d.path().join("rpcs3");
+    cfg.pcsx2_dir = d.path().join("pcsx2");
     cfg.proc_dir = proc;
     cfg.steam_dir = d.path().join("nosteam");
     cfg.steam_key_file = d.path().join("nokey");
@@ -891,5 +892,66 @@ async fn ps3_routes_read_and_write_brisks_own_rpcs3_input_file() {
             StatusCode::NOT_FOUND,
             "{u}"
         );
+    }
+}
+
+const PS2_GET: &str = include_str!("fixtures/controls/v2-ps2-get.json");
+const PS2_PUT: &str = include_str!("fixtures/controls/v2-ps2-put.json");
+
+#[tokio::test]
+async fn ps2_routes_edit_pcsx2s_own_file_and_play_waits_for_its_setup() {
+    let t = rig_with(
+        Some(r#"[{"name":"Made Up","emulator":"pcsx2","file":"/games/ps2/x.iso"}]"#),
+        false,
+    );
+    let url = "/api/emulators/pcsx2/controls/ps2";
+    let (s, v) = t.call("GET", url, true, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v, serde_json::from_str::<Value>(PS2_GET).unwrap());
+    // PCSX2 has not been opened yet: nothing is written, and Play says what to do.
+    let (s, v) = t.call("PUT", url, true, Some(PS2_PUT.into())).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert!(!t.dir.path().join("pcsx2").exists());
+    let (s, games) = t.call("GET", "/api/games", true, None).await;
+    assert_eq!(s, StatusCode::OK);
+    let id = games
+        .as_array()
+        .or_else(|| games["games"].as_array())
+        .and_then(|g| g.iter().find(|g| g["emulator"] == "pcsx2"))
+        .map(|g| g["id"].clone())
+        .expect("the PS2 game is listed");
+    let play = serde_json::json!({ "id": id }).to_string();
+    for route in ["/api/launch", "/api/stream"] {
+        let body = match route {
+            "/api/launch" => play.clone(),
+            _ => serde_json::json!({
+                "id": id, "preset": "balanced",
+            })
+            .to_string(),
+        };
+        let (s, v) = t.call("POST", route, true, Some(body)).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{route}: {v}");
+        assert!(v.to_string().contains("finish its setup"), "{route}: {v}");
+    }
+
+    let ini = t.dir.path().join("pcsx2/inis/PCSX2.ini");
+    std::fs::create_dir_all(ini.parent().unwrap()).unwrap();
+    std::fs::write(&ini, "[UI]\nSettingsVersion = 1\n").unwrap();
+    let (s, v) = t.call("POST", "/api/launch", true, Some(play)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v.to_string().contains("no PS2 BIOS"), "{v}");
+
+    let (s, v) = t.call("PUT", url, true, Some(PS2_PUT.into())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let want: Value = serde_json::from_str(PS2_PUT).unwrap();
+    assert_eq!(v["bindings"], want["bindings"]);
+    let text = std::fs::read_to_string(&ini).unwrap();
+    for line in [
+        "Cross = SDL-0/FaceEast\n",
+        "L1 = SDL-0/+LeftTrigger\n",
+        "LUp = SDL-0/-RightY\n",
+        "SettingsVersion = 1\n",
+    ] {
+        assert!(text.contains(line), "{line:?} in {text}");
     }
 }

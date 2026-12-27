@@ -19,6 +19,11 @@ pub(super) async fn stream_start(State(s): State<Arc<AppState>>, b: axum::body::
         let req: StreamReq = parse(&b)?;
         req.flags().map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
         let game = check_game(&s, raw_id(req.id.clone(), req.appid)).await?;
+        if let Some(g) = &game
+            && let Some(why) = super::games::blocked(&s, &g.id).await
+        {
+            return Err(err(StatusCode::CONFLICT, &why));
+        }
         // Own task: a client that hangs up must not abort a start halfway through a stop.
         let s2 = s.clone();
         tokio::spawn(async move {

@@ -269,6 +269,7 @@ pub fn games(recs: &[Record], proc: &Path, data_dir: &Path) -> Vec<Game> {
                 ("dolphin", Some("wii" | "gamecube"))
                     | ("melonds", Some("nds"))
                     | ("rpcs3", Some("ps3"))
+                    | ("pcsx2", Some("ps2"))
             );
             g.system = r.system.clone();
             g.installed = present(r);

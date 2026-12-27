@@ -20,6 +20,8 @@ pub(crate) const DEFAULT_BASE: &str = "https://retroachievements.org/API";
 pub(crate) const CONSOLE_GAMECUBE: u32 = 16;
 /// Nintendo DS (rcheevos `RC_CONSOLE_NINTENDO_DS`, include/rc_consoles.h).
 pub(crate) const CONSOLE_NDS: u32 = 18;
+/// PlayStation 2 (rcheevos `RC_CONSOLE_PLAYSTATION_2`, include/rc_consoles.h).
+pub(crate) const CONSOLE_PS2: u32 = 21;
 /// RetroAchievements console id for the Wii.
 pub const CONSOLE_WII: u32 = 19;
 

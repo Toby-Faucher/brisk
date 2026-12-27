@@ -141,6 +141,10 @@ impl GameSource for EmuSource {
                 "RPCS3 didn't start (close any other PS3 game, and check this one is still there)"
                     .into()
             }
+            Some(("pcsx2", _)) => {
+                "PCSX2 didn't start (close any other PS2 game, and check this one is still there)"
+                    .into()
+            }
             _ => "The emulator didn't start (is the game file there?)".into(),
         }
     }

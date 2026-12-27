@@ -84,6 +84,28 @@ pub(crate) static EMULATORS: &[Emulator] = &[
         extensions: &["nds"],
     },
     Emulator {
+        id: "pcsx2",
+        name: "PCSX2",
+        cmd: "pcsx2-qt",
+        // The official AppImage's process is its `AppRun` link to `pcsx2-qt`.
+        also_comm: &["AppRun"],
+        // Every game shares the two memory card files.
+        single: true,
+        // SDL takes a pad that appears while a game runs.
+        pad_at_boot: None,
+        // No window but the game's, filling the screen; PCSX2 exits when the game is closed.
+        args: &["-nogui", "-fullscreen"],
+        // Its Wayland app id, seen under sway.
+        window_class: "pcsx2-qt",
+        controller: &["ps2"],
+        ra_client: true,
+        systems: &[System {
+            id: "ps2",
+            folder: "PS2",
+        }],
+        extensions: &["iso", "chd", "bin"],
+    },
+    Emulator {
         id: "rpcs3",
         name: "RPCS3",
         cmd: "rpcs3",

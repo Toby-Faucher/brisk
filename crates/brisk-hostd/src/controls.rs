@@ -30,6 +30,10 @@ const RPCS3_CONFIRM_KEY: &str = "confirmationBoxExitGame";
 const RPCS3_AXES: &str = "evdev_positive_axis.yml";
 /// The streamed pad reports both sticks as 0 to 65535. `ABS_Z` and `ABS_RZ` are its triggers.
 const RPCS3_STICK_AXES: [&str; 4] = ["ABS_X", "ABS_Y", "ABS_RX", "ABS_RY"];
+const PS2_PAD: &str = include_str!("../../../deploy/pcsx2/Pad1.ini");
+/// PCSX2's one settings file, with port 1's bindings in `[Pad1]`.
+const PCSX2_INI: &str = "inis/PCSX2.ini";
+const PCSX2_UI: &str = "[UI]";
 const MAIN_INI: &str = "Dolphin.ini";
 const CORE: &str = "[Core]";
 const PORT_KEY: &str = "SIDevice0";
@@ -43,6 +47,7 @@ pub enum Kind {
     GameCube,
     Ds,
     Ps3,
+    Ps2,
 }
 
 impl Kind {
@@ -53,6 +58,7 @@ impl Kind {
             "gamecube" => Some(Kind::GameCube),
             "ds" => Some(Kind::Ds),
             "ps3" => Some(Kind::Ps3),
+            "ps2" => Some(Kind::Ps2),
             _ => None,
         }
     }
@@ -62,6 +68,7 @@ impl Kind {
             Kind::GameCube => "gamecube",
             Kind::Ds => "ds",
             Kind::Ps3 => "ps3",
+            Kind::Ps2 => "ps2",
         }
     }
     /// The registry id of the emulator whose config this is.
@@ -70,6 +77,7 @@ impl Kind {
             Kind::Classic | Kind::GameCube => "dolphin",
             Kind::Ds => "melonds",
             Kind::Ps3 => "rpcs3",
+            Kind::Ps2 => "pcsx2",
         }
     }
     fn controller(self) -> &'static str {
@@ -78,6 +86,7 @@ impl Kind {
             Kind::GameCube => "GameCube controller, port 1",
             Kind::Ds => "Nintendo DS",
             Kind::Ps3 => "PS3 controller, player 1",
+            Kind::Ps2 => "DualShock 2, port 1",
         }
     }
     fn file(self) -> &'static str {
@@ -86,6 +95,7 @@ impl Kind {
             Kind::GameCube => "GCPadNew.ini",
             Kind::Ds => "melonDS.toml",
             Kind::Ps3 => "input_configs/global/brisk.yml",
+            Kind::Ps2 => PCSX2_INI,
         }
     }
     fn section(self) -> &'static str {
@@ -95,6 +105,7 @@ impl Kind {
             Kind::Ds => "[Instance0.Joystick]",
             // Not an ini header: its `Config:` block is what is edited.
             Kind::Ps3 => "Player 1 Input:",
+            Kind::Ps2 => "[Pad1]",
         }
     }
     fn default_ini(self) -> &'static str {
@@ -103,6 +114,7 @@ impl Kind {
             Kind::GameCube => GAMECUBE_INI,
             Kind::Ds => DS_TOML,
             Kind::Ps3 => PS3_YML,
+            Kind::Ps2 => PS2_PAD,
         }
     }
     /// The button ids of this controller type, in editor order.
@@ -117,14 +129,19 @@ impl Kind {
                 "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "start", "select",
                 "ps", "ls", "rs", "dp",
             ],
+            Kind::Ps2 => &[
+                "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "start", "select",
+                "ls", "rs", "dp",
+            ],
         }
     }
-    /// The stick ids, in the order of the dead zone values (none on a DS).
+    /// The stick ids, in the order of the dead zone values (none on a DS; PCSX2 has one dead zone
+    /// for both sticks, which is left to its own settings).
     fn sticks(self) -> &'static [&'static str] {
         match self {
             Kind::Classic => &["ls", "rs"],
             Kind::GameCube => &["ms", "cs"],
-            Kind::Ds => &[],
+            Kind::Ds | Kind::Ps2 => &[],
             Kind::Ps3 => &["ls", "rs"],
         }
     }
@@ -192,6 +209,7 @@ fn keys(kind: Kind, id: &str) -> (Vec<String>, Vec<String>) {
         Kind::GameCube => (gamecube_keys(id), vec![]),
         Kind::Ds => (ds_keys(id), vec![]),
         Kind::Ps3 => (ps3_keys(id), vec![]),
+        Kind::Ps2 => (ps2_keys(id), vec![]),
     }
 }
 
@@ -343,6 +361,69 @@ fn ps3_group(pad: &str) -> Option<[&'static str; 4]> {
     })
 }
 
+/// PCSX2's names in `[Pad1]` (`PadDualshock2.cpp`).
+fn ps2_keys(id: &str) -> Vec<String> {
+    let stick = |side: &str| D.map(|d| format!("{side}{d}")).to_vec();
+    match id {
+        "cross" => s(&["Cross"]),
+        "circle" => s(&["Circle"]),
+        "square" => s(&["Square"]),
+        "triangle" => s(&["Triangle"]),
+        "l1" => s(&["L1"]),
+        "r1" => s(&["R1"]),
+        "l2" => s(&["L2"]),
+        "r2" => s(&["R2"]),
+        "start" => s(&["Start"]),
+        "select" => s(&["Select"]),
+        "ls" => stick("L"),
+        "rs" => stick("R"),
+        _ => s(&D),
+    }
+}
+
+/// PCSX2's SDL binding names (`SDLInputSource.cpp`) for player 0.
+fn ps2_button(pad: &str) -> Option<&'static str> {
+    Some(match pad {
+        "A" => "SDL-0/FaceSouth",
+        "B" => "SDL-0/FaceEast",
+        "X" => "SDL-0/FaceWest",
+        "Y" => "SDL-0/FaceNorth",
+        "LB" => "SDL-0/LeftShoulder",
+        "RB" => "SDL-0/RightShoulder",
+        "LT" => "SDL-0/+LeftTrigger",
+        "RT" => "SDL-0/+RightTrigger",
+        "View" => "SDL-0/Back",
+        "Menu" => "SDL-0/Start",
+        "Guide" => "SDL-0/Guide",
+        _ => return None,
+    })
+}
+
+/// Up, Down, Left, Right.
+fn ps2_group(pad: &str) -> Option<[&'static str; 4]> {
+    Some(match pad {
+        "Left stick" => [
+            "SDL-0/-LeftY",
+            "SDL-0/+LeftY",
+            "SDL-0/-LeftX",
+            "SDL-0/+LeftX",
+        ],
+        "Right stick" => [
+            "SDL-0/-RightY",
+            "SDL-0/+RightY",
+            "SDL-0/-RightX",
+            "SDL-0/+RightX",
+        ],
+        "D-pad" => [
+            "SDL-0/DPadUp",
+            "SDL-0/DPadDown",
+            "SDL-0/DPadLeft",
+            "SDL-0/DPadRight",
+        ],
+        _ => return None,
+    })
+}
+
 /// The plain expression for each primary and mirror key of `id` bound to `pad`.
 fn exprs(kind: Kind, id: &str, pad: &str) -> Vec<&'static str> {
     if matches!(id, "ls" | "rs" | "ms" | "cs" | "dp") {
@@ -354,16 +435,17 @@ fn exprs(kind: Kind, id: &str, pad: &str) -> Vec<&'static str> {
                 vec![]
             };
         }
-        let group = if kind == Kind::Ps3 {
-            ps3_group(pad)
-        } else {
-            group_exprs(pad)
+        let group = match kind {
+            Kind::Ps3 => ps3_group(pad),
+            Kind::Ps2 => ps2_group(pad),
+            _ => group_exprs(pad),
         };
         group.map(|r| r.to_vec()).unwrap_or_default()
     } else {
         let e = match kind {
             Kind::Ds => ds_button(pad),
             Kind::Ps3 => ps3_button(pad),
+            Kind::Ps2 => ps2_button(pad),
             Kind::Classic | Kind::GameCube => button_expr(pad),
         };
         vec![e.unwrap_or_default(); keys(kind, id).0.len()]
@@ -791,6 +873,75 @@ fn yaml_safe(text: &str) -> bool {
         && (named == 0 || (named == 1 && yaml_section(sec, &lines).is_some()))
 }
 
+/// `PCSX2.ini` text with brisk's pad on port 1, or None when port 1 already has a pad binding (the
+/// owner's, or brisk's from before). PCSX2's own first layout is the keyboard.
+fn ps2_pad(text: &str) -> Option<String> {
+    let sec = Kind::Ps2.section();
+    let lines = split(text);
+    let bound = section(sec, &lines).is_some_and(|(h, e)| {
+        lines[h + 1..e]
+            .iter()
+            .filter_map(|l| kv(sec, l))
+            .any(|(_, v)| v.trim().starts_with("SDL-"))
+    });
+    if bound {
+        return None;
+    }
+    let ops: Vec<Op> = PS2_PAD
+        .lines()
+        .filter_map(|l| kv(sec, l))
+        .map(|(k, v)| Op::Set(k.into(), v.trim().into()))
+        .collect();
+    let text = ensure_section(sec, &format!("{sec}\n"), text);
+    Some(apply(sec, &text, &ops))
+}
+
+/// `PCSX2.ini` text with the "shut down the machine?" question off, or None when it is off already.
+/// PCSX2 writes the question as on into every new file, so brisk cannot tell a choice from that.
+fn ps2_quiet_exit(text: &str) -> Option<String> {
+    let new = apply(
+        PCSX2_UI,
+        &ensure_section(PCSX2_UI, &format!("{PCSX2_UI}\n"), text),
+        &[Op::Set("ConfirmShutdown".into(), "false".into())],
+    );
+    (new != text).then_some(new)
+}
+
+/// The value of `key` in an ini section.
+pub(crate) fn ini_value<'a>(text: &'a str, sec: &str, key: &str) -> Option<&'a str> {
+    text.lines()
+        .skip_while(|l| l.trim() != sec)
+        .skip(1)
+        .take_while(|l| !l.trim_start().starts_with('['))
+        .filter_map(|l| kv(sec, l))
+        .filter(|(k, _)| *k == key)
+        .last()
+        .map(|(_, v)| v.trim())
+}
+
+/// PCSX2 takes a BIOS dump between these sizes (`pcsx2/ps2/BiosTools.cpp`).
+const BIOS_SIZE: std::ops::RangeInclusive<u64> = 4 * 1024 * 1024..=8 * 1024 * 1024;
+
+/// True when `dir` holds a file PCSX2 would take as a BIOS: the right size, with the directory of
+/// parts every PS2 ROM starts it with (`RESET`).
+fn has_bios(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(256)
+        .map(|e| e.path())
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file() && BIOS_SIZE.contains(&m.len())))
+        .any(|p| {
+            std::fs::read(p).is_ok_and(|b| {
+                b.as_chunks::<16>()
+                    .0
+                    .iter()
+                    .any(|entry| entry.starts_with(b"RESET\0\0\0\0\0"))
+            })
+        })
+}
+
 /// `text` with RPCS3's exit question switched off, or None when the owner's file already says
 /// something about it.
 fn quiet_exit(text: &str) -> Option<String> {
@@ -901,28 +1052,60 @@ pub struct Controls {
     dir: PathBuf,
     melonds: PathBuf,
     rpcs3: PathBuf,
+    pcsx2: PathBuf,
     lock: Mutex<()>,
 }
 
 impl Controls {
-    /// The editor for the config files in Dolphin's config dir `dir`, melonDS's `melonds` and
-    /// RPCS3's `rpcs3`.
-    pub fn new(dir: PathBuf, melonds: PathBuf, rpcs3: PathBuf) -> Controls {
+    /// The editor for the config files in Dolphin's config dir `dir`, melonDS's `melonds`,
+    /// RPCS3's `rpcs3` and PCSX2's `pcsx2`.
+    pub fn new(dir: PathBuf, melonds: PathBuf, rpcs3: PathBuf, pcsx2: PathBuf) -> Controls {
         Controls {
             dir,
             melonds,
             rpcs3,
+            pcsx2,
             lock: Mutex::new(()),
         }
     }
 
+    /// Why a game of this emulator cannot start yet, in words for the page. Only PCSX2 has such a
+    /// case: it stops at its own window until it is set up and has a BIOS.
+    pub fn blocked(&self, emulator: &str) -> Option<String> {
+        if emulator != Kind::Ps2.emulator() {
+            return None;
+        }
+        let text = std::fs::read_to_string(self.path(PCSX2_INI)).unwrap_or_default();
+        let set_up = ini_value(&text, PCSX2_UI, "SettingsVersion").is_some()
+            && ini_value(&text, PCSX2_UI, "SetupWizardIncomplete") != Some("true");
+        if !set_up {
+            return Some(
+                "Open PCSX2 on the host once and finish its setup, then close it and press Play again."
+                    .into(),
+            );
+        }
+        // Relative folders in PCSX2.ini start at its config dir.
+        let bios = ini_value(&text, "[Folders]", "Bios").filter(|v| !v.is_empty());
+        let bios = self.pcsx2.join(bios.unwrap_or("bios"));
+        (!has_bios(&bios)).then(|| {
+            format!(
+                "PCSX2 has no PS2 BIOS. Dump it from your own PS2 and put the file in {} on the host. \
+                 Brisk does not provide one.",
+                bios.display()
+            )
+        })
+    }
+
     /// The file to read and replace: a symlinked config resolves to its target. `melonDS.toml` is
-    /// the only file in melonDS's dir, three names are RPCS3's, and every other name is Dolphin's.
+    /// the only file in melonDS's dir, three names are RPCS3's, `PCSX2.ini` is PCSX2's, and every
+    /// other name is Dolphin's.
     fn path(&self, file: &str) -> PathBuf {
         let dir = if file == Kind::Ds.file() {
             &self.melonds
         } else if [Kind::Ps3.file(), RPCS3_GUI, RPCS3_AXES].contains(&file) {
             &self.rpcs3
+        } else if file == PCSX2_INI {
+            &self.pcsx2
         } else {
             &self.dir
         };
@@ -934,8 +1117,11 @@ impl Controls {
     /// pad file when there is none (their own first configs leave the streamed pad unmapped). For
     /// RPCS3 it also switches off the question it asks when its window is closed, so Quit works,
     /// unless its settings already say something about that, and has it read the pad's sticks as
-    /// sticks, which is checked before every game. Only logs errors.
+    /// sticks, which is checked before every game. For PCSX2 see `seed_ps2`. Only logs errors.
     pub fn seed(&self, emulator: &str) {
+        if emulator == Kind::Ps2.emulator() {
+            return self.seed_ps2();
+        }
         let Some(kind) = [Kind::Ds, Kind::Ps3]
             .into_iter()
             .find(|k| k.emulator() == emulator)
@@ -964,6 +1150,35 @@ impl Controls {
         }
     }
 
+    /// Puts the streamed pad on port 1 while port 1 has no pad binding, and switches off the
+    /// question PCSX2 asks when its window is closed, so Quit works. Never creates `PCSX2.ini`:
+    /// PCSX2 offers to reset a file it did not write.
+    fn seed_ps2(&self) {
+        let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok((Some(orig), text)) = self.load(PCSX2_INI, "") else {
+            return;
+        };
+        let padded = ps2_pad(&text).unwrap_or_else(|| text.clone());
+        let new = ps2_quiet_exit(&padded).unwrap_or(padded);
+        if new != text {
+            let _ = self.write_file(PCSX2_INI, Some(orig), &new);
+        }
+    }
+
+    /// What the editor works from: the file's bytes and text, and whether the mapping in it is the
+    /// owner's or brisk's (`false`: the default is shown, and saving starts from it).
+    fn current(&self, kind: Kind) -> Result<(Option<Vec<u8>>, String, bool), CtlError> {
+        let (bytes, text) = self.load(kind.file(), kind.default_ini())?;
+        if kind == Kind::Ps2
+            && bytes.is_some()
+            && let Some(padded) = ps2_pad(&text)
+        {
+            return Ok((bytes, padded, false));
+        }
+        let found = bytes.is_some();
+        Ok((bytes, text, found))
+    }
+
     /// File bytes (None = no file) and text. A non-UTF-8 file is an error: nothing may be written
     /// over it. A missing file reads as `default`.
     fn load(&self, file: &str, default: &str) -> Result<(Option<Vec<u8>>, String), CtlError> {
@@ -978,18 +1193,14 @@ impl Controls {
     }
 
     fn view(&self, kind: Kind, running: bool) -> Result<View, CtlError> {
-        let (bytes, text) = self.load(kind.file(), kind.default_ini())?;
+        let (bytes, text, found) = self.current(kind)?;
         let r = read_text(kind, &text);
         let ids = kind.ids();
         Ok(View {
             emulator: kind.emulator(),
             kind: kind.name(),
             controller: kind.controller(),
-            source: if bytes.is_some() && r.found {
-                "file"
-            } else {
-                "default"
-            },
+            source: if found && r.found { "file" } else { "default" },
             rev: rev_of(bytes.as_deref()),
             running,
             applies_on: "next-launch",
@@ -1013,7 +1224,7 @@ impl Controls {
     pub fn put(&self, kind: Kind, body: &[u8], running: bool) -> Result<View, CtlError> {
         let (p, pads, dz) = validate(kind, body)?;
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let (bytes, text) = self.load(kind.file(), kind.default_ini())?;
+        let (bytes, text, _) = self.current(kind)?;
         if p.rev.is_some_and(|r| r != rev_of(bytes.as_deref())) {
             return Err(CtlError::Changed(Box::new(self.view(kind, running)?)));
         }
@@ -1044,7 +1255,7 @@ impl Controls {
     /// Xbox default for every control (custom ones included); the dead zone keys are removed.
     pub fn reset(&self, kind: Kind, running: bool) -> Result<View, CtlError> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let (bytes, text) = self.load(kind.file(), kind.default_ini())?;
+        let (bytes, text, _) = self.current(kind)?;
         let def = read_text(kind, kind.default_ini());
         let mut ops: Vec<Op> = kind
             .ids()
@@ -1068,6 +1279,11 @@ impl Controls {
         text: &str,
         ops: &[Op],
     ) -> Result<(), CtlError> {
+        if kind == Kind::Ps2 && orig.is_none() {
+            return Err(CtlError::Bad(
+                "open PCSX2 on the host once and finish its setup, then save again",
+            ));
+        }
         if kind == Kind::Ds && !toml_safe(text) {
             return Err(CtlError::Bad(
                 "melonDS.toml has its joystick table in a form brisk does not edit",
@@ -1142,7 +1358,13 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    const KINDS: [Kind; 4] = [Kind::Classic, Kind::GameCube, Kind::Ds, Kind::Ps3];
+    const KINDS: [Kind; 5] = [
+        Kind::Classic,
+        Kind::GameCube,
+        Kind::Ds,
+        Kind::Ps3,
+        Kind::Ps2,
+    ];
     const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/controls");
 
     fn fixture(name: &str) -> String {
@@ -1223,6 +1445,11 @@ mod tests {
                 "A B X Y LB RB LT RT Menu View Guide Left stick Right stick D-pad",
                 // The stick clicks are fixed, not part of the editor.
                 vec!["Player 1 Input", "Handler", "Device", "Config", "L3", "R3"],
+            ),
+            (
+                Kind::Ps2,
+                "A B X Y LB RB LT RT Menu View Left stick Right stick D-pad",
+                vec!["Type", "L3", "R3", "LargeMotor", "SmallMotor"],
             ),
         ];
         for (kind, names, skip) in expect {
@@ -1460,7 +1687,12 @@ mod tests {
             if let Some(t) = text {
                 std::fs::write(d.path().join(MAIN_INI), t).unwrap();
             }
-            let c = Controls::new(d.path().into(), d.path().into(), d.path().into());
+            let c = Controls::new(
+                d.path().into(),
+                d.path().into(),
+                d.path().into(),
+                d.path().into(),
+            );
             let v = c.reset(Kind::GameCube, false).unwrap();
             let after = std::fs::read_to_string(d.path().join(MAIN_INI)).ok();
             let bk = std::fs::read_to_string(d.path().join(backup_name(MAIN_INI))).ok();
@@ -1498,7 +1730,12 @@ mod tests {
         // Classic never touches Dolphin.ini.
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join(MAIN_INI), "[Core]\nSIDevice0 = 0\n").unwrap();
-        let c = Controls::new(d.path().into(), d.path().into(), d.path().into());
+        let c = Controls::new(
+            d.path().into(),
+            d.path().into(),
+            d.path().into(),
+            d.path().into(),
+        );
         assert_eq!(c.reset(Kind::Classic, false).unwrap().port_ready, None);
         assert_eq!(
             std::fs::read_to_string(d.path().join(MAIN_INI)).unwrap(),
@@ -1514,16 +1751,22 @@ mod tests {
         assert!(write_atomic(&target, b"x").is_err());
         let left: Vec<_> = std::fs::read_dir(d.path()).unwrap().collect();
         assert_eq!(left.len(), 1);
-        let c = Controls::new(d.path().into(), d.path().into(), d.path().into());
+        let c = Controls::new(
+            d.path().into(),
+            d.path().into(),
+            d.path().into(),
+            d.path().into(),
+        );
         assert!(c.reset(Kind::Classic, false).is_err());
     }
 
     #[test]
     fn writes_0600_and_backs_up_once() {
-        for kind in KINDS {
+        // Not PCSX2: brisk never creates its file (`ps2_editor_shows_the_default_...`).
+        for kind in KINDS.into_iter().filter(|k| *k != Kind::Ps2) {
             let d = tempfile::tempdir().unwrap();
             let dir = d.path().join("dolphin-emu");
-            let c = Controls::new(dir.clone(), dir.clone(), dir.clone());
+            let c = Controls::new(dir.clone(), dir.clone(), dir.clone(), dir.clone());
             c.reset(kind, false).unwrap(); // no file: created, no backup
             let file = dir.join(kind.file());
             let bk = file.with_file_name(backup_name(file.file_name().unwrap().to_str().unwrap()));
@@ -1560,6 +1803,7 @@ mod tests {
             d.path().join("nodolphin"),
             d.path().into(),
             d.path().join("norpcs3"),
+            d.path().join("nopcsx2"),
         );
         (d, c)
     }
@@ -1687,6 +1931,7 @@ mod tests {
             d.path().join("nodolphin"),
             d.path().join("nomelon"),
             d.path().into(),
+            d.path().join("nopcsx2"),
         );
         (d, c, file)
     }
@@ -1839,5 +2084,119 @@ mod tests {
         let (d, c, _) = ps3_dir(None);
         c.seed("dolphin");
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+    }
+
+    /// `PCSX2.ini` as PCSX2 writes a new one, cut down: keyboard bindings on port 1.
+    const PCSX2_FRESH: &str = "[UI]\nSettingsVersion = 1\nConfirmShutdown = true\n\n[Folders]\nBios = bios\n\n[Pad1]\nType = DualShock2\nDeadzone = 0\nUp = Keyboard/Up\nCross = Keyboard/K\nLargeMotor =\n\n[Pad2]\nType = None\n";
+
+    fn pcsx2(ini: Option<&str>) -> (tempfile::TempDir, Controls, std::path::PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("inis/PCSX2.ini");
+        if let Some(t) = ini {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, t).unwrap();
+        }
+        let none = d.path().join("none");
+        let c = Controls::new(none.clone(), none.clone(), none, d.path().into());
+        (d, c, file)
+    }
+
+    #[test]
+    fn ps2_seed_puts_the_pad_on_port_1_and_stops_the_shutdown_question() {
+        let (_d, c, file) = pcsx2(Some(PCSX2_FRESH));
+        c.seed("pcsx2");
+        let new = std::fs::read_to_string(&file).unwrap();
+        for line in [
+            "ConfirmShutdown = false\n",
+            "Cross = SDL-0/FaceSouth\n",
+            "Up = SDL-0/DPadUp\n",
+            "R2 = SDL-0/+RightTrigger\n",
+            "L3 = SDL-0/LeftStick\n",
+            "Deadzone = 0\n",
+            "[Pad2]\nType = None\n",
+        ] {
+            assert!(new.contains(line), "{line:?} in {new}");
+        }
+        assert!(!new.contains("Keyboard/"), "{new}");
+        let backup = file.with_file_name("PCSX2.ini.before-brisk-edit");
+        assert_eq!(std::fs::read_to_string(backup).unwrap(), PCSX2_FRESH);
+        c.seed("pcsx2");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), new);
+    }
+
+    #[test]
+    fn ps2_seed_keeps_the_owners_pad_and_never_creates_the_file() {
+        let own = "[UI]\nSettingsVersion = 1\nConfirmShutdown = false\n\n[Pad1]\nType = DualShock2\nCross = SDL-0/FaceEast\n";
+        let (_d, c, file) = pcsx2(Some(own));
+        c.seed("pcsx2");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), own);
+        let (_d, c, file) = pcsx2(None);
+        c.seed("pcsx2");
+        assert!(
+            !file.exists(),
+            "PCSX2 offers to reset a file it did not write"
+        );
+    }
+
+    #[test]
+    fn ps2_editor_shows_the_default_over_the_keyboard_and_saves_only_into_pcsx2s_file() {
+        let body = |v: &View| {
+            serde_json::to_vec(&serde_json::json!({
+                "rev": v.rev, "bindings": v.bindings, "deadZone": v.dead_zone,
+            }))
+            .unwrap()
+        };
+        let (_d, c, file) = pcsx2(Some(PCSX2_FRESH));
+        let v = c.get(Kind::Ps2, false).unwrap();
+        assert_eq!((v.source, v.bindings["cross"]), ("default", Some("A")));
+        assert!(v.custom.values().all(|c| !c) && v.dead_zone.is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), PCSX2_FRESH);
+        let v = c.put(Kind::Ps2, &body(&v), false).unwrap();
+        assert_eq!(v.source, "file");
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("Cross = SDL-0/FaceSouth\n")
+        );
+
+        let (_d, c, file) = pcsx2(None);
+        let v = c.get(Kind::Ps2, false).unwrap();
+        assert!(matches!(
+            c.put(Kind::Ps2, &body(&v), false),
+            Err(CtlError::Bad(_))
+        ));
+        assert!(matches!(c.reset(Kind::Ps2, false), Err(CtlError::Bad(_))));
+        assert!(!file.exists());
+    }
+
+    #[test]
+    fn ps2_games_wait_for_setup_and_a_bios() {
+        let blocked = |c: &Controls| c.blocked("pcsx2").unwrap_or_default();
+        let (_d, c, _) = pcsx2(None);
+        assert!(blocked(&c).contains("finish its setup"));
+        let wizard = "[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = true\n";
+        let (_d, c, _) = pcsx2(Some(wizard));
+        assert!(blocked(&c).contains("finish its setup"));
+
+        let (d, c, file) = pcsx2(Some(PCSX2_FRESH));
+        let why = blocked(&c);
+        assert!(why.contains("from your own PS2"), "{why}");
+        assert!(
+            why.contains(d.path().join("bios").to_str().unwrap()),
+            "{why}"
+        );
+        // Made up: the size of a BIOS dump with only the name of its first part.
+        let mut bios = vec![0u8; 4 * 1024 * 1024];
+        let dir = d.path().join("bios");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("zeros.bin"), &bios).unwrap();
+        assert!(c.blocked("pcsx2").is_some(), "a file of zeros is no BIOS");
+        bios[0x2700..0x2705].copy_from_slice(b"RESET");
+        std::fs::write(dir.join("made-up.bin"), &bios).unwrap();
+        assert_eq!(c.blocked("pcsx2"), None);
+        // A moved BIOS folder is followed.
+        std::fs::write(&file, PCSX2_FRESH.replace("Bios = bios", "Bios = other")).unwrap();
+        assert!(c.blocked("pcsx2").is_some());
+        assert_eq!(c.blocked("dolphin"), None);
     }
 }
