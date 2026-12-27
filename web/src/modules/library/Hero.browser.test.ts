@@ -62,8 +62,8 @@ describe('Hero without art (emulator game)', () => {
     const hero = container.querySelector('.hero')!;
     expect(hero.querySelector('img')).toBeNull();
     expect(hero.querySelector('.art')).toBeNull();
-    expect(hero.querySelector('.cover .badge')!.textContent).toBe('Wii');
-    expect(hero.querySelector('.cover .name')!.textContent).toBe('Mario Kart Wii');
+    expect(hero.querySelector('.cover .sys')!.textContent).toBe('Wii');
+    expect(hero.querySelector('.cover .game')!.textContent).toBe('Mario Kart Wii');
     expect(hero.querySelector('h3')!.textContent).toContain('Mario Kart Wii');
   });
 });

@@ -3,6 +3,7 @@ import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { navigate } from 'astro:transitions/client';
 import type { Game } from '../../state/api';
+import Cover from './Cover.svelte';
 import GameCard from './GameCard.svelte';
 import { notes } from '../../state/notes';
 import { quitting } from '../../shell/QuitDialog.svelte';
@@ -161,7 +162,22 @@ describe('GameCard with a new hostd game', () => {
 
   it('labels a title card with the disc system, not the emulator', async () => {
     const { container } = await render(GameCard, { props: { game: { ...emu, running: false, system: 'gamecube' }, onpick: vi.fn() } });
-    expect(container.querySelector('.badge')?.textContent).toBe('GameCube');
+    expect(container.querySelector('.cover .sys')?.textContent).toBe('GameCube');
+  });
+
+  it('a Steam game without artwork, or whose artwork fails, gets a title card too', async () => {
+    const { container, rerender } = await render(GameCard, { props: { game: { ...game, cover: '' }, onpick: vi.fn() } });
+    const card = () => ['.sys', '.game'].map((c) => container.querySelector(`.cover ${c}`)?.textContent);
+    expect(card()).toEqual(['Steam', 'Portal']);
+    expect(getComputedStyle(container.querySelector('.letter')!).display).toBe('none');
+    await rerender({ game: { ...game, cover: 'data:image/png;base64,AAAA' } });
+    await expect.poll(card).toEqual(['Steam', 'Portal']);
+  });
+
+  it('a cover as small as in a list shows the first letter, not a title nobody can read', async () => {
+    const { container } = await render(Cover, { props: { game: { ...game, cover: '' }, style: 'width:34px' } });
+    const shown = (c: string) => getComputedStyle(container.querySelector(c)!).display;
+    expect([shown('.title'), shown('.letter')]).toEqual(['none', 'block']);
   });
 
   it('reads its tags from a note kept under the old number until the hub remaps it', async () => {
