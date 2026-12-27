@@ -22,6 +22,7 @@
   const mods = loadModules().filter((m) => !m.soon);
   let open = $state(false);
   let query = $state('');
+  let input = $state<HTMLInputElement | null>(null);
 
   const go = (path: string) => void navigate(path);
   const presets: Preset[] = ['auto', 'fast', 'balanced', 'crisp'];
@@ -68,6 +69,12 @@
     }
   });
 
+  // Bits UI would focus the box a frame after opening; letters typed before then went to the page behind.
+  function focusInput(e: Event) {
+    e.preventDefault();
+    input?.focus();
+  }
+
   function pick(it: CommandItem) {
     open = false;
     it.run();
@@ -77,10 +84,10 @@
 <Dialog.Root bind:open>
   <Dialog.Portal>
     <Dialog.Overlay class="cm-dim" />
-    <Dialog.Content class="cm glass" aria-label="Command menu">
+    <Dialog.Content class="cm glass" aria-label="Command menu" onOpenAutoFocus={focusInput}>
       <Dialog.Title class="sr">Command menu</Dialog.Title>
       <Command.Root shouldFilter={false} loop>
-        <Command.Input bind:value={query} placeholder="Do something…" aria-label="Search actions" class="cm-in" />
+        <Command.Input bind:ref={input} bind:value={query} placeholder="Do something…" aria-label="Search actions" class="cm-in" />
         <Command.List class="cm-list">
           <!-- the Viewport is what the input's aria-controls points at -->
           <Command.Viewport class="cm-vp">
