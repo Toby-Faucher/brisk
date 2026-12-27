@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Game, SaveBackups } from '../../state/api';
 import {
   backupLines,
+  noSavesLine,
   badgeLabel,
   filterByTag,
   almostDone,
@@ -321,6 +322,27 @@ describe('backupLines', () => {
     expect(lines({})).toEqual(['No backup yet. Brisk makes one after you close the game.']);
     expect(lines({}, [])).toEqual([]);
     expect(lines(undefined)).toEqual([]);
+  });
+});
+
+describe('a game with no saves to list', () => {
+  const b: SaveBackups = { count: 0, bytes: 0, last: null, shared: false, problem: null };
+  const none = { available: true, userDir: 'x', items: [] };
+
+  it('says there is nothing to back up, unless there once was', () => {
+    expect(noSavesLine({ ...none, backups: b })).toMatch(/^There is nothing to back up yet\./);
+    expect(noSavesLine({ ...none, backups: { ...b, count: 1, last: 5 } })).toBe('This game has no saves right now.');
+    expect(noSavesLine(none)).toBe('Save states and saves show up here after you play.');
+  });
+
+  it('says when the saves could not be found', () => {
+    const lost = { ...none, codeMissing: true };
+    expect(noSavesLine({ ...lost, backups: b })).toMatch(/^Brisk could not find this game's saves.*Nothing is backed up\.$/);
+    expect(noSavesLine({ ...lost, backups: { ...b, count: 1, last: 5 } })).not.toContain('Nothing is backed up');
+    const card = { kind: 'memory-card' as const, name: 'a', path: 'a', size: 1, modified: null };
+    expect(backupLines({ ...lost, items: [card], backups: b })).toContain(
+      "Save states are missing here, because Brisk can't read the game's code from its file.",
+    );
   });
 });
 

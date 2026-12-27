@@ -275,10 +275,14 @@ fn serial(program: &str) -> Option<String> {
         .then_some(out)
 }
 
-/// True for a serial as `serial` writes it, such as `SLUS-12345`.
+/// True for a serial such as `SLUS-12345`, and not for a game's name such as `gran-turismo-4`.
 pub(crate) fn is_serial(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() >= 10 && b[4] == b'-' && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    b.len() >= 10
+        && b[..4].iter().all(u8::is_ascii_alphabetic)
+        && b[4] == b'-'
+        && b[5..10].iter().all(u8::is_ascii_digit)
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'-')
 }
 
 /// A damaged file is refused: should the CHD decoder panic on one, the scan carries on.
@@ -449,6 +453,7 @@ mod tests {
             assert_eq!(serial(program).as_deref(), want, "{program}");
         }
         assert!(is_serial("SLUS-12345") && !is_serial("made-up") && !is_serial("BLUS12345"));
+        assert!(!is_serial("gran-turismo-4"));
     }
 
     #[test]

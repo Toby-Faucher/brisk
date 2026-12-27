@@ -205,15 +205,48 @@ pub(crate) fn identify(path: &Path) -> Result<Identity, Error> {
     identify_as(path, None)
 }
 
+/// `identify` for disc games only: a few small reads, never a hash. Anything else, a cartridge
+/// too, comes back as `System::Unknown`.
+pub(crate) fn identify_game_disc(path: &Path) -> Result<Identity, Error> {
+    Ok(match open_as(path, None)? {
+        Opened::Known(id) => id,
+        Opened::Other(_) => unknown(),
+    })
+}
+
 /// `identify`, taking the extension for the header-less cartridge fallback from `ext` instead of
 /// the path (an upload sits in a `.part` file until it is placed).
 pub(crate) fn identify_as(path: &Path, ext: Option<&str>) -> Result<Identity, Error> {
+    match open_as(path, ext)? {
+        Opened::Known(id) => Ok(id),
+        Opened::Other(mut o) => {
+            o.file
+                .seek(SeekFrom::Start(u64::try_from(o.head.len()).unwrap_or(0)))?;
+            cartridge(&mut o.file, &o.head, o.len, &o.ext)
+        }
+    }
+}
+
+/// A file that is not a disc brisk knows, with what was read of it.
+struct Other {
+    file: File,
+    head: Vec<u8>,
+    len: u64,
+    ext: String,
+}
+
+enum Opened {
+    Known(Identity),
+    Other(Other),
+}
+
+fn open_as(path: &Path, ext: Option<&str>) -> Result<Opened, Error> {
     if std::fs::metadata(path)?.is_dir() {
         if !crate::ps3::is_game_dir(path) {
             return Err(Error::NotRegularFile);
         }
         let t = crate::ps3::dir_title(path).ok_or(Error::Invalid("unreadable PARAM.SFO"))?;
-        return Ok(ps3(t, Container::Folder));
+        return Ok(Opened::Known(ps3(t, Container::Folder)));
     }
     let mut f = open_regular(path)?;
     let len = f.metadata()?.len();
@@ -225,7 +258,7 @@ pub(crate) fn identify_as(path: &Path, ext: Option<&str>) -> Result<Identity, Er
         .unwrap_or_default();
 
     if head.starts_with(b"WBFS") {
-        return wbfs(&mut f, &head, len);
+        return wbfs(&mut f, &head, len).map(Opened::Known);
     }
     if head.starts_with(b"WIA\x01") || head.starts_with(b"RVZ\x01") {
         let c = if head[0] == b'W' {
@@ -236,27 +269,33 @@ pub(crate) fn identify_as(path: &Path, ext: Option<&str>) -> Result<Identity, Er
         let dhead = head
             .get(WIA_DHEAD..WIA_DHEAD + 0x80)
             .ok_or(Error::Truncated)?;
-        return identify_disc(dhead, c)?.ok_or(Error::Invalid("no disc magic in WIA/RVZ header"));
+        return identify_disc(dhead, c)?
+            .map(Opened::Known)
+            .ok_or(Error::Invalid("no disc magic in WIA/RVZ header"));
     }
     if head.len() >= DISC_HEADER_LEN
         && let Some(id) = identify_disc(&head, Container::Iso)?
     {
-        return Ok(id);
+        return Ok(Opened::Known(id));
     }
     if ext == "iso"
         && let Some(t) = crate::ps3::iso_title(&mut f)
     {
-        return Ok(ps3(t, Container::Iso));
+        return Ok(Opened::Known(ps3(t, Container::Iso)));
     }
     if matches!(ext.as_str(), "iso" | "bin" | "chd") {
         let chd = ext == "chd";
         if let Some(serial) = crate::ps2::disc_serial(f.try_clone()?, chd) {
             let container = if chd { Container::Chd } else { Container::Iso };
-            return Ok(ps2(serial, container));
+            return Ok(Opened::Known(ps2(serial, container)));
         }
     }
-    f.seek(SeekFrom::Start(u64::try_from(head.len()).unwrap_or(0)))?;
-    cartridge(&mut f, &head, len, &ext)
+    Ok(Opened::Other(Other {
+        file: f,
+        head,
+        len,
+        ext,
+    }))
 }
 
 fn wbfs(f: &mut File, head: &[u8], len: u64) -> Result<Identity, Error> {
@@ -440,10 +479,47 @@ impl Sha1 {
     }
 }
 
+/// Made-up Wii and GameCube discs for tests: a header and nothing else.
+#[cfg(test)]
+pub(crate) mod fake {
+    use super::{DISC_HEADER_LEN, GC_MAGIC, WII_MAGIC};
+    use std::path::Path;
+
+    pub fn iso(path: &Path, id: &[u8; 6], wii: bool) {
+        let mut h = vec![0u8; DISC_HEADER_LEN];
+        h[..6].copy_from_slice(id);
+        let (at, magic) = if wii {
+            (0x18, WII_MAGIC)
+        } else {
+            (0x1C, GC_MAGIC)
+        };
+        h[at..at + 4].copy_from_slice(&magic);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, h).unwrap();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn a_game_disc_look_reads_discs_and_never_hashes() {
+        let d = tempfile::tempdir().unwrap();
+        let h = disc(b"RTST01", true, "Made up");
+        for (name, body) in [
+            ("a.iso", h.clone()),
+            ("a.wbfs", wbfs_file(&h)),
+            ("a.rvz", rvz_file(b"RVZ\x01", &h)),
+        ] {
+            let i = identify_game_disc(&write(&d, name, &body)).unwrap();
+            assert_eq!(i.game_id.as_deref(), Some("RTST01"), "{name}");
+        }
+        let nes = [&b"NES\x1A"[..], &[0u8; 100]].concat();
+        let i = identify_game_disc(&write(&d, "a.nes", &nes)).unwrap();
+        assert_eq!((i.system, i.hash), (System::Unknown, None));
+    }
 
     /// A plain disc header, with "no magic" turned into an error.
     fn identify_header(b: &[u8]) -> Result<Identity, Error> {

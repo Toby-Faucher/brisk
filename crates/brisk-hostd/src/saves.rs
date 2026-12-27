@@ -3,6 +3,10 @@
 //! game code at the start of a `.gci` file; paths are relative to the user dir. `savebackup` copies
 //! exactly what `find` returns.
 //!
+//! All but melonDS name saves after the disc's code or serial. It is read from the game file, since
+//! a library id can be made from the game's name. That is a small read, but done only for a game's
+//! page and after a session, never for the games list.
+//!
 //! Layout, checked against Dolphin's source (CommonPaths.h, State.cpp, UICommon.cpp, NandPaths.cpp,
 //! MainSettings.cpp, Formats.h):
 //! - save states: `StateSaves/<GameID>.sNN` (`{}.s{:02d}`, NN from 01), `<GameID>` is the 6-char disc id.
@@ -37,6 +41,7 @@
 //! shortcut: the games inside a card are not read.
 
 use crate::config::Config;
+use crate::discid::System;
 use crate::emu::Record;
 use serde::Serialize;
 use std::fs::Metadata;
@@ -293,44 +298,95 @@ fn newest_first(mut v: Vec<SaveItem>) -> Vec<SaveItem> {
 /// The most items the page is sent.
 pub const MAX_ITEMS: usize = 100;
 
-/// True for the emulators and systems whose save layout is known. Cheap: no I/O.
+/// True for the emulators and systems whose save layout is known. Cheap: no I/O. A hand-written
+/// library entry can have no system; these emulators play no other ones.
 pub(crate) fn supported(r: &Record) -> bool {
     matches!(
         (r.emulator.as_str(), r.system.as_deref()),
-        ("dolphin", Some("wii" | "gamecube"))
-            | ("melonds", Some("nds"))
-            | ("rpcs3", Some("ps3"))
-            | ("pcsx2", Some("ps2"))
+        ("dolphin", Some("wii" | "gamecube") | None)
+            | ("melonds", Some("nds") | None)
+            | ("rpcs3", Some("ps3") | None)
+            | ("pcsx2", Some("ps2") | None)
     )
 }
 
-/// The serial in a record's id, or in the alias a later scan added; empty when there is none.
-fn serial(r: &Record, ok: impl Fn(&str) -> bool) -> &str {
-    std::iter::once(&r.id)
-        .chain(&r.aliases)
-        .filter_map(|i| i.emu_parts())
-        .map(|(_, tail)| tail)
-        .find(|t| ok(t))
-        .unwrap_or_default()
+/// The code and system on the disc of `r`, read from the game file. `None` when it cannot be read
+/// or is not a game for this emulator.
+fn code_in_file(r: &Record) -> Option<(String, System)> {
+    let mut file = r.file.as_path();
+    if r.emulator == "rpcs3" && file.ends_with("USRDIR/EBOOT.BIN") {
+        file = file.parent()?.parent()?; // the program inside a game folder
+    }
+    let disc = crate::discid::identify_game_disc(file).ok()?;
+    let id = disc.game_id?;
+    let ok = match r.emulator.as_str() {
+        "dolphin" => matches!(disc.system, System::Wii | System::GameCube),
+        // Save folders are matched by how their name starts, so a short serial would match others.
+        "rpcs3" => disc.system == System::PS3 && id.len() == 9,
+        "pcsx2" => disc.system == System::PS2,
+        _ => false,
+    };
+    ok.then_some((id, disc.system))
 }
 
-/// Every save of a library game, newest first and not cut off; `None` when the emulator's folder
-/// does not exist. Blocking.
-pub(crate) fn find(cfg: &Config, r: &Record) -> Option<Vec<SaveItem>> {
-    match r.emulator.as_str() {
-        "melonds" => list_melonds(&r.file, &cfg.melonds_dir),
-        "rpcs3" => {
-            let ok = |t: &str| t.len() == 9 && t.bytes().all(|b| b.is_ascii_alphanumeric());
-            list_ps3(&cfg.rpcs3_dir, serial(r, ok))
+/// The same from the library entry, for a game file that cannot be read: a code in its id, or in
+/// the alias a scan added. An id made from the game's name can look like a code and is not one.
+fn code_in_ids(r: &Record) -> Option<(String, System)> {
+    let system = match (r.emulator.as_str(), r.system.as_deref()) {
+        ("dolphin", Some("wii")) => System::Wii,
+        ("dolphin", Some("gamecube")) => System::GameCube,
+        ("rpcs3", _) => System::PS3,
+        ("pcsx2", _) => System::PS2,
+        _ => return None,
+    };
+    let from_name = crate::migrate::slug(&r.name);
+    let code = |id: &crate::game::GameId| {
+        let (_, tail) = id.emu_parts()?;
+        let b = tail.as_bytes();
+        match system {
+            System::PS3 => (b.len() == 9
+                && b[..4].iter().all(u8::is_ascii_alphabetic)
+                && b[4..].iter().all(u8::is_ascii_digit))
+            .then(|| tail.to_string()),
+            System::PS2 => crate::ps2::is_serial(tail).then(|| tail.to_string()),
+            _ => disc_id(id).filter(|_| tail != from_name),
         }
-        "pcsx2" => list_ps2(&cfg.pcsx2_dir, serial(r, crate::ps2::is_serial)),
-        _ => crate::emu::disc_id_of(r).map_or(Some(vec![]), |d| {
-            list(
-                &cfg.dolphin_user_dir,
-                &d,
-                r.system.as_deref().unwrap_or_default(),
-            )
-        }),
+    };
+    let id = std::iter::once(&r.id).chain(&r.aliases).find_map(code)?;
+    Some((id, system))
+}
+
+/// What `find` found.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Found {
+    /// Newest first and not cut off; `None` when the emulator's folder does not exist.
+    pub(crate) items: Option<Vec<SaveItem>>,
+    /// The game's code could not be read, so saves named after it are not in `items`.
+    pub(crate) code_missing: bool,
+}
+
+/// Every save of a library game. Blocking: reads the header of the game file.
+pub(crate) fn find(cfg: &Config, r: &Record) -> Found {
+    if r.emulator == "melonds" {
+        return Found {
+            items: list_melonds(&r.file, &cfg.melonds_dir),
+            code_missing: false,
+        };
+    }
+    let code = code_in_file(r).or_else(|| code_in_ids(r));
+    let id = code.as_ref().map_or("", |(id, _)| id);
+    let items = match r.emulator.as_str() {
+        "rpcs3" => list_ps3(&cfg.rpcs3_dir, id),
+        "pcsx2" => list_ps2(&cfg.pcsx2_dir, id),
+        _ => {
+            let wii = code.as_ref().is_some_and(|(_, s)| *s == System::Wii);
+            let system = if wii { "wii" } else { "gamecube" };
+            list(&cfg.dolphin_user_dir, id, system)
+        }
+    };
+    Found {
+        items,
+        code_missing: code.is_none(),
     }
 }
 
@@ -534,6 +590,77 @@ mod tests {
         assert!(moved.at.starts_with(r.join("elsewhere")), "{moved:?}");
         assert_eq!(got.len(), 3);
         assert_eq!(list_ps2(&r.join("nope"), "TEST-00001"), None);
+    }
+
+    fn rec(id: &str, system: Option<&str>, file: PathBuf, name: &str) -> Record {
+        let id = crate::game::GameId::parse(id).unwrap();
+        Record {
+            emulator: id.emu_parts().unwrap().0.into(),
+            id,
+            system: system.map(Into::into),
+            file,
+            name: name.into(),
+            added_at: None,
+            source: "manual".into(),
+            legacy_id: None,
+            aliases: vec![],
+        }
+    }
+
+    #[test]
+    fn the_code_comes_from_the_game_file_of_every_emulator() {
+        let t = tempfile::tempdir().unwrap();
+        let p = |n: &str| t.path().join(n);
+        crate::discid::fake::iso(&p("wii.iso"), b"RTST01", true);
+        crate::discid::fake::iso(&p("gc.iso"), b"GTST01", false);
+        crate::ps2::fake::iso(&p("ps2.iso"), "TEST_000.01");
+        crate::ps3::fake::iso(&p("ps3.iso"), "TEST00001", "Made up");
+        crate::ps3::fake::disc_dir(&p("disc"), "TEST00002", "Made up");
+        crate::ps3::fake::installed_dir(&p("pkg"), "TEST00003", "Made up", "HG");
+        for (emulator, file, want, system) in [
+            ("dolphin", "wii.iso", "RTST01", System::Wii),
+            ("dolphin", "gc.iso", "GTST01", System::GameCube),
+            ("pcsx2", "ps2.iso", "TEST-00001", System::PS2),
+            ("rpcs3", "ps3.iso", "TEST00001", System::PS3),
+            ("rpcs3", "disc", "TEST00002", System::PS3),
+            (
+                "rpcs3",
+                "disc/PS3_GAME/USRDIR/EBOOT.BIN",
+                "TEST00002",
+                System::PS3,
+            ),
+            ("rpcs3", "pkg", "TEST00003", System::PS3),
+            ("rpcs3", "pkg/USRDIR/EBOOT.BIN", "TEST00003", System::PS3),
+        ] {
+            let r = rec(&format!("emu:{emulator}:my-game"), None, p(file), "My Game");
+            assert!(supported(&r));
+            assert_eq!(code_in_file(&r), Some((want.into(), system)), "{file}");
+        }
+        // another emulator's game, and no game at all
+        std::fs::write(p("junk.iso"), b"junk").unwrap();
+        for (emulator, file) in [
+            ("dolphin", "ps2.iso"),
+            ("pcsx2", "wii.iso"),
+            ("rpcs3", "junk.iso"),
+            ("dolphin", "gone.iso"),
+        ] {
+            let r = rec(&format!("emu:{emulator}:my-game"), None, p(file), "My Game");
+            assert_eq!(code_in_file(&r), None, "{emulator} {file}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_looks_like_a_code_is_not_one() {
+        let got = |id: &str, system: &str, name: &str| {
+            code_in_ids(&rec(id, Some(system), "/gone".into(), name)).map(|c| c.0)
+        };
+        assert_eq!(got("emu:dolphin:tetris", "wii", "Tetris"), None);
+        assert_eq!(got("emu:pcsx2:gran-turismo-4", "ps2", "Any"), None);
+        assert_eq!(got("emu:rpcs3:uncharted", "ps3", "Any"), None);
+        let id = |s: &str| Some(s.to_string());
+        assert_eq!(got("emu:dolphin:rtst01", "wii", "A game"), id("RTST01"));
+        assert_eq!(got("emu:pcsx2:TEST-00001", "ps2", "Any"), id("TEST-00001"));
+        assert_eq!(got("emu:rpcs3:TEST00001", "ps3", "Any"), id("TEST00001"));
     }
 
     fn tree() -> tempfile::TempDir {

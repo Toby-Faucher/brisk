@@ -197,7 +197,8 @@ pub(super) async fn game_local(
 }
 
 /// Saves and save states of an emulator game and what is backed up of them, read-only. 404 for Steam games and games without the
-/// `saves` cap; a missing user dir is a 200 with `available: false`.
+/// `saves` cap; a missing user dir is a 200 with `available: false`. `codeMissing`: the game's code could not be read, so saves
+/// named after it are not listed.
 pub(super) async fn game_saves(
     State(s): State<Arc<AppState>>,
     UrlPath(raw): UrlPath<String>,
@@ -215,21 +216,24 @@ pub(super) async fn game_saves(
     };
     let user_dir = crate::saves::folder_name(&rec.emulator);
     let found = blocking(&s, move |s| {
-        let items = crate::saves::find(&s.cfg, &rec);
-        (items, s.save_backups.status(rec.id.as_str()))
+        let found = crate::saves::find(&s.cfg, &rec);
+        (found, s.save_backups.status(rec.id.as_str()))
     })
     .await;
     let (found, backups) = match found {
         Ok(f) => f,
         Err(r) => return r,
     };
-    let available = found.is_some();
-    let mut items = found.unwrap_or_default();
+    let available = found.items.is_some();
+    let mut items = found.items.unwrap_or_default();
+    // Emulators make a save folder before there is anything in it.
+    items.retain(|i| i.files != Some(0));
     items.truncate(crate::saves::MAX_ITEMS);
     let body = serde_json::json!({
         "available": available,
         "userDir": user_dir,
         "items": items,
+        "codeMissing": found.code_missing,
         "backups": backups,
     });
     ([(header::CACHE_CONTROL, "no-store")], axum::Json(body)).into_response()
