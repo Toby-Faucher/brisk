@@ -13,6 +13,8 @@
   import ThemeLayer from '../themes/ThemeLayer.svelte';
   import Sidebar from './Sidebar.svelte';
   import Toasts from './Toasts.svelte';
+  import UpdateNotice from './UpdateNotice.svelte';
+  import { streamOver } from '../state/update';
   import CommandMenu from './CommandMenu.svelte';
   import QuitDialog from './QuitDialog.svelte';
 
@@ -64,7 +66,7 @@
     <div class="page" class:gone={$denied}>{@render children?.()}</div>
   </main>
 </div>
-<Toasts />
+<Toasts><UpdateNotice held={onStream && !$streamOver} /></Toasts>
 <CommandMenu />
 <QuitDialog />
 <WakeOverlay />

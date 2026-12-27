@@ -21,7 +21,10 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import { fly } from 'svelte/transition';
+  /** A notice that stays, under the passing toasts (UpdateNotice.svelte). */
+  let { children }: { children?: Snippet } = $props();
   const act = (t: Toast) => {
     list.update((l) => l.filter((x) => x !== t));
     t.action?.run();
@@ -36,6 +39,7 @@
       {#if t.action}<button class="btn ghost act" onclick={() => act(t)}>{t.action.label}</button>{/if}
     </div>
   {/each}
+  {@render children?.()}
 </div>
 
 <style>

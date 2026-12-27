@@ -9,6 +9,7 @@
   import { findGame, gameKey, pick, rowKey, storesShots } from '../../state/gameId';
   import { forgetPrefs, matchedSize, prefs, saver, savedBody, startGame, watchPrefs, withDisplay } from '../../state/prefs';
   import { onCommand } from '../../state/commands';
+  import { streamOver } from '../../state/update';
   import Smoke from '../../ui/Smoke.svelte';
   import { toast, toastError } from '../../shell/Toasts.svelte';
   import { askingQuit, askQuit, stuck } from '../../shell/QuitDialog.svelte';
@@ -151,6 +152,14 @@
     if (switching) return switching;
     if (page === 'boot' ? !slow : page !== 'session' || play?.error || $phase === 'failed' || $picture) return null;
     return doing ?? `Connecting to ${$host?.name ?? 'the host'}…`;
+  });
+
+  // The "Brisk was updated" notice waits until no stream runs here, and the cards then shown reach it with a controller.
+  const NOTE = '.toasts .update button';
+  $effect(() => {
+    const none = page === 'idle' || page === 'unsupported' || (page === 'session' && $phase === 'failed');
+    streamOver.set(none && !starting && !switching && !leaving);
+    return () => streamOver.set(false);
   });
 
   // Nothing to look at for a while. A game that is being closed or started has its own time.
@@ -701,7 +710,7 @@
         <div class="row"><a class="btn" href="/settings#streaming">Settings</a><a class="btn ghost" href="/library">Library</a></div>
       </div>
     {:else if $phase === 'failed'}
-      <div class="center glass card" role="alert" {@attach padNav()}>
+      <div class="center glass card" role="alert" {@attach padNav({ also: NOTE })}>
         <h3>Lost the connection</h3>
         <p class="muted">The stream stopped answering. It may still be running on the host.</p>
         <div class="row"><button class="btn" onclick={boot}>Reconnect</button><a class="btn ghost" href="/library">Library</a></div>
@@ -718,7 +727,7 @@
     {/if}
   {:else if page === 'idle'}
     <div class="bg" aria-hidden="true"><Smoke idle accent={ACCENT_HEX[$settings.accent]} /></div>
-    <div class="center glass card" {@attach padNav()}>
+    <div class="center glass card" {@attach padNav({ also: NOTE })}>
       <h3>Nothing is streaming</h3>
       {#if play?.error}<p class="why" role="alert">The last stream could not start: {play.error}.</p>{/if}
       <p class="muted">Start the desktop of {$host?.name ?? 'your host'}, or pick a game in the Library.</p>
