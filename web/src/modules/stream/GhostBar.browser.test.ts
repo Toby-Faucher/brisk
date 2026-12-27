@@ -27,6 +27,18 @@ const props = (extra = {}) => ({
   ...extra,
 });
 
+describe('parked off screen', () => {
+  it('is not drawn, but keeps its buttons; the top edge brings it out', async () => {
+    await render(GhostBar, { props: props() });
+    const bar = page.getByRole('toolbar', { name: 'Stream controls' }).element();
+    expect(getComputedStyle(bar).opacity).toBe('0');
+    await userEvent.tab();
+    expect(bar.contains(document.activeElement)).toBe(true);
+    document.dispatchEvent(new MouseEvent('mousemove', { clientY: 0 }));
+    await expect.poll(() => getComputedStyle(bar).opacity).toBe('1');
+  });
+});
+
 describe('screenshot button', () => {
   it('calls onshot, and the tip says when the game keeps the shot', async () => {
     const p = props();
