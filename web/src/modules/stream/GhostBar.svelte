@@ -269,8 +269,8 @@
     <Icon name="full" /><span class="tip">Fullscreen</span>
   </button>
   <span class="sep"></span>
-  <button class="ic" aria-label="Disconnect" onclick={ondisconnect} style="color:var(--bad)">
-    <Icon name="power" /><span class="tip">Disconnect</span>
+  <button class="ic" aria-label="Stop stream" onclick={ondisconnect} style="color:var(--bad)">
+    <Icon name="power" /><span class="tip">Stop stream</span>
   </button>
 
   {#if keysOpen}
