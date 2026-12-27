@@ -53,11 +53,14 @@
   let {
     send,
     onclose,
+    onmenu,
     pads = () => (typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []),
   }: {
     /** One key to the host (`KeyboardEvent.code`, down or up, modifier bits). */
     send: Send;
     onclose: () => void;
+    /** Open the stream's menu instead; `pad`: with a controller. */
+    onmenu?: (pad: boolean) => void;
     /** The pads to read for navigation (tests pass fakes). */
     pads?: () => readonly (PadView | null)[];
   } = $props();
@@ -79,6 +82,7 @@
   };
   let at: [number, number] = [0, 0];
   let padHeld: HTMLButtonElement | null = null;
+  let byPad = false; // the click under way comes from a controller
   const focusAt = () => grid()[at[0]]?.[at[1]]?.focus();
 
   onMount(() => {
@@ -106,7 +110,7 @@
         } else if (a.type === 'press') {
           const b = grid()[at[0]]?.[at[1]];
           if (b?.dataset.code) (padHeld = b), down(b.dataset.code);
-          else b?.click();
+          else (byPad = true), b?.click(), (byPad = false);
         } else if (a.type === 'release' && padHeld) {
           up(padHeld.dataset.code!);
           padHeld = null;
@@ -150,9 +154,10 @@
   {/if}
   <div class="row foot">
     <button class="chip" data-row={COMMON.length + (more ? FULL.length : 0)} aria-expanded={more} onclick={() => (more = !more)}>{more ? 'Fewer keys' : 'All keys'}</button>
+    {#if onmenu}<button class="chip" data-row={COMMON.length + (more ? FULL.length : 0)} onclick={() => onmenu(byPad)}>Menu</button>{/if}
     <button class="chip" data-row={COMMON.length + (more ? FULL.length : 0)} onclick={onclose}>Close</button>
   </div>
-  <p class="hint muted">Keys go to the game. Hold Esc to release the mouse. On a controller: Back + Start opens these keys, A presses, B closes.</p>
+  <p class="hint muted">Keys go to the game. Hold Esc to release the mouse. On a controller: Back + Start opens these keys, A presses, B closes. Menu has the games, the volume and the way out.</p>
 </div>
 
 <style>

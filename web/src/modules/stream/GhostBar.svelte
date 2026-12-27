@@ -84,7 +84,8 @@
     /** Shared with the menu, which shows the same slider. */
     vol?: number;
     muted?: boolean;
-    onmenu?: () => void;
+    /** `pad`: asked for with a controller. */
+    onmenu?: (pad?: boolean) => void;
     /** A DS game: is one of its screens in its own window? Null hides the button. */
     popped?: boolean | null;
     onpop?: () => void;
@@ -274,7 +275,7 @@
 
   {#if keysOpen}
     <div class="menu glass">
-      <KeysPanel send={onkey} onclose={() => ((keysOpen = false), update())} />
+      <KeysPanel send={onkey} onclose={() => ((keysOpen = false), update())} onmenu={onmenu && ((pad) => ((keysOpen = false), update(), onmenu(pad)))} />
     </div>
   {:else if menu === 'quality'}
     <div class="menu glass" role="dialog" aria-label="Quality">

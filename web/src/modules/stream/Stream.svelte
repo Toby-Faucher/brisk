@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { navigate } from 'astro:transitions/client';
-  import { api, type Game, type PlayInfo, type StreamInfo, type StreamReq } from '../../state/api';
+  import { api, PRESET_NAME, type Game, type PlayInfo, type StreamInfo, type StreamReq } from '../../state/api';
   import { host } from '../../state/host';
   import { ACCENT_HEX, settings } from '../../state/settings';
   import { games, gamesFailed, refreshGames, watchGames } from '../../state/games';
@@ -29,6 +29,7 @@
   import { keepShot } from './hostShot';
   import { enterPlay, pageEnv, releaseKeys } from './keylock';
   import { padChord } from './osk';
+  import { anyPressed, padNav } from './padnav';
   import { SecondWindow } from '../../lib/second';
   import DsPopout from './DsPopout.svelte';
   import { followPlay, steamNeeds } from './launch';
@@ -46,21 +47,28 @@
     api,
     open: (url, hash) => new WebTransport(url, { serverCertificateHashes: [{ algorithm: 'sha-256', value: hexBytes(hash) }] }),
     audioContext: () => new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }),
-    startVideo: (t, c, onDecode) => startVideo(t as WebTransport, c, onDecode, (f) => ds?.picture(f)),
+    startVideo: (t, c, onDecode, onFirst) => {
+      let first = true;
+      return startVideo(t as WebTransport, c, onDecode, (f) => {
+        if (first) (first = false), onFirst?.();
+        ds?.picture(f);
+      });
+    },
     startAudio: (t, ctx, out, onPacket) => startAudio(t as WebTransport, ctx as AudioContext, workletUrl, out as unknown as AudioNode, onPacket),
     startMic: (t) => startMic(t as WebTransport, micWorkletUrl),
     replaySeconds: () => get(settings).replaySeconds,
     startInput: (t, c, onpads) =>
-      startInput(t as WebTransport, c, onpads, { escToHost: () => kbLocked, padsToPage: () => keysOpen, second }),
+      startInput(t as WebTransport, c, onpads, { escToHost: () => kbLocked, padsToPage, second }),
     canvas: () => {
       const c = document.createElement('canvas');
       c.id = 'video';
+      c.tabIndex = 0; // it may take the keys over from the last one, before input.ts has it
       return c;
     },
     notify: (text, error) => toast(text, { error }),
     sample: (id, elapsed, delay, fps, mbps) => series.add(id, elapsed, delay, fps, mbps),
   });
-  const { state: phase, stats, needsSound, canvasEl, pads, micOn } = session;
+  const { state: phase, picture, stats, needsSound, canvasEl, pads, micOn } = session;
 
   let clipDenied = $state(false);
   const clip = new ClipSync({
@@ -95,6 +103,10 @@
   let muted = $state(false);
   let menuOpen = $state(false);
   let switching = $state<string | null>(null); // another game was picked in the menu: what is happening now
+  let leaving = $state(false); // Disconnect: hostd is stopping the stream
+  let slow = $state(false); // asking hostd takes long enough to say so
+  let doing = $state<string | null>(null); // why there is no picture, when it is not a plain connect
+  let menuPad = $state(false); // the menu was opened with a controller, which moves in it
   let follow = $state(0); // bumped by every new stream: an answer about the one before is dropped
   let hold = $state<Hold>({ progress: 0, fired: false });
   let kbLocked = false; // Keyboard Lock holds Esc (and LOCK_KEYS): a tap on Esc goes to the game
@@ -116,8 +128,38 @@
   }
   let stage: HTMLElement;
 
+  // The controller is the page's while it moves in the keys, the menu or the quit question, and until the button that
+  // closed them is up again: that press is not for the game.
+  let padWasOurs = false;
+  function padsToPage() {
+    if (keysOpen || (menuPad && (menuOpen || $askingQuit))) return (padWasOurs = true);
+    return padWasOurs && (padWasOurs = anyPressed());
+  }
+
+  $effect(() => {
+    if ($phase === 'reconnecting') doing = 'Reconnecting…';
+    else if ($phase === 'failed' || $picture) doing = null;
+  });
+  /** The pill in the middle: said until there is a picture to look at. */
+  const waiting = $derived.by(() => {
+    if (leaving) return 'Stopping the stream…';
+    if (switching) return switching;
+    if (page === 'boot' ? !slow : page !== 'session' || play?.error || $phase === 'failed' || $picture) return null;
+    return doing ?? `Connecting to ${$host?.name ?? 'the host'}…`;
+  });
+
   async function boot() {
     page = 'boot';
+    slow = false;
+    const t = setTimeout(() => (slow = true), 300);
+    try {
+      await ask();
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  async function ask() {
     if (!('WebTransport' in window) || !('VideoDecoder' in window)) return void (page = 'unsupported');
     let info: StreamInfo | null;
     try {
@@ -161,7 +203,7 @@
   }
 
   async function quality(r: StreamReq) {
-    toast(`Switching to ${r.preset === 'custom' ? 'custom quality' : r.preset}…`);
+    doing = `Switching to ${r.preset && r.preset !== 'custom' ? PRESET_NAME[r.preset] : 'custom quality'}…`;
     const liveCodec = codec;
     await session.changeQuality(withDisplay(r, matchedSize())); // a chip follows Match my display too
     preset = session.info?.preset ?? r.preset;
@@ -181,7 +223,7 @@
   let shooting = false;
   async function shot() {
     const c = $canvasEl;
-    if (!c?.width) return toast('Nothing on screen yet');
+    if (!c?.width || !$picture) return toast('Nothing on screen yet');
     if (shooting) return toast('Still saving the last screenshot…');
     shooting = true;
     try {
@@ -267,8 +309,9 @@
   // The menu (Ctrl+Alt+B). Opening it gives the mouse back; closing it takes the mouse again if the stream had it.
   let wasCaptured = false;
   let recapture = false;
-  function openMenu() {
-    if (page !== 'session' || switching || $askingQuit) return;
+  function openMenu(pad = false) {
+    if (page !== 'session' || switching || leaving || $askingQuit) return;
+    menuPad = pad;
     wasCaptured = captured;
     recapture = false;
     keysOpen = false;
@@ -315,12 +358,14 @@
   }
 
   async function disconnect() {
+    if (leaving) return;
+    leaving = left = true;
     session.disconnect();
     series.close();
     try {
       await api.stopStream();
     } catch {}
-    toast('Disconnected');
+    toast('Stream stopped');
     await navigate('/library');
   }
 
@@ -381,7 +426,19 @@
   // Mount the session's canvas (a fresh one per connection) into the stage.
   $effect(() => {
     const c = $canvasEl;
-    if (c && stage && c.parentElement !== stage) stage.replaceChildren(c);
+    if (!c || !stage || c.parentElement === stage) return;
+    // The last picture stays on top until the new connection has one. The keys and the mouse go over at once, while the
+    // canvas that has them is still in the page: taking it out would let go of both.
+    const old = [...stage.children] as HTMLElement[];
+    stage.prepend(c);
+    if (old.includes(document.activeElement as HTMLElement)) c.focus();
+    // From one element to another Chrome needs no click for the lock.
+    if (old.includes(document.pointerLockElement as HTMLElement)) Promise.resolve(c.requestPointerLock()).catch(() => {});
+    for (const e of old) e.removeAttribute('id');
+    for (const e of old.slice(0, -1)) e.remove(); // connections that never had a picture
+  });
+  $effect(() => {
+    if ($picture) for (const e of [...stage.children]) if (e !== $canvasEl) e.remove();
   });
 
   onMount(() => {
@@ -430,7 +487,8 @@
       if (page !== 'session' || !$pads.length || !document.hasFocus()) return;
       const t = performance.now();
       const fired = (navigator.getGamepads?.() ?? []).map((p) => chord(p, t)).some(Boolean); // every pad, each its own hold
-      if (!fired) return;
+      if (!fired || leaving) return;
+      if (menuOpen) return toggleMenu();
       keysOpen = !keysOpen;
       if (keysOpen && document.pointerLockElement) document.exitPointerLock();
     }, 50);
@@ -511,7 +569,7 @@
 </script>
 
 <div class="stream" data-state={page === 'session' ? $phase : page}>
-  <div class="stage" class:cut={dsShown} style={dsShown} bind:this={stage}></div>
+  <div class="stage" class:old={!$picture} class:cut={dsShown} style={dsShown} bind:this={stage}></div>
 
   {#if page === 'session'}
     <GhostBar
@@ -543,7 +601,7 @@
       bind:keysOpen
       bind:vol
       bind:muted
-      onmenu={openMenu}
+      onmenu={(pad) => openMenu(pad)}
       steamShown={play?.live ? play.steamShown : null}
       onview={view}
       popped={dsGame && $phase !== 'failed' ? popped : null}
@@ -554,6 +612,7 @@
     {/if}
     <StreamMenu
       bind:open={menuOpen}
+      pad={menuPad}
       games={$games?.games ?? null}
       failed={$gamesFailed}
       streamed={appid}
@@ -564,7 +623,7 @@
       steamShown={play?.live ? play.steamShown : null}
       needs={steamNeeds(play)}
       onplay={playNext}
-      onquit={askQuit}
+      onquit={(g, force) => askQuit(g, force, menuPad)}
       onview={view}
       onmic={() => session.toggleMic()}
       onshot={shot}
@@ -573,19 +632,17 @@
       onclosed={menuClosed}
     />
     {#if statsOn}<StatsCard stats={$stats} path={$host?.path === 'relay' ? 'Relay' : $host?.path === 'direct' ? 'Direct' : null} />{/if}
-    {#if $phase === 'live' && !switching}<LaunchNotice info={play} {locked} onview={view} onstop={disconnect} />{/if}
-    {#if switching}
-      <div class="center glass pill" role="status"><span class="spin"></span> {switching}</div>
+    {#if $phase === 'live' && $picture && !switching}<LaunchNotice info={play} {locked} onview={view} onstop={disconnect} />{/if}
+    {#if switching || leaving}
+      <!-- the pill below says it -->
     {:else if play?.error}
-      <div class="center glass card" role="alert">
+      <div class="center glass card" role="alert" {@attach padNav()}>
         <h3>The stream could not start</h3>
         <p class="muted">{play.error}.</p>
         <div class="row"><a class="btn" href="/settings#streaming">Settings</a><a class="btn ghost" href="/library">Library</a></div>
       </div>
-    {:else if $phase === 'connecting'}
-      <div class="center glass pill"><span class="spin"></span> Connecting to {$host?.name ?? 'the host'}…</div>
     {:else if $phase === 'failed'}
-      <div class="center glass card">
+      <div class="center glass card" role="alert" {@attach padNav()}>
         <h3>Lost the connection</h3>
         <p class="muted">The stream stopped answering. It may still be running on the host.</p>
         <div class="row"><button class="btn" onclick={boot}>Reconnect</button><a class="btn ghost" href="/library">Library</a></div>
@@ -602,7 +659,7 @@
     {/if}
   {:else if page === 'idle'}
     <div class="bg" aria-hidden="true"><Smoke idle accent={ACCENT_HEX[$settings.accent]} /></div>
-    <div class="center glass card">
+    <div class="center glass card" {@attach padNav()}>
       <h3>Nothing is streaming</h3>
       {#if play?.error}<p class="why" role="alert">The last stream could not start: {play.error}.</p>{/if}
       <p class="muted">Start the desktop of {$host?.name ?? 'your host'}, or pick a game in the Library.</p>
@@ -617,6 +674,10 @@
       <p class="muted">Brisk needs WebTransport and WebCodecs: use a current Chrome or Firefox (desktop) on http://localhost.</p>
     </div>
   {/if}
+  <!-- Always here, so a screen reader hears each change. -->
+  <div class="wait" role="status">
+    {#if waiting}<div class="center glass pill"><span class="spin"></span> {waiting}</div>{/if}
+  </div>
   {#if dropping}
     <div class="drop" aria-hidden="true"><div class="glass card"><h3>Drop to send to {$host?.name ?? 'host'}</h3><p class="muted">Saved in ~/Downloads/brisk</p></div></div>
   {/if}
@@ -630,7 +691,10 @@
   .stream { position: fixed; inset: 0; z-index: 30; background: #000; }
   .stage { position: absolute; inset: 0; display: grid; }
   .bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: .5; }
-  .stage :global(canvas) { width: 100%; height: 100%; object-fit: contain; outline: none; display: block; }
+  .stage :global(canvas) { width: 100%; height: 100%; object-fit: contain; outline: none; display: block; grid-area: 1 / 1; min-width: 0; min-height: 0; }
+  /* No new pictures (connecting, a drop, stopping): the last one stays, dimmed so nobody takes it for the game. */
+  .stage.old :global(canvas) { opacity: .45; }
+  .stage :global(canvas:not(#video)) { pointer-events: none; }
   /* One DS screen is in its own window: the canvas is moved and clipped so that only the other one shows, as large as fits.
      --fw/--fh: the frame; --x/--y/--w/--h: the part to show (all in frame pixels). */
   .stage.cut { container-type: size; }

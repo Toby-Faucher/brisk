@@ -50,6 +50,8 @@ export interface Deps {
     t: Transport,
     c: Canvas,
     onDecode?: (au: Uint8Array, h: FrameHeader, at: number) => void,
+    /** The first picture of this connection is on the canvas. */
+    onFirst?: () => void,
   ): { stats: VideoStats; done: Promise<void> };
   startAudio(t: Transport, ctx: Ctx, out?: Gain, onPacket?: (h: AudioHeader) => void): Promise<unknown>;
   /** Opens the microphone and sends it to the host; rejects (after cleaning up) when denied. */
@@ -100,6 +102,8 @@ export class StreamSession {
   readonly stats = writable<StatsView>(empty());
   readonly needsSound = writable(false);
   readonly canvasEl = writable<Canvas | null>(null);
+  /** The connection there is now has drawn a picture. Until then the canvas is black, live or not. */
+  readonly picture = writable(false);
   /** Controllers attached to the live connection (for the ghost bar chip). */
   readonly pads = writable<PadInfo[]>([]);
   /** The mic is sending. Off after every connect, reconnect, quality change and disconnect. */
@@ -214,7 +218,8 @@ export class StreamSession {
     this.needsSound.set(this.conn?.ctx.state === 'suspended');
   }
 
-  private async open(info: StreamInfo & { wt: string; hash: string }, gen: number): Promise<boolean> {
+  /** `back`: what to say once there is a picture again. */
+  private async open(info: StreamInfo & { wt: string; hash: string }, gen: number, back?: string): Promise<boolean> {
     // The AudioContext first, synchronously: inside a click it gets that click's activation.
     const ctx = this.d.audioContext();
     let t: Transport;
@@ -243,6 +248,11 @@ export class StreamSession {
       t,
       canvas,
       on ? (au, h, at) => live() && replay.video(au, h.idr, h.captureNs || h.bridgeNs, at) : undefined,
+      () => {
+        if (!live()) return;
+        this.picture.set(true);
+        if (back) this.d.notify(back);
+      },
     );
     const onpads = (p: PadInfo[]) => conn === this.conn && this.pads.set(p);
     this.d.startInput(t, canvas, onpads).then(
@@ -272,11 +282,10 @@ export class StreamSession {
     this.end();
     if (Date.now() - conn.liveAt >= STABLE_MS) this.tries = 0;
     this.state.set('reconnecting');
-    this.d.notify(hadMic ? 'Reconnecting… your keys and mic are released' : 'Reconnecting… your keys are released');
-    void this.retry(this.gen);
+    void this.retry(this.gen, hadMic);
   }
 
-  private async retry(gen: number) {
+  private async retry(gen: number, hadMic = false) {
     while (this.tries < RETRY_MS.length) {
       const i = this.tries++;
       this.state.set('reconnecting');
@@ -290,10 +299,7 @@ export class StreamSession {
       if (!live(info)) continue;
       this.info = info;
       if (i > 0) this.infoAt = performance.now();
-      if (await this.open(info, gen)) {
-        if (gen === this.gen) this.d.notify('Reconnected');
-        return;
-      }
+      if (await this.open(info, gen, hadMic ? 'Reconnected. Your mic is off now' : 'Reconnected')) return;
       if (gen !== this.gen) return;
     }
     this.state.set('failed');
@@ -306,6 +312,7 @@ export class StreamSession {
     this.timer = null;
     if (!c) return;
     this.conn = null;
+    this.picture.set(false);
     c.ours = true;
     c.input?.release();
     c.mic?.stop();
