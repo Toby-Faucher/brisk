@@ -544,11 +544,11 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-:root[data-ui='poster'] .skel {
+:root[data-ui='poster'] .skel .cards {
   gap: 0;
   margin: 24px calc(var(--gut) * -1) 0;
 }
-:root[data-ui='poster'] .skel div {
+:root[data-ui='poster'] .skel .cards div {
   border-radius: 0;
   flex-basis: 152px;
 }

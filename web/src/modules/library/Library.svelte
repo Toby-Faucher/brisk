@@ -238,7 +238,13 @@
         <button class="btn ghost" onclick={() => refreshGames()}>Try again</button>
       </div>
     {:else}
-      <div class="skel" aria-label="Loading games">{#each { length: 7 } as _}<div></div>{/each}</div>
+      <!-- the same boxes the games land in: tag chips, hero, a shelf -->
+      <div class="skel" role="status" aria-label="Loading games">
+        <span class="line"></span>
+        <div class="stage"></div>
+        <span class="line"></span>
+        <div class="cards">{#each { length: 12 } as _}<div></div>{/each}</div>
+      </div>
     {/if}
   {:else if !$games.games.length}
     <div class="empty"><b>No games yet</b><p class="lab">Games you own on Steam show up here.</p></div>
@@ -281,7 +287,10 @@
   .empty { padding: 48px 0; display: grid; gap: 6px; justify-items: center; text-align: center; }
   .empty b { font-size: 16px; }
   .empty .btn { margin-top: 8px; }
-  .skel { display: flex; gap: 14px; overflow: hidden; margin-top: 20px; }
-  .skel div { flex: 0 0 138px; aspect-ratio: 2 / 3; border-radius: 16px; background: linear-gradient(100deg, var(--panel) 40%, var(--panel2) 50%, var(--panel) 60%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+  .skel .line { display: block; width: 220px; height: 18px; margin: 2px 0 24px; border-radius: 9px; background: var(--panel); }
+  .skel .stage { height: 269px; margin-bottom: 20px; border-radius: 24px; background: var(--panel); }
+  .skel .stage + .line { margin-bottom: 18px; width: 160px; }
+  .skel .cards { display: flex; gap: 14px; overflow: hidden; }
+  .skel .cards div { flex: 0 0 138px; aspect-ratio: 2 / 3; border-radius: 16px; background: linear-gradient(100deg, var(--panel) 40%, var(--panel2) 50%, var(--panel) 60%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
   @keyframes shimmer { to { background-position: -150% 0; } }
 </style>
