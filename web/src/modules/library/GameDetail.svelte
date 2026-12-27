@@ -315,6 +315,7 @@
 
         <!-- emulator saves and save states, and how their backups stand; read-only -->
         {#if caps.saves && emuSaves}
+          {@const backup = backupLines(emuSaves)}
           <section class="sec">
             <h3>Saves</h3>
             {#if emuSaves.items.length}
@@ -330,7 +331,7 @@
             {:else}
               <p class="lab">Save states and saves show up here after you play.</p>
             {/if}
-            {#each backupLines(emuSaves) as line (line)}<p class="lab">{line}</p>{/each}
+            {#if backup.length}<p class="lab backup">{#each backup as line (line)}<span>{line}</span>{/each}</p>{/if}
           </section>
         {/if}
 
@@ -422,6 +423,7 @@
   .alist { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
   .alist li { display: flex; gap: 10px; align-items: center; }
   .alist.saves { grid-template-columns: 1fr; }
+  .backup { display: grid; gap: 4px; }
   .alist li.locked :is(img, .ph) { opacity: .4; filter: grayscale(1); }
   .alist li.locked b { color: var(--muted); font-weight: 500; }
   .alist img, .alist .ph { width: 40px; height: 40px; flex: none; border-radius: 6px; background: var(--panel); }
