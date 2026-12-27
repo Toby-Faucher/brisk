@@ -29,6 +29,8 @@
   import { keepShot } from './hostShot';
   import { enterPlay, pageEnv, releaseKeys } from './keylock';
   import { padChord } from './osk';
+  import { SecondWindow } from '../../lib/second';
+  import DsPopout from './DsPopout.svelte';
   import { followPlay, steamNeeds } from './launch';
   import GhostBar from './GhostBar.svelte';
   import LaunchNotice from './LaunchNotice.svelte';
@@ -39,15 +41,17 @@
   // History: 5 s points PUT in the background (never awaited; a failure is dropped).
   const series = new SeriesUploader(api.putSeries);
   const hexBytes = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
+  const second = new SecondWindow(); // a popped-out DS screen; the input of every connection follows it
   const session = new StreamSession({
     api,
     open: (url, hash) => new WebTransport(url, { serverCertificateHashes: [{ algorithm: 'sha-256', value: hexBytes(hash) }] }),
     audioContext: () => new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }),
-    startVideo: (t, c, onDecode) => startVideo(t as WebTransport, c, onDecode),
+    startVideo: (t, c, onDecode) => startVideo(t as WebTransport, c, onDecode, (f) => ds?.picture(f)),
     startAudio: (t, ctx, out, onPacket) => startAudio(t as WebTransport, ctx as AudioContext, workletUrl, out as unknown as AudioNode, onPacket),
     startMic: (t) => startMic(t as WebTransport, micWorkletUrl),
     replaySeconds: () => get(settings).replaySeconds,
-    startInput: (t, c, onpads) => startInput(t as WebTransport, c, onpads, { escToHost: () => kbLocked, padsToPage: () => keysOpen }),
+    startInput: (t, c, onpads) =>
+      startInput(t as WebTransport, c, onpads, { escToHost: () => kbLocked, padsToPage: () => keysOpen, second }),
     canvas: () => {
       const c = document.createElement('canvas');
       c.id = 'video';
@@ -96,6 +100,9 @@
   let kbLocked = false; // Keyboard Lock holds Esc (and LOCK_KEYS): a tap on Esc goes to the game
   let keysOpen = $state(false); // the on-screen keys; the controller drives them while open
   let destroyed = false;
+  let ds = $state<ReturnType<typeof DsPopout>>();
+  let popped = $state(false); // a DS screen is in its own window
+  let dsShown = $state<string | null>(null); // then: which part of the picture this window shows (CSS variables)
   const HINT_KEY = 'brisk.escHint';
   /** True if `key` was already set in localStorage; sets it. Without storage: true (no repeat nagging). */
   function seen(key: string) {
@@ -164,6 +171,7 @@
     if (appid !== null && get(phase) !== 'failed') saver.save(appid, savedBody(r, liveCodec));
   }
 
+  const dsGame = $derived(findGame($games?.games ?? [], appid)?.emulator === 'melonds');
   const gameName = $derived(findGame($games?.games ?? [], appid)?.name ?? 'this game');
   const savedFor = $derived(appid !== null && pick($prefs, findGame($games?.games ?? [], appid) ?? appid) ? gameName : null);
 
@@ -325,6 +333,14 @@
     } else c.click(); // input.ts: the click focuses the canvas and asks for Pointer Lock
   }
 
+  const hotkeys = (win: Window) =>
+    reserveHotkeys(win, () => page === 'session', (k) => {
+      if (k === 'menu') {
+        window.focus(); // the menu is in this window
+        toggleMenu();
+      } else void (k === 'shot' ? shot() : saveReplay());
+    });
+
   // Said once per page load: a lock that failed, so the user knows why Esc frees the mouse.
   let lockWarned = false;
   /** Fullscreen with Keyboard Lock. Inside a click only (Chrome wants a gesture for fullscreen). */
@@ -392,11 +408,8 @@
       cancelAnimationFrame(raf);
       hold = esc.release(performance.now());
     };
-    // Reserved hotkeys, in the capture phase so input.ts (window, bubble phase) never sees them.
-    const unhot = reserveHotkeys(window, () => page === 'session', (k) => {
-      if (k === 'menu') toggleMenu();
-      else void (k === 'shot' ? shot() : saveReplay());
-    });
+    // Reserved hotkeys (the popped-out window gets the same: see hotkeys), in the capture phase so input.ts (window, bubble phase) never sees them.
+    const unhot = hotkeys(window);
     const cap = () => {
       locked = !!document.pointerLockElement;
       captured = locked || document.activeElement?.id === 'video';
@@ -404,7 +417,7 @@
     // A click that captures the stream also goes fullscreen with the keys locked (the click is the
     // gesture Chrome wants). Capture phase: before input.ts asks for Pointer Lock on the same click.
     const captureClick = (e: MouseEvent) => {
-      if ((e.target as Element | null)?.id !== 'video' || document.pointerLockElement || page !== 'session') return;
+      if ((e.target as Element | null)?.id !== 'video' || document.pointerLockElement || page !== 'session' || popped) return;
       if (document.fullscreenElement && kbLocked) return;
       void goFull(false);
     };
@@ -498,7 +511,7 @@
 </script>
 
 <div class="stream" data-state={page === 'session' ? $phase : page}>
-  <div class="stage" bind:this={stage}></div>
+  <div class="stage" class:cut={dsShown} style={dsShown} bind:this={stage}></div>
 
   {#if page === 'session'}
     <GhostBar
@@ -533,7 +546,12 @@
       onmenu={openMenu}
       steamShown={play?.live ? play.steamShown : null}
       onview={view}
+      popped={dsGame && $phase !== 'failed' ? popped : null}
+      onpop={() => ds?.toggle()}
     />
+    {#if dsGame && $phase !== 'failed'}
+      <DsPopout bind:this={ds} {second} {hotkeys} canvas={$canvasEl} hostSize={running?.hostSize} game={gameName} bind:popped bind:shown={dsShown} />
+    {/if}
     <StreamMenu
       bind:open={menuOpen}
       games={$games?.games ?? null}
@@ -613,6 +631,17 @@
   .stage { position: absolute; inset: 0; display: grid; }
   .bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; opacity: .5; }
   .stage :global(canvas) { width: 100%; height: 100%; object-fit: contain; outline: none; display: block; }
+  /* One DS screen is in its own window: the canvas is moved and clipped so that only the other one shows, as large as fits.
+     --fw/--fh: the frame; --x/--y/--w/--h: the part to show (all in frame pixels). */
+  .stage.cut { container-type: size; }
+  .stage.cut :global(canvas) {
+    --k: min(100cqw / var(--w), 100cqh / var(--h));
+    position: absolute; object-fit: fill; touch-action: none;
+    width: calc(var(--fw) * var(--k)); height: calc(var(--fh) * var(--k));
+    left: calc((100cqw - var(--w) * var(--k)) / 2 - var(--x) * var(--k));
+    top: calc((100cqh - var(--h) * var(--k)) / 2 - var(--y) * var(--k));
+    clip-path: inset(calc(var(--y) * var(--k)) calc((var(--fw) - var(--x) - var(--w)) * var(--k)) calc((var(--fh) - var(--y) - var(--h)) * var(--k)) calc(var(--x) * var(--k)));
+  }
   .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
   .pill { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-radius: 999px; font-weight: 500; }
   .card { padding: 22px 24px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 10px; border-radius: var(--r-card); }

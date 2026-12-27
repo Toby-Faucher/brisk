@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use brisk_bridge::input::*;
 use brisk_proto::control::ControlMsg;
-use brisk_proto::input::{InputEvent, encode_input};
+use brisk_proto::input::{ABS_MAX, InputEvent, encode_input};
 use proptest::prelude::*;
 
 /// Droppable events, plus one release per key (vk 1..=254) and button (5), plus a neutral state
@@ -43,6 +43,10 @@ fn browser() -> impl Strategy<Value = (Vec<u8>, InputEvent)> {
                 dx: dx.into(),
                 dy: dy.into()
             }
+        )),
+        (0..=ABS_MAX, 0..=ABS_MAX).prop_map(|(x, y)| (
+            [&[KIND_POINT][..], &x.to_le_bytes(), &y.to_le_bytes()].concat(),
+            InputEvent::MouseMoveAbs { x, y }
         )),
         (1u8..=5, any::<bool>()).prop_map(|(button, down)| (
             vec![KIND_BUTTON, button, down.into()],
@@ -238,7 +242,7 @@ proptest! {
         for (i, o) in ops.into_iter().enumerate() {
             // The key and pad 0 belong to stream 0; other ops touching them are filtered out.
             match &o {
-                Op::Frame(_, f) if (f[0] == KIND_KEY && f[1] == vk) || (f[0] >= KIND_GAMEPAD && f[1] == 0) => continue,
+                Op::Frame(_, f) if (f[0] == KIND_KEY && f[1] == vk) || ([KIND_GAMEPAD, KIND_GAMEPAD_GONE].contains(&f[0]) && f[1] == 0) => continue,
                 Op::EndStream(0) | Op::ReleaseAll => continue,
                 _ => run(&mut q, &mut host, o),
             }

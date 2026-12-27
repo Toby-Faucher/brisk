@@ -8,6 +8,7 @@ pub mod config;
 pub mod controls;
 pub mod desktop;
 pub mod discid;
+pub(crate) mod ds_screens;
 #[cfg(feature = "embed")]
 pub mod embed;
 pub mod emu;

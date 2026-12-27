@@ -13,6 +13,7 @@
 // No deadzone here: Sunshine passes values straight to its virtual pad (virtualhid_input.cpp
 // normalize_axis), like a real pad, and games apply their own.
 import { listener } from './listen';
+import { FOCUS_GRACE_MS, SecondWindow } from './second';
 
 export const KIND_GAMEPAD = 0x15;
 export const KIND_GAMEPAD_GONE = 0x16;
@@ -292,11 +293,23 @@ export interface GamepadEnv {
   caf: (h: number) => void;
   /// True while the page reads the pads itself (the on-screen keys): pads are held at rest.
   held?: () => boolean;
+  /// The page's popped-out window: pads are read while either window has the focus.
+  second?: SecondWindow;
 }
 
 /// Polls pads into `s` until `closed` settles, then detaches them.
-export function attachGamepads(s: GamepadSender, { doc, win, raf, caf, held = () => false }: GamepadEnv, closed: Promise<unknown>) {
-  const focused = () => doc.hasFocus() && doc.visibilityState === 'visible';
+export function attachGamepads(
+  s: GamepadSender,
+  { doc, win, raf, caf, held = () => false, second = new SecondWindow() }: GamepadEnv,
+  closed: Promise<unknown>,
+) {
+  let seen = -Infinity; // when a window last had the focus
+  const focused = () => {
+    const now = performance.now();
+    if (second.focused(doc)) seen = now;
+    // With two windows a moment without focus is a click from one to the other: a held stick stays held.
+    return seen === now || (!!second.now && now - seen < FOCUS_GRACE_MS);
+  };
   const tick = () => (focused() && !held() ? s.poll() : s.release());
   // Chrome clamps timers in a hidden tab, but nothing is polled there anyway.
   const timer = setInterval(tick, POLL_MS);
@@ -308,8 +321,13 @@ export function attachGamepads(s: GamepadSender, { doc, win, raf, caf, held = ()
   frame = raf(loop);
   const gone = new AbortController();
   const on = listener(gone.signal);
-  on(win, 'blur', () => s.release());
-  on(doc, 'visibilitychange', () => doc.visibilityState === 'hidden' && s.release());
+  const away = () => (second.now ? tick() : s.release());
+  on(win, 'blur', away);
+  on(doc, 'visibilitychange', () => doc.visibilityState === 'hidden' && away());
+  second.each(gone.signal, (two, closed2) => {
+    const t = two.win.setInterval(tick, POLL_MS); // the page's own timers are slow while it is covered
+    closed2.addEventListener('abort', () => two.win.clearInterval(t));
+  });
   on(win, 'pagehide', () => s.detachAll());
   on(win, 'gamepaddisconnected', (e) => s.disconnected(e.gamepad.index));
   const stop = () => {

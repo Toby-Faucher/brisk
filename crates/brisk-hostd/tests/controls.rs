@@ -301,6 +301,26 @@ async fn get_shapes_and_fixtures() {
 }
 
 #[tokio::test]
+async fn ds_screen_layout_is_read_from_melonds_config() {
+    let t = rig(false);
+    let u = "/api/emulators/melonds/screens";
+    assert_eq!(t.call("GET", u, false, None).await.0, StatusCode::FORBIDDEN);
+    let (s, v) = t.call("GET", u, true, None).await;
+    assert_eq!(
+        (s, &v["layout"]),
+        (StatusCode::OK, &json!(0)),
+        "no file yet"
+    );
+    let dir = t.dir.path().join("melonds");
+    std::fs::create_dir_all(&dir).unwrap();
+    let toml = "[Instance0.Window0]\nScreenLayout = 2\nScreenGap = 8\n";
+    std::fs::write(dir.join("melonDS.toml"), toml).unwrap();
+    let want = json!({"rotation":0,"gap":8,"layout":2,"sizing":0,"swap":false,
+        "integerScaling":false,"aspectTop":0,"aspectBottom":0});
+    assert_eq!(t.call("GET", u, true, None).await.1, want);
+}
+
+#[tokio::test]
 async fn port_ready_follows_dolphin_ini() {
     let t = rig(false);
     assert_eq!(t.get(GC).await.1["portReady"], false);

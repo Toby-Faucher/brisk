@@ -10,7 +10,7 @@ use libfuzzer_sys::fuzz_target;
 fn event(b: &[u8]) -> Option<InputEvent> {
     let i32_at = |i: usize| Some(i32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
     let i16_at = |i: usize| Some(i16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?));
-    Some(match b.first()? % 5 {
+    Some(match b.first()? % 6 {
         0 => InputEvent::MouseMoveRel {
             dx: i32_at(1)?,
             dy: i32_at(5)?,
@@ -24,6 +24,10 @@ fn event(b: &[u8]) -> Option<InputEvent> {
             vk: *b.get(1)?,
             down: *b.get(2)? & 1 == 1,
             modifiers: *b.get(3)?,
+        },
+        4 => InputEvent::MouseMoveAbs {
+            x: i16_at(1)? as u16,
+            y: i16_at(3)? as u16,
         },
         _ => InputEvent::Gamepad {
             index: *b.get(1)?,

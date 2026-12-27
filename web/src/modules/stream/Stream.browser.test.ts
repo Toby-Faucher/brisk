@@ -1,10 +1,11 @@
 // The Stream page around a game started without Big Picture. The WebTransport goes to a closed port, so no video.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { navigate } from 'astro:transitions/client';
 import { ApiError, api, type PlayInfo, type StreamInfo } from '../../state/api';
 import Toasts from '../../shell/Toasts.svelte';
+import { refreshGames } from '../../state/games';
 import { testGame } from '../../test/game';
 import LaunchNotice from './LaunchNotice.svelte';
 import Stream from './Stream.svelte';
@@ -203,5 +204,96 @@ describe('LaunchNotice', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a DS screen in its own window', () => {
+  const ds = testGame({ id: 'emu:melonds:kart', appid: 77, name: 'Kart DS', running: true, emulator: 'melonds' });
+  const wii = testGame({ id: 'emu:dolphin:golf', appid: 78, name: 'Golf', running: true, emulator: 'dolphin' });
+  const layout = { rotation: 0, gap: 0, layout: 0, sizing: 0, swap: false, integerScaling: false, aspectTop: 0, aspectBottom: 0 };
+  const button = () => page.getByRole('button', { name: 'Pop out a DS screen' });
+  const back = () => page.getByRole('button', { name: 'Put the DS screen back' });
+  // By keyboard: the bar is off the screen until the pointer is at the top edge, or a button in it has the focus.
+  const press = async (b: ReturnType<typeof button>) => {
+    await expect.element(b).toBeInTheDocument();
+    (b.element() as HTMLElement).focus();
+    await userEvent.keyboard('{Enter}');
+  };
+  let screens: MockInstance<typeof api.dsScreens>;
+  let opened: MockInstance<typeof window.open>;
+  const win = () => opened.mock.results.at(-1)?.value as Window;
+  const show = async (game = ds) => {
+    vi.spyOn(api, 'games').mockResolvedValue({ games: [ds, wii], ownedAvailable: true, idScheme: 1 });
+    vi.spyOn(api, 'play').mockResolvedValue(info('running'));
+    vi.spyOn(api, 'stream').mockResolvedValue({ ...live, appid: game.appid, gameId: game.id });
+    await refreshGames(); // the list of the tests above is still in memory
+    return render(Stream);
+  };
+  beforeEach(() => {
+    localStorage.removeItem('brisk.dsPopout');
+    screens = vi.spyOn(api, 'dsScreens').mockResolvedValue(layout);
+    opened = vi.spyOn(window, 'open');
+    // A connection that neither works nor fails: a failed stream offers no pop-out.
+    vi.stubGlobal(
+      'WebTransport',
+      class {
+        ready = new Promise(() => {});
+        closed = new Promise(() => {});
+        close() {}
+      },
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    for (const r of opened.mock.results) (r.value as Window | null)?.close();
+  });
+
+  it('opens it, and puts it back from either window', async () => {
+    const r = await show();
+    await press(button());
+    await expect.element(back()).toBeInTheDocument();
+    expect(win().document.title).toBe('Bottom screen · Kart DS');
+    expect(win().document.querySelector('canvas')).not.toBeNull();
+    await press(back());
+    await expect.poll(() => win().closed).toBe(true);
+
+    await press(button());
+    await expect.element(back()).toBeInTheDocument();
+    const inIt = (label: string) => win().document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+    inIt('Show the top screen here').click();
+    expect(win().document.title).toBe('Top screen · Kart DS');
+    inIt('Put it back').click();
+    await expect.element(button()).toBeInTheDocument();
+    await expect.poll(() => win().closed).toBe(true);
+
+    await press(button()); // the same screen as last time
+    await expect.element(back()).toBeInTheDocument();
+    expect(win().document.title).toBe('Top screen · Kart DS');
+    await r.unmount(); // the stream page goes away
+    await expect.poll(() => win().closed).toBe(true);
+  });
+
+  it('is only offered for a DS game', async () => {
+    await show(wii);
+    await expect.poll(() => vi.mocked(api.play).mock.calls.length).toBeGreaterThan(0);
+    await expect.element(page.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    expect(button().query()).toBeNull();
+    expect(screens).not.toHaveBeenCalled();
+  });
+
+  it('says so when the browser blocks it or melonDS shows the screens in a way it cannot split', async () => {
+    await render(Toasts);
+    opened.mockReturnValue(null);
+    const r = await show();
+    await press(button());
+    await expect.element(page.getByText(/The browser blocked the window/)).toBeInTheDocument();
+    expect(back().query()).toBeNull();
+    await r.unmount();
+    screens.mockResolvedValue({ ...layout, layout: 3 });
+    opened.mockClear();
+    await show();
+    await press(button());
+    await expect.element(page.getByText(/in a way Brisk cannot split/)).toBeInTheDocument();
+    expect(opened).not.toHaveBeenCalled();
   });
 });

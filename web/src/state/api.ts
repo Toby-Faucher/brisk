@@ -246,6 +246,18 @@ export type SessionRec = {
 /** `[t s since started, delay ms, fps, Mbit/s]`, one per 5 s. */
 export type SeriesPoint = [number, number, number, number];
 
+/** GET /api/emulators/melonds/screens: melonDS's own numbers (crates/brisk-hostd/src/ds_screens.rs). */
+export type DsLayout = {
+  rotation: number;
+  gap: number;
+  layout: number;
+  sizing: number;
+  swap: boolean;
+  integerScaling: boolean;
+  aspectTop: number;
+  aspectBottom: number;
+};
+
 /** An emulator controller mapping (GET/PUT/reset /api/emulators/{emulator}/controls/{type}); see docs/plans/2026-10-28-emulator-controls-v2.md. */
 export type ControllerType = 'classic' | 'gamecube' | 'ds' | 'ps3';
 /** The emulator whose config holds each controller type. */
@@ -580,6 +592,8 @@ export const api = {
   emulatorControls: (type: ControllerType) => call<ControlsData>('GET', ctlPath(type)),
   putEmulatorControls: (type: ControllerType, b: ControlsPut) => call<ControlsData>('PUT', ctlPath(type), b),
   resetEmulatorControls: (type: ControllerType) => call<ControlsData>('POST', `${ctlPath(type)}/reset`),
+  /** How melonDS lays out the two DS screens. An old hostd has no such route (404). */
+  dsScreens: () => call<DsLayout>('GET', '/api/emulators/melonds/screens'),
   launchDefaults: () => call<LaunchDefaults>('GET', '/api/launch/defaults'),
   putLaunchDefaults: (b: { rev?: string; allowCustomCommands: boolean; options: LaunchOpts }) =>
     call<LaunchDefaults>('PUT', '/api/launch/defaults', b),

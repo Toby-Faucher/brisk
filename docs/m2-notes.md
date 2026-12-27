@@ -176,6 +176,7 @@ frames `len u8` + `len` bytes of body. The body is `kind u8` + fields, little-en
 | `0x12` button | `button u8 (1 L, 2 M, 3 R, 4 X1, 5 X2), down u8` | mouse button |
 | `0x13` scroll | `amount i16` | vertical wheel, 120 = one notch, positive = up |
 | `0x14` heartbeat | (none) | "something is still held": sent every 250 ms while any key or button is down; never reaches Sunshine |
+| `0x17` point | `x u16, y u16` | absolute place on the host's screen, 0..=32767 on each axis (the stylus while a DS screen is popped out: ui-notes.md); only the newest waiting one is sent |
 
 The stream header is Chrome's (`0x41`, session id). Gamepads (`0x15`, `0x16`) and rumble from the
 bridge (`0x20`, the only thing the bridge writes on this stream) came in M3: docs/controller-notes.md.
@@ -211,7 +212,8 @@ Page (`web/src/lib/input.ts`):
   key's code and how long it was down. If a key sticks in a game and tapping it frees it with no such line in the
   console, the page did send the key-up and the host kept the key (`patches/sunshine/README.md`, patch 0002).
 - Everything held is released (key-ups and button-ups) on window `blur`, canvas `blur` without Pointer Lock, `visibilitychange` to
-  hidden, `pagehide`, Pointer Lock loss, and transport close.
+  hidden, `pagehide`, Pointer Lock loss, and transport close. While a DS screen is in its own window, only once neither window
+  has the focus (ui-notes.md, "Pop out a DS screen").
 
 Bridge (`crates/brisk-bridge/src/input.rs`):
 - Each viewer gets a task that accepts its bidi streams (`wt::Session::accept_bi`, header
