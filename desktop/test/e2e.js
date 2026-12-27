@@ -244,6 +244,29 @@ async function main() {
   check(!!own, "window.open of a Brisk page opens a second window");
   await own?.close();
 
+  // Brisk's own DS pop-out, on the stream page.
+  await page.goto(`${APP}/stream/`);
+  await until(() => page.evaluate(() => document.querySelector('canvas#video')?.width === 1920));
+  await page.mouse.move(960, 300);
+  await page.mouse.move(960, 2, { steps: 8 });
+  await sleep(700);
+  await page.getByRole('button', { name: 'Pop out a DS screen', exact: true }).click();
+  const ds = await find((w) => w.url() === 'about:blank');
+  const drawn = ds && (await until(() => ds.evaluate(() => {
+    const c = document.querySelector('canvas');
+    const lit = c?.width && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 !== 3 && v > 40);
+    return lit ? `${document.title}, ${c.width}x${c.height}` : null;
+  })));
+  check(!!drawn, "Brisk's DS pop-out opens and shows the stream", drawn);
+  const bars = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle().includes('screen') && w.isMenuBarVisible()));
+  info('pop-out windows with a menu bar', bars.filter(Boolean).length);
+  await page.mouse.move(960, 300);
+  await page.mouse.move(960, 2, { steps: 8 });
+  await sleep(700);
+  await page.getByRole('button', { name: 'Put the DS screen back', exact: true }).click();
+  const closed = await until(async () => app.windows().length === 1);
+  check(!!closed, 'and closes again from the main window');
+
   // Links to other sites go to the normal browser (stubbed here), https only.
   await app.evaluate(({ shell }) => {
     globalThis.opened = [];

@@ -34,6 +34,8 @@ from cryptography.x509.oid import NameOID
 ROOT = Path(__file__).resolve().parents[2]
 APP, OTHER, BADTLS, WT = 18480, 18481, 18482, 18483
 TAP_HEADER = 44
+# A DS game, so the Stream page offers its pop-out window.
+DS = {"id": "emu:melonds:test", "appid": 7, "name": "Test DS", "emulator": "melonds", "system": "nds", "source": "emu", "installed": True}
 FRAMES = [p.read_bytes()[TAP_HEADER:] for p in sorted((ROOT / "fixtures/tap").glob("*.bin"))]
 
 
@@ -77,7 +79,8 @@ class Api(SimpleHTTPRequestHandler):
             "state": "live",
             "preset": "balanced",
             "codec": "h264",
-            "appid": None,
+            "appid": DS["appid"],
+            "gameId": DS["id"],
             "wt": f"https://127.0.0.1:{WT}/",
             "hash": self.cert_hash,
             "width": 1920,
@@ -88,7 +91,7 @@ class Api(SimpleHTTPRequestHandler):
         body = {
             "/api/stream": live,
             "/api/host": {"name": "test", "sunshine": "ready", "uptimeS": 1, "path": "direct", "relay": None},
-            "/api/games": {"games": [], "ownedAvailable": False},
+            "/api/games": {"games": [DS], "ownedAvailable": False},
             "/api/prefs": {"prefs": {}},
         }.get(path)
         data = json.dumps(body or {}).encode()
