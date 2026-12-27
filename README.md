@@ -57,7 +57,7 @@ It exists because the existing web clients felt laggy and clunky. Brisk aims at 
 |---|---|
 | **Works today** | Streaming from a Sunshine host in Chrome with video, audio, keyboard, mouse and gamepad (with rumble), clips and replay, session history, a game library with search and per-game quality. |
 | **Steam** | A game panel with store info, achievements, news, friends online, your screenshots, and your own notes and colored tags. |
-| **Emulator games** | Wii and GameCube games through Dolphin, DS games through melonDS, and PS3 games through RPCS3 (new, not yet tried on a real machine): uploads from the browser or a games folder scan, a controller mappings editor, launch options, playtime, a read-only saves list and stream screenshots. |
+| **Emulator games** | Wii and GameCube games through Dolphin, DS games through melonDS, and PS3 games through RPCS3 (new, still being tried on a real machine): uploads from the browser or a games folder scan, a controller mappings editor, launch options, playtime, a read-only saves list and stream screenshots. |
 | **Roblox** | When the [Sober](https://sober.vinegarhq.org) Flatpak is installed on the host, a Roblox card starts it, keeps its windows in place and quits it. |
 | **Art and progress** | SteamGridDB art, GameTDB details, and RetroAchievements progress for emulator games. |
 | **Machine hub** | One page for several streaming machines, with power on and idle shutdown for a Proxmox VM. See [`docs/hosting-runbook.md`](docs/hosting-runbook.md#machine-hub). |
