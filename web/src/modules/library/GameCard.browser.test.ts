@@ -7,6 +7,7 @@ import Cover from './Cover.svelte';
 import GameCard from './GameCard.svelte';
 import { notes } from '../../state/notes';
 import { quitting } from '../../shell/QuitDialog.svelte';
+import { until } from '../../test/frames';
 import { testGame } from '../../test/game';
 
 const game = testGame({ appid: 400, name: 'Portal', installed: false, sizeBytes: 5e9 });
@@ -171,7 +172,8 @@ describe('GameCard with a new hostd game', () => {
     expect(card()).toEqual(['Steam', 'Portal']);
     expect(getComputedStyle(container.querySelector('.letter')!).display).toBe('none');
     await rerender({ game: { ...game, cover: 'data:image/png;base64,AAAA' } });
-    await expect.poll(card).toEqual(['Steam', 'Portal']);
+    await until(() => !!card()[0]); // the broken picture is drawn first (lazy), then refused
+    expect(card()).toEqual(['Steam', 'Portal']);
   });
 
   it('a cover as small as in a list shows the first letter, not a title nobody can read', async () => {
