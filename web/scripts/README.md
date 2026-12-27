@@ -14,7 +14,7 @@ they mock `/api`, so no hostd is needed. Screenshots go to `$OUT`. Details and r
 
 | Script | Checks | Run when |
 |---|---|---|
-| `ui-smoke.mjs` (`npm run smoke`) | Real hostd on fixtures + fake bridge, every main view, restart dialog, Ctrl+K, a launch to `live`, axe on each view. Needs `target/release/brisk-hostd` (or `BRISK_HOSTD`) and port 8443 free (exit 3 = skipped). | Before merging UI or hostd API changes. |
+| `ui-smoke.mjs` (`npm run smoke`) | Real hostd on fixtures + fake bridge, every main view, restart dialog, Ctrl+K, a launch to `live`, axe on each view. Needs `target/release/brisk-hostd` (or `BRISK_HOSTD`), `openssl` and port 8443 free (exit 3 = skipped). No internet needed. | Before merging UI or hostd API changes. |
 | `axe-check.mjs` | axe-core WCAG A/AA on all views against preview (port 4424). Same rules as the smoke, no hostd. `UI=<style id>` runs it under one UI style, `UI=bento MODE=dark` under Bento Dark. | Any markup or colour change; use it when 8443 is taken. |
 | `mode-check.mjs` | Light and dark (Bento): the saved mode on first paint with app scripts held back, no other ground across page changes and reload, Match my computer live, Alt+U (preview, port 4495). | Changes to `themes/apply.ts`, `themes/head.ts`, `shell/Layout.astro` or the mode setting. |
 | `axe.mjs` | Helper, not a command: the shared axe pass and its `EXCEPTIONS` list. Imported by the checks marked axe below. | Edit when an axe exception is justified. |

@@ -1,17 +1,20 @@
 // UI smoke test: hostd (fixtures + fake bridge + mock Steam API, sentinel key) serving web/dist,
 // driven by headless Chrome. Needs 127.0.0.1:8443 free (hostd binds it and checks Host against it; both are fixed in
-// code) and a built web/dist. Exit codes: 0 pass, 1 fail, 3 skipped because 8443 is taken (the live hostd service;
+// code), a built web/dist and openssl on PATH (hostd makes the bridge's certificate with it). Exit codes: 0 pass, 1 fail, 3 skipped because 8443 is taken (the live hostd service;
 // BRISK_SMOKE_ALLOW_SKIP=1 turns a skip into exit 0). The axe rules it applies are also checked without hostd by
 // scripts/axe-check.mjs.
 //   node scripts/ui-smoke.mjs        (env: BRISK_HOSTD=path to brisk-hostd, BRISK_CHROMIUM=chrome-headless-shell)
+// hostd gets none of the caller's Brisk settings, home folder or desktop session, so a run from a shell, a service or
+// an agent behaves the same and never touches a real config or screen. Steam's art CDN is stood in for: no internet needed.
 // It cannot prove video: a real WebTransport connect fails against the fake bridge, so the Stream
 // page is only checked for degrading to its reconnecting/failed state without page errors.
 import { chromium } from 'playwright-core';
 import { exe } from './browser.mjs';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { axe } from './axe.mjs';
@@ -30,13 +33,20 @@ if (!free) {
   process.exit(code);
 }
 
+if (spawnSync('openssl', ['version']).status !== 0) {
+  console.log('SMOKE FAIL: openssl is not on PATH; hostd needs it for the stream certificate. Add it to PATH and run again.');
+  process.exit(1);
+}
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FIX = `${root}/crates/brisk-hostd/tests/fixtures`;
-const OUT = '/tmp/ui-smoke-shots';
+const OUT = `${os.tmpdir()}/ui-smoke-shots-${process.getuid()}`; // per user: another user's folder is not writable
 const hostd = process.env.BRISK_HOSTD ?? `${root}/target/release/brisk-hostd`;
 const KEY = 'SMOKE-SENTINEL-KEY-0123456789';
 const TOTAL = 139;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// What every cover, hero and logo on Steam's CDN is answered with: one pixel.
+const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 fs.mkdirSync(OUT, { recursive: true });
 const work = fs.mkdtempSync(`${OUT}/work-`);
@@ -65,16 +75,45 @@ w('bridge.sh', `#!/bin/sh\nFAKE_BRIDGE_LOG='${work}/bridge.log' exec '${FIX}/fak
 const results = [];
 const check = (name, ok, extra = '') => (results.push(ok), console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${extra ? ` (${extra})` : ''}`));
 let child, browser;
+// axe reads colours as they are drawn, so text that is still fading in reads as low contrast. Wait until no animation
+// with an end is running and no opacity has changed for a moment (that covers the tweens done in JavaScript).
+const settled = async (page) => {
+  let last = null;
+  for (let i = 0; i < 100; i++) {
+    const now = await page.evaluate(() => {
+      const timed = document.getAnimations().filter((a) => a.playState === 'running' && a.timeline === document.timeline);
+      const loops = new Set(timed.filter((a) => a.effect.getComputedTiming().endTime === Infinity).map((a) => a.effect.target));
+      if (timed.some((a) => !loops.has(a.effect.target))) return null;
+      return [...document.querySelectorAll('body *')].map((e) => (loops.has(e) ? '' : getComputedStyle(e).opacity)).join();
+    });
+    if (now !== null && now === last) return;
+    last = now;
+    await sleep(100);
+  }
+  throw new Error('the page never stopped fading');
+};
+// Until the islands are hydrated a click or a key press does nothing.
+const hydrated = (page) => page.waitForFunction(() => !document.querySelector('astro-island[ssr]'));
+const go = async (page, url) => (await page.goto(url), await hydrated(page));
 const a11y = async (page, name) => {
+  await settled(page);
   const bad = await axe(page);
   check(`axe (WCAG A/AA, serious+critical): ${name}`, bad.length === 0, bad.join('; '));
 };
 const shot = async (page, n) => (await page.screenshot({ path: `${OUT}/${n}.png` }), console.log(`screenshot ${OUT}/${n}.png`));
 
 try {
+  // Not the caller's: BRISK_* settings, INVOCATION_ID (under systemd hostd keeps the secret out of its page line, so
+  // every page is 403) and the desktop session (a stream start could change the size of a real screen).
+  const own = Object.entries(process.env).filter(
+    ([k]) => !/^(BRISK_|XDG_(CONFIG|DATA)_HOME$|INVOCATION_ID$|SWAYSOCK$|WAYLAND_DISPLAY$)/.test(k),
+  );
+  fs.mkdirSync(`${work}/home`);
   child = spawn(hostd, [`${root}/web/dist`], {
     env: {
-      ...process.env,
+      ...Object.fromEntries(own),
+      HOME: `${work}/home`,
+      BRISK_OUTPUT_MODE: 'off',
       PATH: `${work}/bin:${process.env.PATH}`,
       BRISK_STEAM_DIR: `${work}/steam`,
       BRISK_STEAM_KEY_FILE: `${work}/key`,
@@ -106,13 +145,21 @@ try {
       return g.call(this, t, ...a);
     };
   });
+  await ctx.route('https://cdn.cloudflare.steamstatic.com/**', (r) => r.fulfill({ contentType: 'image/png', body: PIXEL }));
   const page = await ctx.newPage();
   const errs = [];
-  page.on('console', (m) => m.type() === 'error' && errs.push(`console: ${m.text()}`));
+  // This hostd is a single host (no machines file), and says so by answering /api/machines with 404. The page asks
+  // once per load and Chrome logs the status. Only that one answer is expected; it is checked below.
+  const singleHost = (m) => m.text().includes('status of 404') && new URL(m.location().url).pathname === '/api/machines';
+  page.on('console', (m) => {
+    if (m.type() !== 'error' || singleHost(m)) return;
+    const from = m.location().url;
+    errs.push(`console: ${m.text()}${from ? ` [${new URL(from).pathname}]` : ''}`);
+  });
   page.on('pageerror', (e) => errs.push(`pageerror: ${e}`));
   const take = () => errs.splice(0);
 
-  await page.goto(pageUrl);
+  await go(page, pageUrl);
   for (const [name, p] of [
     ['home', '/'],
     ['library', '/library'],
@@ -120,10 +167,11 @@ try {
     ['history', '/history'],
     ['settings', '/settings'],
   ]) {
-    if (p !== '/') await page.goto(new URL(p, pageUrl).href);
+    if (p !== '/') await go(page, new URL(p, pageUrl).href);
     await page.waitForLoadState('networkidle');
     await sleep(500);
-    check(`${name} loads without console/page errors`, take().length === 0, errs.join('; '));
+    const raised = take();
+    check(`${name} loads without console/page errors`, raised.length === 0, raised.join('; '));
     if (p === '/library') {
       await page.waitForSelector('button.g');
       const cards = await page.locator('button.g').count();
@@ -132,29 +180,39 @@ try {
     await a11y(page, name);
     await shot(page, name);
   }
+  const hub = await page.evaluate(async (sec) => (await fetch('/api/machines', { headers: { 'x-brisk-secret': sec } })).status, secret);
+  check('GET /api/machines is 404 on a single host', hub === 404, String(hub));
   for (const tab of ['streaming', 'controller', 'about']) {
     await page.goto(new URL(`/settings#${tab}`, pageUrl).href);
     await sleep(500);
     await a11y(page, `settings #${tab}`);
   }
-  await page.goto(new URL('/machines', pageUrl).href);
+  await go(page, new URL('/machines', pageUrl).href);
   await page.getByRole('button', { name: 'Restart Sunshine' }).click();
   await page.getByRole('dialog').waitFor();
   await a11y(page, 'restart dialog open');
   await page.keyboard.press('Escape');
 
   // Command menu
-  await page.goto(new URL('/library', pageUrl).href);
+  await go(page, new URL('/library', pageUrl).href);
   await page.waitForSelector('button.g');
   await page.keyboard.press('Control+k');
   await page.getByPlaceholder('Do something…').fill('portal 2');
-  check('Ctrl+K finds a game by name', await page.getByText('Launch Portal 2').first().isVisible());
+  const found = await page
+    .getByText('Launch Portal 2')
+    .first()
+    .waitFor()
+    .then(
+      () => true,
+      () => false,
+    );
+  check('Ctrl+K finds a game by name', found);
   await a11y(page, 'command menu open');
   await shot(page, 'command-menu');
   await page.keyboard.press('Escape');
 
   // Accent persists across reload
-  await page.goto(new URL('/settings', pageUrl).href);
+  await go(page, new URL('/settings', pageUrl).href);
   await page.getByRole('radio', { name: 'pink' }).click();
   await page.reload();
   const accent = await page.evaluate(() => document.documentElement.dataset.accent);
@@ -168,7 +226,7 @@ try {
 
   // Launch Portal 2 from the Library: its card opens the detail panel, Play is in there (fake bridge: no video,
   // WebTransport will fail). The mock answers the Store with 403, so the panel shows "No store details".
-  await page.goto(new URL('/library', pageUrl).href);
+  await go(page, new URL('/library', pageUrl).href);
   await page
     .getByRole('button', { name: /^Portal 2 / })
     .first()
@@ -222,7 +280,8 @@ try {
   await shot(page, 'stream-degraded');
   if (degraded) await a11y(page, 'stream degraded');
   check('stream degrades to the failed state (no real video to connect to)', degraded);
-  check('stream page raised no page errors', take().filter((e) => e.startsWith('pageerror')).length === 0, errs.join('; '));
+  const thrown = take().filter((e) => e.startsWith('pageerror'));
+  check('stream page raised no page errors', thrown.length === 0, thrown.join('; '));
 
   // Stream page (fresh load): no smoke canvas, no WebGL context
   await page.goto(new URL('/stream', pageUrl).href);
