@@ -253,10 +253,14 @@ mod tests {
         let mut cmd = Command::new("sleep");
         cmd.arg("5");
         let mut mic = MicOut::new(cmd);
-        let start = Instant::now();
+        // The writer gets no turn in this loop, and `push` is not async: it returns from all
+        // 1000 only because none of them waits for room.
         for _ in 0..1000 {
             mic.push(&[0; 960]);
         }
-        assert!(start.elapsed() < Duration::from_millis(100));
+        let State::Running(tx, _) = &mic.state else {
+            panic!("the child did not start");
+        };
+        assert_eq!((tx.capacity(), tx.max_capacity()), (0, QUEUE));
     }
 }

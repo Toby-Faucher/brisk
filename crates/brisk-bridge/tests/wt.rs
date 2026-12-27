@@ -19,6 +19,13 @@ fn closed_by_server(e: &Result<quinn::ConnectionError, tokio::time::error::Elaps
     matches!(e, Ok(quinn::ConnectionError::ApplicationClosed(c)) if c.error_code == 0x101u32.into())
 }
 
+/// Closed by the server before it had the QUIC handshake confirmed: its reason arrives as a bare
+/// transport error then (RFC 9000 10.2.3).
+fn closed_in_handshake(e: &Result<quinn::ConnectionError, tokio::time::error::Elapsed>) -> bool {
+    let early = quinn::TransportErrorCode::APPLICATION_ERROR;
+    matches!(e, Ok(quinn::ConnectionError::ConnectionClosed(c)) if c.error_code == early)
+}
+
 #[tokio::test]
 async fn right_token_gets_a_session_and_its_streams() {
     let (ep, _d) = server();
@@ -80,11 +87,18 @@ async fn handshake_timeout_closes_the_connection() {
     let cli = async {
         let (_ep, c) = connect(ep.local_addr().unwrap()).await;
         // QUIC is up but no CONNECT ever comes; keep-alives would hold this open forever.
-        timeout(SECS2, c.unwrap().closed()).await
+        match c {
+            Ok(c) => timeout(SECS2, c.closed()).await,
+            Err(e) => Ok(e),
+        }
     };
     let (srv, closed) = tokio::join!(serve_one(&ep, &acc), cli);
     assert!(matches!(srv, Err(wt::Error::Refused(_))));
-    assert!(closed_by_server(&closed), "{closed:?}");
+    // The deadline covers the QUIC handshake too, and a busy machine can spend it there.
+    assert!(
+        closed_by_server(&closed) || closed_in_handshake(&closed),
+        "{closed:?}"
+    );
 }
 
 #[tokio::test]

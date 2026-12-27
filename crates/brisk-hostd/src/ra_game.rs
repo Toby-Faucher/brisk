@@ -296,7 +296,16 @@ mod tests {
             0o600
         );
         std::fs::write(&c, "{{{").unwrap();
-        assert_eq!(hash_for(d, &f).unwrap(), b);
+        // Worked out again, so its clock stamp may be a second later than `b`'s.
+        let again = hash_for(d, &f).unwrap();
+        let computed_at = b.computed_at;
+        assert_eq!(
+            HashInfo {
+                computed_at,
+                ..again
+            },
+            b
+        );
     }
 
     #[test]
