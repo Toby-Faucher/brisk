@@ -206,7 +206,10 @@ describe('a controller on the pages', () => {
     await expect.poll(() => document.querySelectorAll('[data-shelf="Installed"] .g').length).toBeGreaterThan(5);
     const row = document.querySelector('[data-shelf="Installed"] .row')!;
     row.scrollLeft = 1500;
-    await wait(100);
+    // The cards for the new place are mounted once a frame has drawn, which on a loaded machine takes a while.
+    const first = () => row.querySelector('.g .name')?.textContent;
+    await until(() => first() !== 'Here 0');
+    expect(first()).not.toBe('Here 0');
     document.querySelector<HTMLElement>('.hero .btn')!.focus();
     await tap(PAD.RB);
     expect(at().closest('[data-shelf="Installed"]')).not.toBeNull();
