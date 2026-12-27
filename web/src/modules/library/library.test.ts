@@ -26,6 +26,11 @@ const DAY = 86_400;
 const g = (appid: number, name: string, o: Partial<Game> = {}): Game => testGame({ appid, name, installed: false, ...o });
 
 describe('library', () => {
+  it('shelves_put_the_running_game_first_and_keep_the_rest_in_order', () => {
+    const l = [g(1, 'a', { installed: true }), g(2, 'b', { installed: true }), g(3, 'c', { installed: true, running: true })];
+    expect(shelves(l).installed.map((x) => x.appid)).toEqual([3, 1, 2]);
+  });
+
   it('updateLabel_names_the_state', () => {
     expect(updateLabel(g(1, 'a', { update: 'needed' }))).toBe('Update needed');
     expect(updateLabel(g(1, 'a', { update: 'running' }))).toBe('Updating…');

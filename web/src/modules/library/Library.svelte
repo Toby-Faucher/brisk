@@ -159,7 +159,7 @@
 
   onMount(() => {
     readParams();
-    const offGames = watchGames();
+    const offGames = watchGames(window, back ? 2000 : undefined); // back from a game: what runs and what was played has changed
     const offPrefs = watchPrefs();
     const offNotes = watchNotes();
     const offRemap = watchRemap();

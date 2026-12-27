@@ -20,7 +20,7 @@
   const tagNames = $derived(all.map((t) => t.name).join(', '));
   const size = $derived(fmtSize(game.sizeBytes));
   const played = $derived(game.lastPlayed ? `Played ${fmtAgo(game.lastPlayed * 1000)}` : 'Ready to play');
-  const sub = $derived(showFortnight && game.playtime2wkMin > 0 ? fmtFortnight(game.playtime2wkMin) : game.installed ? played : size ? `Not installed · ${size}` : 'Not installed');
+  const sub = $derived(game.running ? 'Running now' : showFortnight && game.playtime2wkMin > 0 ? fmtFortnight(game.playtime2wkMin) : game.installed ? played : size ? `Not installed · ${size}` : 'Not installed');
   const upd = $derived(updateLabel(game));
   const label = $derived(
     (game.installed ? (game.running ? `${game.name}, running on the host` : `${game.name}, ${played.toLowerCase()}`) : `${game.name}, not installed${size ? `, ${size}` : ''}`) +
@@ -33,13 +33,14 @@
   );
 </script>
 
-<div class="wrap" data-gid={gameKey(game)}>
+<div class="wrap" class:running={game.running} data-gid={gameKey(game)}>
   <!-- opens the detail panel (GameDetail); Play and Install live there -->
   <button class="g" class:off={!game.installed} aria-haspopup="dialog" onclick={() => onpick(game)} aria-label={label}>
     <Cover {game}>
-      <span class="badge" class:off={!game.installed} class:run={game.running}><i></i>{badgeLabel(game)}</span>
+      <!-- only what stands out: installed is the normal case and says nothing -->
+      {#if game.running || !game.installed}<span class="badge" class:off={!game.installed} class:run={game.running}><i></i>{badgeLabel(game)}</span>{/if}
       {#if saved || upd || game.updated || all.length || hasNote}
-        <div class="chips">
+        <div class="chips" class:top={game.installed && !game.running}>
           {#if saved}<span class="pchip">{prefsChip(saved)}</span><Tip label="Saved quality for this game" />{/if}
           {#if upd}<span class="uchip need" aria-hidden="true">{upd}</span>{/if}
           {#if game.updated}<span class="uchip" aria-hidden="true">Updated</span>{/if}
@@ -80,8 +81,12 @@
   .badge { position: absolute; left: 10px; top: 10px; z-index: 2; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: #0009; backdrop-filter: blur(6px); display: flex; gap: 6px; align-items: center; }
   .badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
   .badge.off i { background: var(--muted); }
-  .badge.run i { background: var(--accent); }
+  .badge.run { color: #fff; background: color-mix(in srgb, var(--accent) 60%, #000); }
+  .badge.run i { background: #fff; }
+  .running :global(.cover) { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--accent); }
+  .running .sub { color: var(--fg); font-weight: 600; }
   .chips { position: absolute; left: 10px; top: 36px; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .chips.top { top: 10px; }
   .pchip { font-size: 10.5px; padding: 2px 8px; border-radius: 999px; color: #fff; background: #000c; backdrop-filter: blur(6px); white-space: nowrap; }
   .uchip { font-size: 10.5px; padding: 2px 8px; border-radius: 999px; color: #fff; background: color-mix(in srgb, var(--accent) 80%, #000); white-space: nowrap; }
   .uchip.need { background: #b45309; }

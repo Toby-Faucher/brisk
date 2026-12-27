@@ -34,14 +34,14 @@ export async function refreshGames({ force = false }: { force?: boolean } = {}):
   return !!g;
 }
 
-const stale = () => Date.now() - fetchedAt >= 60_000;
+const stale = (age = 60_000) => Date.now() - fetchedAt >= age;
 
-/** Fetch if never fetched (or older than a minute), then again on window focus at most once a minute. */
-export function watchGames(win: EventTarget = window): () => void {
+/** Fetch if never fetched (or older than `age`, a minute), then again on window focus at most once a minute. */
+export function watchGames(win: EventTarget = window, age?: number): () => void {
   const onFocus = () => {
     if (stale()) void refreshGames();
   };
-  onFocus();
+  if (stale(age)) void refreshGames();
   win.addEventListener('focus', onFocus);
   return () => win.removeEventListener('focus', onFocus);
 }
