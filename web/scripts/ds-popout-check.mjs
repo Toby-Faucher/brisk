@@ -147,6 +147,7 @@ function fake({ W, H, MENU, K, X0, topY, botY }) {
   };
 }
 
+let quit = () => browser.close();
 /** Chromium as a person would start it: Playwright's own launch makes every page count as focused and turns off the
  *  slowing of covered windows, which are the two things to check here. */
 async function plainBrowser() {
@@ -159,10 +160,13 @@ async function plainBrowser() {
     '--no-default-browser-check',
   ];
   const child = spawn(exe, [...args, 'about:blank'], { stdio: 'ignore' });
-  process.on('exit', () => {
+  quit = async () => {
+    const ended = new Promise((r) => child.once('exit', r));
+    await (await browser.newBrowserCDPSession()).send('Browser.close').catch(() => {});
+    await Promise.race([ended, sleep(3000)]);
     child.kill('SIGKILL');
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  };
   const file = path.join(dir, 'DevToolsActivePort');
   for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(100);
   await sleep(200);
@@ -479,7 +483,7 @@ try {
   fails++;
   console.log('FAIL', e);
 } finally {
-  await browser.close();
+  await quit();
 }
 console.log(fails ? `${fails} failed` : 'all passed', `· screenshots in ${OUT}`);
 process.exit(fails ? 1 : 0);
