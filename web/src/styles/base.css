@@ -29,11 +29,15 @@ h4 {
   margin: 0;
   font-weight: 600;
 }
-/* data-pad: a controller moves the focus (modules/library/nav.ts), so the ring shows whatever was used before */
+/* data-pad: a controller moves the focus (lib/padnav.ts), so the ring shows whatever was used before */
 :focus-visible,
 [data-pad] :focus {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+/* what a controller goes to stops clear of the dock and of the edge */
+[data-pad] main :is(a, button, input) {
+  scroll-margin-block: 80px 120px;
 }
 [hidden] {
   display: none !important;

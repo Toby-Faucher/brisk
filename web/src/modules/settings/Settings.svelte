@@ -20,7 +20,7 @@
   import DesktopToggle from './DesktopToggle.svelte';
   import LaunchTab from './LaunchTab.svelte';
   import NotesBackup from './NotesBackup.svelte';
-  import { TABS, TAB_KEY, emulatorHash, emulatorRoute, hashFor, initialTab, parseHash, redirectOf, subOf, type Tab } from './tabs';
+  import { PADS, TABS, TAB_KEY, emulatorHash, emulatorRoute, hashFor, initialTab, parseHash, redirectOf, subOf, type Tab } from './tabs';
 
   const PRESETS: Exclude<Preset, 'custom'>[] = ['auto', 'fast', 'balanced', 'crisp'];
   const set = (p: Partial<Settings>) => settings.update((s) => ({ ...s, ...p }));
@@ -108,12 +108,13 @@
 </script>
 
 <div class="top reveal"><h2>Settings</h2></div>
-<div class="st" class:live>
+<!-- the two tabs that read the controller themselves (`data-own-pad`): it cannot move the page there, so it does not go in either -->
+<div class="st" class:live data-own-pad={PADS.includes(tab) ? '' : undefined}>
   <!-- `live` turns on the panel fade only after a user tab change, so first load animates once (page-in) -->
 
   <Tabs.Root value={tab} onValueChange={(v) => show(v as Tab)}>
     <Tabs.List class="strip" aria-label="Settings sections" bind:ref={list}>
-      {#each TABS as t (t)}<Tabs.Trigger value={t} class="tab">{LABEL[t]}</Tabs.Trigger>{/each}
+      {#each TABS as t (t)}<Tabs.Trigger value={t} class="tab" data-nopad={PADS.includes(t) ? '' : undefined}>{LABEL[t]}</Tabs.Trigger>{/each}
       <span class="ind" style:transform="translateX({ind.x}px)" style:width="{ind.w}px" aria-hidden="true"></span>
     </Tabs.List>
 

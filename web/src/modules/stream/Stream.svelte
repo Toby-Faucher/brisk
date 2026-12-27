@@ -29,7 +29,7 @@
   import { keepShot } from './hostShot';
   import { enterPlay, pageEnv, releaseKeys } from './keylock';
   import { padChord } from './osk';
-  import { anyPressed, padNav } from './padnav';
+  import { anyPressed, padNav } from '../../lib/padnav';
   import { SecondWindow } from '../../lib/second';
   import DsPopout from './DsPopout.svelte';
   import { followPlay, steamNeeds } from './launch';

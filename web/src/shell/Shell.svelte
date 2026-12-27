@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { pageSwap } from '../ui/motion-base';
   import { enterWhenHydrated } from './reveal';
+  import { pageNav } from './pageNav';
   import { settings } from '../state/settings';
   import { denied } from '../state/api';
   import { hub, selectedMachine, startMachines, powerMachine } from '../state/machines';
@@ -16,16 +17,18 @@
   import QuitDialog from './QuitDialog.svelte';
 
   let { path, children }: { path: string; children?: Snippet } = $props();
+  const onStream = $derived(/^\/stream/.test(path)); // there the keyboard and the controller are the game's
   $effect(() => bindAccent(settings, document.documentElement));
   $effect(() => bindUi(settings, document.documentElement));
   $effect(() => bindMode(settings, document.documentElement, matchMedia(DARK_QUERY)));
   // Alt+U / Alt+Shift+U flips through the UI styles without opening Settings.
   function cycleUi(e: KeyboardEvent) {
-    if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyU' || /^\/stream/.test(path)) return; // /stream owns the keyboard
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyU' || onStream) return; // /stream owns the keyboard
     e.preventDefault();
     settings.update((s) => ({ ...s, ui: nextUi(s.ui, e.shiftKey ? -1 : 1) }));
   }
   onMount(() => (enterWhenHydrated(), startMachines())); // startMachines returns its cleanup
+  onMount(() => (onStream ? undefined : pageNav()));
   // A changed machine (Use, host pill, Ctrl+K) dips the page while its data reloads; the first selection and a remount don't.
   let main: HTMLElement | undefined = $state();
   let seen: string | null = null;
@@ -41,7 +44,7 @@
 <svelte:window onkeydown={cycleUi} />
 <div class="app">
   <Sidebar {path} />
-  <main bind:this={main} class:page-in={!/^\/stream/.test(path)}>
+  <main bind:this={main} class:page-in={!onStream}>
     {#if $denied}
       <section class="denied" role="alert">
         <h1>This host doesn't know this browser</h1>
