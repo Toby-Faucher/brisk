@@ -191,7 +191,7 @@ pub(super) async fn game_local(
     }
 }
 
-/// Saves and save states of an emulator game, read-only. 404 for Steam games and games without the
+/// Saves and save states of an emulator game and what is backed up of them, read-only. 404 for Steam games and games without the
 /// `saves` cap; a missing user dir is a 200 with `available: false`.
 pub(super) async fn game_saves(
     State(s): State<Arc<AppState>>,
@@ -205,56 +205,27 @@ pub(super) async fn game_saves(
         return err(StatusCode::NOT_FOUND, "no saves for this game");
     }
     let recs = s.records();
-    let rec = crate::emu::find(&recs, &g.id);
-    let melon = rec
-        .filter(|r| r.emulator == "melonds")
-        .map(|r| (r.file.clone(), s.cfg.melonds_dir.clone()));
-    // A PS3 game's serial is its id (or the alias a later scan added).
-    let ps3 = rec.filter(|r| r.emulator == "rpcs3").map(|r| {
-        let serial = std::iter::once(&r.id)
-            .chain(&r.aliases)
-            .filter_map(|i| i.emu_parts())
-            .map(|(_, tail)| tail)
-            .find(|t| t.len() == 9 && t.bytes().all(|b| b.is_ascii_alphanumeric()))
-            .unwrap_or_default()
-            .to_string();
-        (serial, s.cfg.rpcs3_dir.clone())
-    });
-    let ps2 = rec.filter(|r| r.emulator == "pcsx2").map(|r| {
-        let serial = std::iter::once(&r.id)
-            .chain(&r.aliases)
-            .filter_map(|i| i.emu_parts())
-            .map(|(_, tail)| tail)
-            .find(|t| crate::ps2::is_serial(t))
-            .unwrap_or_default()
-            .to_string();
-        (serial, s.cfg.pcsx2_dir.clone())
-    });
-    let user_dir = match (&melon, &ps3, &ps2) {
-        (Some(_), ..) => "melonDS save folder",
-        (_, Some(_), _) => "RPCS3 config folder",
-        (.., Some(_)) => "PCSX2 config folder",
-        _ => "Dolphin user folder",
+    let Some(rec) = crate::emu::find(&recs, &g.id).cloned() else {
+        return err(StatusCode::NOT_FOUND, "unknown game");
     };
-    let (disc, system) = (
-        rec.and_then(crate::emu::disc_id_of),
-        g.system.clone().unwrap_or_default(),
-    );
-    let dir = s.cfg.dolphin_user_dir.clone();
-    let found = tokio::task::spawn_blocking(move || match (melon, ps3, ps2) {
-        (Some((rom, cfg)), ..) => crate::saves::list_melonds(&rom, &cfg),
-        (_, Some((serial, cfg)), _) => crate::saves::list_ps3(&cfg, &serial),
-        (.., Some((serial, cfg))) => crate::saves::list_ps2(&cfg, &serial),
-        _ => disc.map_or(Some(vec![]), |d| crate::saves::list(&dir, &d, &system)),
+    let user_dir = crate::saves::folder_name(&rec.emulator);
+    let found = blocking(&s, move |s| {
+        let items = crate::saves::find(&s.cfg, &rec);
+        (items, s.save_backups.status(rec.id.as_str()))
     })
     .await;
-    let Ok(found) = found else {
-        return err(StatusCode::INTERNAL_SERVER_ERROR, "listing failed");
+    let (found, backups) = match found {
+        Ok(f) => f,
+        Err(r) => return r,
     };
+    let available = found.is_some();
+    let mut items = found.unwrap_or_default();
+    items.truncate(crate::saves::MAX_ITEMS);
     let body = serde_json::json!({
-        "available": found.is_some(),
+        "available": available,
         "userDir": user_dir,
-        "items": found.unwrap_or_default(),
+        "items": items,
+        "backups": backups,
     });
     ([(header::CACHE_CONTROL, "no-store")], axum::Json(body)).into_response()
 }

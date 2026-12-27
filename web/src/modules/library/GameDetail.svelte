@@ -4,7 +4,7 @@
   // and saves, achievements, news, stream history). Under 760 px it is one scrolling column.
   import { Dialog } from 'bits-ui';
   import { api, type Game, type GameInfo, type Achievements, type RaAnswer, type News, type GameLocal, type GameSaves } from '../../state/api';
-  import { savesLine, saveRow } from './library';
+  import { backupLines, savesLine, saveRow } from './library';
   import { gameCaps, gameKey } from '../../state/gameId';
   import { raView, TITLE_NOTE, VIEW_ONLY_NOTE, startPoll, REFRESH_COOLDOWN_MS } from '../../state/ra';
   import { toast, toastError } from '../../shell/Toasts.svelte';
@@ -313,7 +313,7 @@
           </section>
         {/if}
 
-        <!-- emulator saves and save states, read-only -->
+        <!-- emulator saves and save states, and how their backups stand; read-only -->
         {#if caps.saves && emuSaves}
           <section class="sec">
             <h3>Saves</h3>
@@ -330,6 +330,7 @@
             {:else}
               <p class="lab">Save states and saves show up here after you play.</p>
             {/if}
+            {#each backupLines(emuSaves) as line (line)}<p class="lab">{line}</p>{/each}
           </section>
         {/if}
 
