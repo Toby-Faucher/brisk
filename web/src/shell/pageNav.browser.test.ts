@@ -79,6 +79,7 @@ beforeEach(async () => {
   vi.spyOn(api, 'machines').mockResolvedValue({ machines: [machine('den', 'unreachable'), machine('attic', 'off')] });
 });
 afterEach(() => {
+  localStorage.clear(); // the next test file starts with the settings of a new browser
   history.replaceState(null, '', location.pathname);
   vi.restoreAllMocks();
 });
@@ -145,6 +146,7 @@ describe('a controller on the pages', () => {
   it('Machines: from card to card, down to its buttons, and B closes the details', async () => {
     await render(ShellHarness, { props: { path: '/machines', page: Machines } });
     await expect.element(page.getByRole('button', { name: 'Open attic details' })).toBeInTheDocument();
+    await userEvent.hover(document.querySelector('.card.hc h4')!); // a card under the mouse is lifted: still the same row
     await tap(PAD.DOWN);
     expect(name()).toBe('Open den details');
     await tap(PAD.RIGHT);

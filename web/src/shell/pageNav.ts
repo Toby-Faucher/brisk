@@ -26,13 +26,10 @@ const focused = () => {
 };
 const next = (at: HTMLElement, els: HTMLElement[], dir: Dir): HTMLElement | undefined => {
   const rest = els.filter((e) => e !== at);
-  return rest[
-    nextBox(
-      at.getBoundingClientRect(),
-      rest.map((e) => e.getBoundingClientRect()),
-      dir,
-    )
-  ];
+  // A machine card's button is one hidden pixel. Sideways the card counts, or one lifted by the mouse is in no one's row.
+  const flat = dir === 'left' || dir === 'right';
+  const box = (e: HTMLElement) => ((flat && e.matches('.fill') && e.closest('.card')) || e).getBoundingClientRect();
+  return rest[nextBox(box(at), rest.map(box), dir)];
 };
 const onScreen = (els: HTMLElement[]) => els.find((e) => e.getBoundingClientRect().top >= 0) ?? els[0];
 /** Nothing chosen yet: Play in the hero, else the first card on screen; on a page without those, its first control. */
