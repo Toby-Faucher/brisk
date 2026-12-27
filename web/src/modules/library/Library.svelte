@@ -20,7 +20,7 @@
   import Shelf from './Shelf.svelte';
   import { libraryNav } from './nav';
   import { placeFor, savePlace, type Place, type ShelfPlace } from './place';
-  import { almostDone, backlog, filterByTag, filterGames, pickRandom, searchGames, shelves, SMART_TAGS, sortGames, type Filter, type Sort } from './library';
+  import { almostDone, backlog, filterBySystem, filterByTag, filterGames, pickRandom, searchGames, shelves, SMART_TAGS, sortGames, systemsIn, type Filter, type Sort } from './library';
 
   const FILTERS: [Filter, string][] = [['all', 'All'], ['installed', 'Installed'], ['not-installed', 'Not installed'], ['recent', 'Recent']];
   const SORTS: [Sort, string][] = [['default', 'Default order'], ['az', 'A-Z'], ['most-played', 'Most played'], ['last-played', 'Last played']];
@@ -43,9 +43,14 @@
   // Automatic tags: only the ones that match at least one game (or are picked), with their counts.
   const smart = $derived(SMART_TAGS.map((t) => ({ t, n: ($games?.games ?? []).filter(t.test).length })).filter((x) => x.n || x.t.id === tagF));
 
-  const shown = $derived(sortGames(searchGames(filterByTag(filterGames($games?.games ?? [], f), $notes, tagF), q), sort));
+  // System filter: one at a time, on top of the others; only offered with more than one system, and one that is gone stops filtering.
+  let sysPick = $state<string | null>(back?.system ?? null);
+  const systems = $derived(systemsIn($games?.games ?? []));
+  const sysF = $derived(systems.length > 1 && systems.some((x) => x.id === sysPick) ? sysPick : null);
+
+  const shown = $derived(sortGames(searchGames(filterByTag(filterBySystem(filterGames($games?.games ?? [], f), sysF), $notes, tagF), q), sort));
   const s = $derived(shelves(shown));
-  const bare = $derived(!q.trim() && f === 'all' && !tagF);
+  const bare = $derived(!q.trim() && f === 'all' && !tagF && !sysF);
   const backlogShelf = $derived(bare ? backlog(shown) : []);
   const almostShelf = $derived(bare ? almostDone(shown) : []);
   const surprise = () => {
@@ -96,7 +101,7 @@
   // The router is about to swap the page: this one is still here, so its scroll place is too.
   function leave(e: Event) {
     const to = (e as Event & { to?: URL }).to?.pathname ?? '';
-    savePlace({ q, f, sort, tag: tagPick, y: scrollY, shelves: $state.snapshot(places), card: cardAt(open ? opener : document.activeElement) }, to, location.pathname);
+    savePlace({ q, f, sort, tag: tagPick, system: sysPick, y: scrollY, shelves: $state.snapshot(places), card: cardAt(open ? opener : document.activeElement) }, to, location.pathname);
   }
   let chips: HTMLElement | undefined = $state();
 
@@ -234,6 +239,11 @@
 </div>
 <div class="filters reveal" role="group" aria-label="Filter games" bind:this={chips}>
   {#each FILTERS as [id, label] (id)}<button class="fchip" aria-pressed={f === id} onclick={() => pickFilter(id)}>{label}</button>{/each}
+  {#if systems.length > 1}
+    <span class="sys" role="group" aria-label="Filter by system">
+      {#each systems as { id, name } (id)}<button class="fchip" aria-pressed={sysF === id} onclick={() => ((sysPick = sysF === id ? null : id), fade(), popCards())}>{name}</button>{/each}
+    </span>
+  {/if}
   <span class="sort">
     <button class="btn ghost rf" class:spin={refreshing} aria-label="Refresh library" title="Ask Steam for a fresh game list" aria-busy={refreshing} aria-disabled={refreshing} onclick={refreshLibrary}><Icon name="replay" size={15} /></button><Dropdown bind:value={sort} options={SORTS} label="Sort games" onchange={() => (fade(), popCards())} />
   </span>
@@ -246,7 +256,7 @@
   </div>
 {/if}
 
-<div class="body" bind:this={body}>
+<div class="body" data-wide bind:this={body}>
   {#if $games && !$games.ownedAvailable}
     <div class="banner" role="status">Could not reach Steam. Showing installed games only for now.</div>
   {/if}
@@ -266,7 +276,7 @@
         <span class="line"></span>
         <div class="stage"></div>
         <span class="line"></span>
-        <div class="cards">{#each { length: 12 } as _}<div></div>{/each}</div>
+        <div class="cards">{#each { length: 16 } as _}<div></div>{/each}</div>
       </div>
     {/if}
   {:else if !$games.games.length}
@@ -280,7 +290,7 @@
     {#if s.notInstalled.length}<Shelf title="Not installed" games={s.notInstalled} onpick={pick} {pop} place={at('Not installed')} />{/if}
     {#if !s.installed.length && !s.notInstalled.length}
       <div class="empty"><b>Nothing here</b><p class="lab">{q.trim() ? `No game matches “${q.trim()}”.` : 'Try another filter.'}</p>
-        <button class="btn ghost" onclick={() => ((q = ''), (f = 'all'), pickTag(null))}>Clear search and filter</button>
+        <button class="btn ghost" onclick={() => ((q = ''), (f = 'all'), (sysPick = null), pickTag(null))}>Clear search and filter</button>
       </div>
     {/if}
   {/if}
@@ -300,6 +310,8 @@
   .auto { border-style: dashed; }
   .cnt { color: var(--muted); font-size: 12px; }
   .tagf { display: inline-flex; align-items: center; gap: 6px; }
+  .sys { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 13px; margin-left: 7px; background: linear-gradient(var(--dim), var(--dim)) 0 50% / 1px 18px no-repeat; }
+  @media (max-width: 1000px) { .sys { padding: 0; margin: 0; background: none; } }
   .sort { margin-left: auto; display: flex; align-items: center; gap: 6px; }
   .rf { padding: 5px 8px; min-height: 0; }
   .spin :global(svg) { animation: rf-spin 1s linear infinite; }

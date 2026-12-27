@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placeFor, savePlace, type Place } from './place';
 
-const p: Place = { q: 'ha', f: 'installed', sort: 'az', tag: 'auto-coop', y: 900, shelves: {}, card: null };
+const p: Place = { q: 'ha', f: 'installed', sort: 'az', tag: 'auto-coop', system: null, y: 900, shelves: {}, card: null };
 
 describe('library place', () => {
   it('comes back after another page, with no tag or the same tag in the link', () => {

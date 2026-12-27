@@ -16,6 +16,9 @@ import {
   searchGames,
   shelves,
   sortGames,
+  systemName,
+  systemsIn,
+  filterBySystem,
   updateLabel,
   visibleRange,
   wheelToX,
@@ -115,7 +118,7 @@ describe('library', () => {
     expect(shelves([g(1, 'a', { installed: true })]).hero).toBeNull(); // never played: no hero
   });
 
-  it('139_games_render_at_most_40_card_nodes', () => {
+  it('139_games_render_only_the_cards_near_the_view', () => {
     const stride = 152; // 138 px card + 14 px gap
     for (const total of [0, 3, 136, 139]) {
       for (let left = 0; left <= total * stride; left += 97) {
@@ -131,7 +134,11 @@ describe('library', () => {
     }
     expect(visibleRange(0, 1000, stride, 3)).toEqual({ start: 0, end: 3 });
     // a very wide window still caps the mounted cards
-    expect(visibleRange(0, 10_000, stride, 139).end).toBe(20);
+    expect(visibleRange(0, 10_000, stride, 139).end).toBe(32);
+    // a 2560 or 4K shelf is filled to its right edge, wherever it is scrolled
+    for (const width of [2400, 3800])
+      for (let left = 0; left <= 139 * stride - width; left += 97)
+        expect(visibleRange(left, width, stride, 139).end).toBeGreaterThanOrEqual(Math.ceil((left + width) / stride));
   });
 
   it('install_label_carries_the_size', () => {
@@ -172,6 +179,27 @@ describe('library', () => {
     );
     expect(savesLine({ files: 0, bytes: 0, modified: 0 }, now)).toBeNull();
     expect(savesLine(null, now)).toBeNull();
+  });
+
+  it('systems_come_from_the_games_steam_first', () => {
+    const emu = (n: number, emulator: string, system?: string) => g(n, `e${n}`, { source: 'emu', emulator, system });
+    const list = [
+      emu(1, 'rpcs3', 'ps3'),
+      emu(2, 'dolphin', 'gamecube'),
+      emu(3, 'dolphin'), // an old record: no system
+      emu(4, 'melonds', 'nds'),
+      g(5, 'app', { source: 'app', via: 'Sober' }),
+      g(6, 'old hostd'), // no source at all
+      g(7, 'steam', { source: 'steam' }),
+    ];
+    expect(systemsIn(list).map((s) => s.name)).toEqual(['Steam', 'Apps', 'DS', 'GameCube', 'PS3', 'Wii']);
+    expect(filterBySystem(list, 'wii').map((x) => x.appid)).toEqual([3]);
+    expect(filterBySystem(list, 'steam').map((x) => x.appid)).toEqual([6, 7]);
+    expect(filterBySystem(list, null)).toHaveLength(7);
+    expect(systemsIn([])).toEqual([]);
+    // systems this page has never heard of still get a chip
+    expect(systemsIn([emu(1, 'new', 'ps2'), emu(2, 'new', 'dreamcast')]).map((s) => s.name)).toEqual(['Dreamcast', 'PS2']);
+    expect(systemName('gba')).toBe('GBA');
   });
 
   it('filterByTag_composes_with_search', () => {

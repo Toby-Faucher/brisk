@@ -2,7 +2,7 @@ import type { Game, GameLocal, SaveItem } from '../../state/api';
 import { pickResume } from '../home/home';
 import { fmtAgo } from '../../ui/format';
 import type { Notes, TagColor } from '../../state/notes';
-import { pick } from '../../state/gameId';
+import { gameCaps, pick } from '../../state/gameId';
 
 export type Filter = 'all' | 'installed' | 'not-installed' | 'recent';
 
@@ -17,6 +17,30 @@ export function filterGames(games: Game[], f: Filter, now = Date.now()): Game[] 
   if (f === 'recent') return games.filter((g) => g.lastPlayed != null && now / 1000 - g.lastPlayed <= RECENT_S);
   return games;
 }
+
+/** Names that are not just the id in capitals (`ps3` is PS3 by itself, and so is a system added later). */
+const SYSTEM_NAMES: Record<string, string> = { steam: 'Steam', app: 'Apps', wii: 'Wii', gamecube: 'GameCube', nds: 'DS' };
+/** For an emulator game whose record names no system. */
+const EMULATOR_SYSTEM: Record<string, string> = { dolphin: 'wii', melonds: 'nds', rpcs3: 'ps3', pcsx2: 'ps2' };
+
+/** What a game runs on: `steam`, `app` (a Flatpak app), or the console. */
+export function systemOf(g: Game): string {
+  if (g.emulator) return g.system || EMULATOR_SYSTEM[g.emulator] || g.emulator;
+  if (g.source === 'app' || g.via) return 'app';
+  return g.system || (g.source === 'emu' || gameCaps(g).controls ? 'other' : 'steam');
+}
+export const systemName = (id: string): string =>
+  SYSTEM_NAMES[id] ?? (id.length <= 4 ? id.toUpperCase() : id.charAt(0).toUpperCase() + id.slice(1));
+
+/** The systems these games run on: Steam first, the rest by name. */
+export function systemsIn(games: Game[]): { id: string; name: string }[] {
+  const ids = [...new Set(games.map(systemOf))];
+  return ids
+    .map((id) => ({ id, name: systemName(id) }))
+    .sort((a, b) => Number(b.id === 'steam') - Number(a.id === 'steam') || a.name.localeCompare(b.name));
+}
+/** null: all games. */
+export const filterBySystem = (games: Game[], id: string | null): Game[] => (id === null ? games : games.filter((g) => systemOf(g) === id));
 
 export type SmartTagId = 'auto-backlog' | 'auto-controller' | 'auto-coop' | 'auto-almost' | 'auto-updated';
 export type SmartTag = { id: SmartTagId; name: string; color: TagColor; symbol: string; test: (g: Game) => boolean };
@@ -106,7 +130,7 @@ export const almostDone = (games: Game[]): Game[] =>
   games.filter(rule('auto-almost')).sort((a, b) => b.achUnlocked! / b.achTotal! - a.achUnlocked! / a.achTotal!);
 
 const OVERSCAN = 2;
-const MAX_MOUNTED = 20;
+const MAX_MOUNTED = 32; // enough for a 4K-wide shelf
 
 /** Card indexes [start, end) to mount for a horizontal shelf; `stride` is card width plus gap. */
 export function visibleRange(scrollLeft: number, width: number, stride: number, total: number): { start: number; end: number } {
