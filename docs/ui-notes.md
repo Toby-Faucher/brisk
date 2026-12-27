@@ -765,7 +765,10 @@ game keeps the screen on the machine that plays. It works the same with and with
 - A dropdown or the machine menu gets the arrow keys, Enter and Escape while it is open.
 - The pads are read every 33 ms, only while one is connected and the page has the keyboard. Without one there is no timer.
   What is already held when a page opens does nothing until it is let go.
-- Not reached: the drag handles, and a shelf's own buttons (Show all, the two arrows) and a card's Quit, which sit between the cards.
+- Y opens or closes "Show all" on the shelf that has the focus, and the focus stays on the same game. The button shows a Y while a
+  controller is on that shelf. It is not a d-pad stop: it sits between two shelves, so every move up would have had to pass it.
+- In an open shelf, "Show more" under the grid is an ordinary stop, and A goes on to the first game it adds.
+- Not reached: the drag handles, a shelf's two arrows and a card's Quit, which sit between the cards.
 - Settings: the Controller and Emulators tabs read the pad themselves (`data-own-pad`), so the page leaves it alone there and a
   controller skips those two tabs. From the navigation it opens Settings on General.
 - Not done: loading a game's store details when a card gets the focus. It would be a request per card passed on the way.

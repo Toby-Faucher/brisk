@@ -5,14 +5,14 @@ import type { Attachment } from 'svelte/attachments';
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
 /** The buttons used here (standard mapping). */
-export const PAD = { A: 0, B: 1, LB: 4, RB: 5, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
+export const PAD = { A: 0, B: 1, Y: 3, LB: 4, RB: 5, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
 const STICK = 0.6;
 
 export type PadView = { buttons: readonly { pressed: boolean }[]; axes: readonly number[] };
 /** `jump`: a shoulder button, left -1, right 1. */
-export type PadSnap = { a: boolean; b: boolean; dir: Dir | null; jump: -1 | 0 | 1 };
+export type PadSnap = { a: boolean; b: boolean; y: boolean; dir: Dir | null; jump: -1 | 0 | 1 };
 
-/** What one pad says right now: A, B, a shoulder button and a direction (d-pad or left stick, the way it leans most). */
+/** What one pad says right now: A, B, Y, a shoulder button and a direction (d-pad or left stick, the way it leans most). */
 export function snap(p: PadView): PadSnap {
   const on = (i: number) => !!p.buttons[i]?.pressed;
   const [x = 0, y = 0] = p.axes;
@@ -27,7 +27,7 @@ export function snap(p: PadView): PadSnap {
           : on(PAD.RIGHT) || (flat && x > STICK)
             ? 'right'
             : null;
-  return { a: on(PAD.A), b: on(PAD.B), dir, jump: on(PAD.LB) ? -1 : on(PAD.RB) ? 1 : 0 };
+  return { a: on(PAD.A), b: on(PAD.B), y: on(PAD.Y), dir, jump: on(PAD.LB) ? -1 : on(PAD.RB) ? 1 : 0 };
 }
 
 /** All pads as one. */
@@ -36,6 +36,7 @@ export function merged(pads: readonly (PadView | null)[]): PadSnap {
   return {
     a: all.some((s) => s.a),
     b: all.some((s) => s.b),
+    y: all.some((s) => s.y),
     dir: all.find((s) => s.dir)?.dir ?? null,
     jump: all.find((s) => s.jump)?.jump ?? 0,
   };
@@ -46,6 +47,7 @@ export type PadAction =
   | { type: 'press' }
   | { type: 'release' }
   | { type: 'close' }
+  | { type: 'y' }
   | { type: 'jump'; by: -1 | 1 };
 
 /** The actions between two snapshots: only edges count, so a held direction moves once. */
@@ -56,6 +58,7 @@ export function padActions(prev: PadSnap, cur: PadSnap): PadAction[] {
   if (cur.a && !prev.a) out.push({ type: 'press' });
   if (!cur.a && prev.a) out.push({ type: 'release' });
   if (cur.b && !prev.b) out.push({ type: 'close' });
+  if (cur.y && !prev.y) out.push({ type: 'y' });
   return out;
 }
 

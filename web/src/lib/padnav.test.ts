@@ -5,7 +5,7 @@ const pad = (pressed: number[], axes: number[] = [0, 0, 0, 0]): PadView => ({
   buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })),
   axes,
 });
-const rest: PadSnap = { a: false, b: false, dir: null, jump: 0 };
+const rest: PadSnap = { a: false, b: false, y: false, dir: null, jump: 0 };
 
 const box = (left: number, top: number, w = 80, h = 30) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -75,18 +75,26 @@ describe('the next box, in shelves', () => {
 });
 
 describe('reading a pad', () => {
+  it('reads Y once per press', () => {
+    expect(snap(pad([PAD.Y])).y).toBe(true);
+    expect(padActions(rest, snap(pad([PAD.Y])))).toEqual([{ type: 'y' }]);
+    expect(padActions(snap(pad([PAD.Y])), snap(pad([PAD.Y])))).toEqual([]);
+  });
+
   it('reads A, B and a direction from the d-pad or the left stick', () => {
-    expect(snap(pad([PAD.A, PAD.UP]))).toEqual({ a: true, b: false, dir: 'up', jump: 0 });
-    expect(snap(pad([], [0.9, 0]))).toEqual({ a: false, b: false, dir: 'right', jump: 0 });
-    expect(snap(pad([], [0.3, -0.3]))).toEqual({ a: false, b: false, dir: null, jump: 0 });
-    expect(snap({ buttons: [], axes: [] })).toEqual({ a: false, b: false, dir: null, jump: 0 });
+    expect(snap(pad([PAD.A, PAD.UP]))).toEqual({ a: true, b: false, y: false, dir: 'up', jump: 0 });
+    expect(snap(pad([], [0.9, 0]))).toEqual({ a: false, b: false, y: false, dir: 'right', jump: 0 });
+    expect(snap(pad([], [0.3, -0.3]))).toEqual({ a: false, b: false, y: false, dir: null, jump: 0 });
+    expect(snap({ buttons: [], axes: [] })).toEqual({ a: false, b: false, y: false, dir: null, jump: 0 });
   });
   it('acts on edges only: a held direction moves once', () => {
-    expect(padActions(rest, { a: false, b: false, dir: 'left', jump: 0 })).toEqual([{ type: 'move', dir: 'left' }]);
-    expect(padActions({ a: false, b: false, dir: 'left', jump: 0 }, { a: false, b: false, dir: 'left', jump: 0 })).toEqual([]);
-    expect(padActions(rest, { a: true, b: false, dir: null, jump: 0 })).toEqual([{ type: 'press' }]);
-    expect(padActions({ a: true, b: false, dir: null, jump: 0 }, rest)).toEqual([{ type: 'release' }]);
-    expect(padActions(rest, { a: false, b: true, dir: null, jump: 0 })).toEqual([{ type: 'close' }]);
+    expect(padActions(rest, { a: false, b: false, y: false, dir: 'left', jump: 0 })).toEqual([{ type: 'move', dir: 'left' }]);
+    expect(
+      padActions({ a: false, b: false, y: false, dir: 'left', jump: 0 }, { a: false, b: false, y: false, dir: 'left', jump: 0 }),
+    ).toEqual([]);
+    expect(padActions(rest, { a: true, b: false, y: false, dir: null, jump: 0 })).toEqual([{ type: 'press' }]);
+    expect(padActions({ a: true, b: false, y: false, dir: null, jump: 0 }, rest)).toEqual([{ type: 'release' }]);
+    expect(padActions(rest, { a: false, b: true, y: false, dir: null, jump: 0 })).toEqual([{ type: 'close' }]);
   });
 });
 
