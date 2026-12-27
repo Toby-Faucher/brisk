@@ -10,7 +10,7 @@ ME=sunshine-brisk
 . "$here/scripts/brisk-common.sh"
 TAG=v2026.914.233613
 SRC=${SB_SRC:-$HOME/build/sunshine-brisk-build}
-PATCH=${SB_PATCH:-$here/patches/sunshine/0001-brisk-tap.patch}
+if [ -n "${SB_PATCH:-}" ]; then PATCHES=("$SB_PATCH"); else PATCHES=("$here"/patches/sunshine/*.patch); fi
 UNIT=$SUNSHINE_UNIT BIN=$SUNSHINE_BIN
 usage() { echo "usage: $0 build|install|enable|rollback|status"; }
 
@@ -52,8 +52,11 @@ cmd_build() {
   # A stale checkout at another tag would patch the wrong base.
   local at; at=$(git -C "$SRC" describe --tags --exact-match 2>/dev/null || true)
   [ "$at" = "$TAG" ] || die "$SRC is at '${at:-no exact tag}', not $TAG; remove it or point SB_SRC at a fresh clone"
-  if git -C "$SRC" apply --reverse --check "$PATCH" 2>/dev/null; then echo "patch already applied"
-  else git -C "$SRC" apply "$PATCH"; fi
+  local p
+  for p in "${PATCHES[@]}"; do
+    if git -C "$SRC" apply --reverse --check "$p" 2>/dev/null; then echo "${p##*/} already applied"
+    else git -C "$SRC" apply "$p"; fi
+  done
   capped cmake -S "$SRC" -B "$SRC/build" -DCMAKE_INSTALL_PREFIX="$SUNSHINE_PREFIX" -DSUNSHINE_ASSETS_DIR=share/sunshine \
     -DSUNSHINE_EXECUTABLE_PATH="$BIN" -DBUILD_TESTS=OFF -DBUILD_DOCS=OFF -DSUNSHINE_ENABLE_CUDA=OFF \
     -DCUDA_FAIL_ON_MISSING=OFF -DBUILD_WERROR=OFF \

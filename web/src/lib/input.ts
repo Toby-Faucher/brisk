@@ -11,7 +11,8 @@
 // modules/stream/keylock.ts). Then a tap goes to the game as a down and up on release, while a
 // long hold frees the mouse (the page's hold-Esc) and sends nothing. Without the lock Chrome leaves
 // Pointer Lock on Escape itself, and the page then also drops focus. On-screen keys come in through
-// `Input.key`. Everything held is released on blur, a hidden tab, pagehide, lock loss and
+// `Input.key`. Everything held is released on blur (the
+// window's, or the canvas's without the lock), a hidden tab, pagehide, lock loss and
 // transport close (the bridge also releases what is held when its stream ends).
 //
 // Gamepads (gamepad.ts) write on the same stream; the bridge sends rumble back on it.
@@ -134,13 +135,15 @@ export interface InputStats {
   /// Motion or wheel the stream would not take (its buffer was full).
   dropped: number;
   releaseAlls: number;
+  /// Fresh presses (no auto-repeat) of a key still held here: the browser never gave its key-up.
+  missedUps: number;
 }
 
 /// Turns input into frames for `write`; `droppable` frames (motion, wheel) may be refused
 /// (returns false) when the stream is backed up. Keys and buttons are always written.
 export class InputSender {
-  stats: InputStats = { keys: 0, buttons: 0, moves: 0, scrolls: 0, dropped: 0, releaseAlls: 0 };
-  private keys = new Set<number>();
+  stats: InputStats = { keys: 0, buttons: 0, moves: 0, scrolls: 0, dropped: 0, releaseAlls: 0, missedUps: 0 };
+  private keys = new Map<number, number>(); // held vk -> when it went down (performance.now())
   private buttons = new Set<number>();
   private dx = 0;
   private dy = 0;
@@ -153,11 +156,22 @@ export class InputSender {
   key(vk: number, down: boolean, mods: number) {
     if (this.keys.has(vk) === down) return; // a repeat, or a release of a key we never sent
     this.flush();
-    if (down) this.keys.add(vk);
+    if (down) this.keys.set(vk, performance.now());
     else this.keys.delete(vk);
     this.stats.keys++;
     this.write(keyFrame(vk, down, mods), false);
     this.heartbeat();
+  }
+
+  /// A fresh press of `code`. When it is still held here, its key-up never came: counted, and said in
+  /// the console (this browser only, and only that key's code), so a stuck key can be told apart
+  /// from one the page let go of and the host kept.
+  pressedAgain(code: string, vk: number) {
+    const since = this.keys.get(vk);
+    if (since === undefined) return;
+    this.stats.missedUps++;
+    const s = ((performance.now() - since) / 1000).toFixed(1);
+    console.warn(`input: ${code} was pressed again with no key-up seen (down for ${s} s)`);
   }
 
   button(button: number, down: boolean) {
@@ -222,7 +236,7 @@ export class InputSender {
     this.timer = null;
     this.dx = this.dy = this.wheel_ = 0;
     if (this.keys.size || this.buttons.size) this.stats.releaseAlls++;
-    for (const vk of this.keys) this.write(keyFrame(vk, false, 0), false);
+    for (const vk of this.keys.keys()) this.write(keyFrame(vk, false, 0), false);
     for (const b of this.buttons) this.write(buttonFrame(b, false), false);
     this.keys.clear();
     this.buttons.clear();
@@ -284,6 +298,7 @@ export function attach(s: InputSender, { canvas, doc, win, escToHost = () => fal
     const vk = CODE_TO_VK[e.code];
     if (vk === undefined) return;
     e.preventDefault(); // the browser ignores this for its reserved shortcuts, which is fine
+    if (down && !e.repeat) s.pressedAgain(e.code, vk);
     s.key(vk, down, modifiers(e)); // drops repeats: Sunshine repeats held keys itself
   };
   on(win, 'keydown', key(true), { passive: false });
@@ -311,6 +326,11 @@ export function attach(s: InputSender, { canvas, doc, win, escToHost = () => fal
     { passive: false },
   );
   on(canvas, 'contextmenu', (e: Event) => e.preventDefault(), { passive: false });
+  // Without Pointer Lock the focus is the capture: once it moves (the bar, the menu) the key-ups are no
+  // longer ours, so what is held goes now. With the lock the keys still come here.
+  on(canvas, 'blur', () => {
+    if (!locked()) s.releaseAll();
+  });
   on(win, 'blur', leave);
   on(win, 'pagehide', leave);
   on(doc, 'visibilitychange', () => {

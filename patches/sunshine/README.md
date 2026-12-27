@@ -1,12 +1,20 @@
-# Sunshine brisk tap patch
+# Sunshine patches for brisk
 
-Adds an opt-in "tap": a session whose ANNOUNCE SDP contains `a=x-brisk.tap:1` gets its encoded
+`0001-brisk-tap.patch` adds an opt-in "tap": a session whose ANNOUNCE SDP contains `a=x-brisk.tap:1` gets its encoded
 frames sent to a unix SEQPACKET socket (44-byte LE header + Annex B) instead of RTP/FEC/AES.
 Design: `research/m2-tap-design.md` sections 1 and 2.
 
 - Base tag: `v2026.914.233613`
 - Base commit: `63d35f702ee9e362e43263742981836ec0710384`
 - Touches: `src/stream.h`, `src/stream.cpp`, `src/rtsp.cpp` (98 added lines)
+
+`0002-no-key-repeat-thread.patch` (`src/platform/virtualhid_input.cpp`, one setting) fixes keys that stay down
+after you let go. The pinned libvirtualhid re-sends "down" every 50 ms for each held key, from its own thread.
+When your key-up lands between its look at the held keys and its write, the "down" goes out last and the key
+stays down until you press it again. The kernel drops every other one of those repeats, so turning them off
+loses nothing. Upstream removed the thread (libvirtualhid issue 197, pull request 198), after our pinned tag.
+Drop this patch when the pin moves to a Sunshine with that fix. `tools/key-race/run.sh <Sunshine checkout>`
+shows the bug on a tree without the patch and passes on one with it.
 
 ## Apply
 
@@ -17,17 +25,17 @@ The patch path is relative to the brisk checkout, not to the Sunshine tree, so s
     cd ~/build/sunshine-brisk
     git rev-parse HEAD            # must start with 63d35f7
     git submodule update --init --recursive
-    git apply --check "$BRISK_REPO/patches/sunshine/0001-brisk-tap.patch"
-    git apply "$BRISK_REPO/patches/sunshine/0001-brisk-tap.patch"
+    git apply --check "$BRISK_REPO"/patches/sunshine/*.patch
+    git apply "$BRISK_REPO"/patches/sunshine/*.patch
 
 `scripts/sunshine-brisk.sh build` does all of this for you.
 
 ## License
 
-The patch changes Sunshine source, so it is a derivative work of Sunshine and is licensed under
+The patches change Sunshine source, so they are a derivative work of Sunshine and are licensed under
 Sunshine's GPL-3.0. The rest of brisk is MIT. The bridge does not link Sunshine: it only reads the socket.
 
-## Behaviour
+## Behaviour (tap)
 
 - Socket path: `$BRISK_TAP_SOCK`, else `$XDG_RUNTIME_DIR/brisk/tap.sock`. The bridge listens.
 - Sunshine connects after the first video ping; if that fails it logs a warning and the session uses RTP.

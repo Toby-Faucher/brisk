@@ -21,7 +21,7 @@ Every env var: [env.md](env.md).
 - **brisk-bridge** is started by hostd for each stream (at most one at a time). It runs a Sunshine session
   through `brisk-client`, takes the encoded frames from the tap socket, and sends video and audio to the
   browser over WebTransport (QUIC). Input and rumble go the other way.
-- **Sunshine**, with `patches/sunshine/0001-brisk-tap.patch`. A session that asks for the tap sends its
+- **Sunshine**, with the patches in `patches/sunshine/`: the tap, and a fix for keys that stay down. A session that asks for the tap sends its
   encoded frames to the bridge's unix socket instead of RTP with FEC and AES.
 - **brisk-probe** (in `brisk-client`) drives Sunshine by hand: pairing, a test stream, fixtures.
 - **Web UI** (`web/`): Astro + Svelte 5, built to `web/dist` and served by hostd (or compiled into it with

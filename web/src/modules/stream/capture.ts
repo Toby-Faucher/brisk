@@ -14,14 +14,17 @@ export function hotkey(e: Keys): Hotkey | null {
 }
 
 /** Catches the hotkeys on `win` in the capture phase, before input.ts (window, bubble phase) sees
- *  them; their keyup is swallowed too. `active`: only while streaming. Returns the remover. */
+ *  them; their keyup is swallowed too. A key already down in the game when Ctrl+Alt joins it is not a
+ *  hotkey: the game has to get its keyup. `active`: only while streaming. Returns the remover. */
 export function reserveHotkeys(win: EventTarget, active: () => boolean, on: (k: Hotkey) => void): () => void {
   const swallowed = new Set<string>();
   const f = (e: Event) => {
     const ke = e as KeyboardEvent;
     if (!active()) return;
-    const k = ke.type === 'keydown' ? hotkey(ke) : null;
-    if (!k && !(ke.type === 'keyup' && swallowed.delete(ke.code))) return;
+    const down = ke.type === 'keydown';
+    const k = down && (!ke.repeat || swallowed.has(ke.code)) ? hotkey(ke) : null;
+    if (down && !k && !ke.repeat) swallowed.delete(ke.code); // a plain press: its keyup is the game's
+    if (!k && !(!down && swallowed.delete(ke.code))) return;
     ke.preventDefault();
     ke.stopImmediatePropagation();
     if (!k) return;

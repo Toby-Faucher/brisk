@@ -34,6 +34,37 @@ describe('hotkey', () => {
     expect(on).toHaveBeenCalledTimes(1);
     off();
   });
+  describe('keys the game already holds', () => {
+    const setup = () => {
+      const win = new EventTarget();
+      const on = vi.fn();
+      const seen: string[] = [];
+      reserveHotkeys(win, () => true, on);
+      for (const t of ['keydown', 'keyup']) win.addEventListener(t, (e) => seen.push(`${t} ${(e as KeyboardEvent).code}`));
+      const send = (type: string, m = {}) =>
+        win.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), k('KeyS'), { repeat: false }, m));
+      return { on, seen, send };
+    };
+    const both = { ctrlKey: true, altKey: true };
+
+    it('a key held before Ctrl+Alt still gets its keyup, and is no hotkey', () => {
+      const { on, seen, send } = setup();
+      send('keydown'); // walking back
+      send('keydown', { ...both, repeat: true }); // Ctrl (crouch) and Alt go down meanwhile
+      send('keyup', both);
+      expect(seen.at(-1)).toBe('keyup KeyS');
+      expect(on).not.toHaveBeenCalled();
+    });
+
+    it('a hotkey whose keyup was lost does not swallow the keyup of the next plain press', () => {
+      const { on, seen, send } = setup();
+      send('keydown', both); // the shot; another window took its keyup
+      send('keydown');
+      send('keyup');
+      expect(seen).toEqual(['keydown KeyS', 'keyup KeyS']);
+      expect(on).toHaveBeenCalledTimes(1);
+    });
+  });
   it('ctrl_alt_s_and_r_only', () => {
     expect(hotkey(k('KeyS', { ctrlKey: true, altKey: true }))).toBe('shot');
     expect(hotkey(k('KeyR', { ctrlKey: true, altKey: true }))).toBe('clip');
