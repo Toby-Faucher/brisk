@@ -11,8 +11,10 @@
   --fg: #eef0f6;
   --muted: #b0b8c8;
   --dim: #9da6b9;
+  /* --accent is blue as text, icon or line on a dark surface; --bn-fill is blue as a fill, under white */
   --accent: #6b93ff;
-  --accent-fg: #07102b;
+  --accent-fg: #fff;
+  --bn-fill: #3366ee;
   --ok: #4ade80;
   --warn: #fbbf24;
   --bad: #fb7185;
@@ -58,30 +60,30 @@
   color-scheme: dark;
 }
 
-/* the chosen accent, light enough to read as text on a tile and to carry dark text as a fill; the default stays blue */
+/* the chosen accent: light enough to read as text on a tile, and a deeper fill for white; the default stays blue */
 :root[data-ui='bento'][data-mode='dark'][data-accent='mint'] {
   --accent: #6b93ff;
-  --accent-fg: #07102b;
+  --bn-fill: #3366ee;
 }
 :root[data-ui='bento'][data-mode='dark'][data-accent='indigo'] {
   --accent: #a29cff;
-  --accent-fg: #100d33;
+  --bn-fill: #6a58ee;
 }
 :root[data-ui='bento'][data-mode='dark'][data-accent='pink'] {
   --accent: #ff7eb3;
-  --accent-fg: #2a0a1a;
+  --bn-fill: #d4266d;
 }
 :root[data-ui='bento'][data-mode='dark'][data-accent='orange'] {
   --accent: #ff9a57;
-  --accent-fg: #2b1204;
+  --bn-fill: #c2410c;
 }
 :root[data-ui='bento'][data-mode='dark'][data-accent='lime'] {
   --accent: #a3e635;
-  --accent-fg: #142004;
+  --bn-fill: #3d7a0a;
 }
 :root[data-ui='bento'][data-mode='dark'][data-accent='sky'] {
   --accent: #5cc0ff;
-  --accent-fg: #04192b;
+  --bn-fill: #0a69c7;
 }
 
 :root[data-ui='bento'][data-mode='dark'] .tip {
@@ -122,20 +124,60 @@
   stroke: var(--bn-edge);
 }
 
-/* ---------- what theme.css fills white on the accent ---------- */
-:root[data-ui='bento'][data-mode='dark'] .side .nav[aria-current='page'] :is(svg, .ic),
-:root[data-ui='bento'][data-mode='dark'] .cm-it[data-selected] svg {
-  color: var(--accent-fg) !important;
-  fill: var(--accent-fg) !important;
+/* ---------- everything filled with the highlight: deeper blue, white text and icons ---------- */
+:root[data-ui='bento'][data-mode='dark']
+:is(
+  .btn:not(.ghost),
+  .side .nav[aria-current='page'],
+  .strip .ind,
+  .fchip[aria-pressed='true'],
+  .fchip[aria-pressed='true']:hover,
+  .cm-it[data-selected],
+  .tab[aria-pressed='true'],
+  .tab[aria-selected='true']:not(.strip .tab),
+  .use
+) {
+  --bg: var(--bn-fill); /* the icons' cut-outs are the colour behind them */
+  background: var(--bn-fill);
 }
-:root[data-ui='bento'][data-mode='dark'] .cm-it[data-selected] .k {
-  background: rgba(255, 255, 255, 0.45);
+:root[data-ui='bento'][data-mode='dark'] :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--bn-fill);
+}
+:root[data-ui='bento'][data-mode='dark'] .pad .key.on :is(path, circle):not(.hit) {
+  fill: var(--bn-fill);
+}
+:root[data-ui='bento'][data-mode='dark'] .pad .fill {
+  fill: var(--bn-fill); /* the trigger bars have their reading on top */
+  opacity: 1;
+}
+/* /stream is always dark and always blue */
+:root[data-ui='bento'][data-mode='dark'] .stream {
+  --accent-fg: #fff;
+  --bn-fill: #3366ee;
+}
+/* a vivid tile's button is white and keeps the tile's colour on it; its icons cut out to what is behind them */
+:root[data-ui='bento'][data-mode='dark']
+.card:is([data-card='host'], [data-card='recent'], [data-card='library'], [data-card='machines'], [data-card='resume']) {
+  --bn-fill: #fff;
+  --bg: var(--tile);
 }
 
 /* ---------- the dark stages (library hero, game header) need their own edge against a dark ground ---------- */
 :root[data-ui='bento'][data-mode='dark'] .hero {
   outline: 1px solid rgba(255, 255, 255, 0.1);
   outline-offset: -1px;
+}
+/* theme.css gives the hero white secondary buttons; on a dark page they are the same ones as everywhere else */
+:root[data-ui='bento'][data-mode='dark'] .hero {
+  --fg: inherit;
+  --panel2: inherit;
+}
+:root[data-ui='bento'][data-mode='dark'] .hero .btn.ghost {
+  background: var(--panel2);
+  color: var(--fg);
+}
+:root[data-ui='bento'][data-mode='dark'] .hero .btn.ghost:hover {
+  background: var(--bn-hover);
 }
 
 /* a machine that is not selected rests dimmed, but its text stays readable */
@@ -164,6 +206,10 @@
 }
 :root[data-ui='bento'][data-mode='dark'] .hd .sel {
   background: color-mix(in srgb, var(--on) 10%, transparent);
+}
+/* a resting machine dims its body, not the header: white on its colour stays white */
+:root[data-ui='bento'][data-mode='dark'] .hub .card.dim:not([data-lifted]) > .hd {
+  opacity: 1;
 }
 /* and the header sits a step deeper than in the original look, so white on it reads */
 :root[data-ui='bento'][data-mode='dark'] .card .hd:not(.idle) {
