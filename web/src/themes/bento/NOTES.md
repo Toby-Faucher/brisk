@@ -10,6 +10,14 @@ spring. All of it is off under prefers-reduced-motion (base.css).
 
 Font: `@fontsource-variable/nunito` 5.3.0 (published 2026-07-19), imported at the top of theme.css.
 
+## Dark mode
+
+Settings > General > Mode: Light, Dark or Match my computer, saved with the style (`brisk.settings`, default Light). Only
+Bento has both looks, so picking a mode while another style is on switches to Bento; Alt+U keeps the mode. `html[data-mode]`
+holds `light` or `dark`: `themes/head.ts` sets it before first paint and after each page swap, `bindMode` (themes/apply.ts)
+keeps it current. The dark look is `dark.css`: token swaps plus a few rules (field and button edges at 3:1, the machine card
+header, icons on tile buttons). `theme.css` names its white surfaces and shades `--bn-*` so that one block swaps them.
+
 ## Needs shared change
 
 Nothing. The default accent (mint) is mapped to a vivid blue for this style, so its swatch in Settings is teal and does not

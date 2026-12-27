@@ -1,0 +1,177 @@
+/* Bento Dark (Settings > General > Mode): theme.css on neutral cool darks. Same tiles, shapes, type and motion.
+   Every rule starts with :root[data-ui='bento'][data-mode='dark'], which also puts it above the light rule it swaps.
+   Layers, darkest first: ground, tile, inset (ghost buttons, rows), popover. */
+
+:root[data-ui='bento'][data-mode='dark'] {
+  --bg: #0d0f14;
+  --panel: #191c24;
+  --panel2: #242832;
+  --line: #2f3441;
+  --line-hover: #949db1;
+  --fg: #eef0f6;
+  --muted: #b0b8c8;
+  --dim: #9da6b9;
+  --accent: #6b93ff;
+  --accent-fg: #07102b;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #fb7185;
+  --c-lib: #fbbf24;
+  --c-stream: #7ba0ff;
+  --c-host: #38bdf8;
+  --c-set: #9da6b9;
+  --c-agent: #b99cff;
+  --c-news: #fb7185;
+  --c-power: #4ade80;
+  --c-hist: #fb923c;
+  /* the edge of a field, chip or quiet button: 3:1 on the tile, the inset and the popover */
+  --bn-edge: #7f889d;
+  /* a shadow says little on a dark ground, so a tile is its lighter surface, a lit top and a hairline */
+  --bn-tile: 0 1px 0 rgba(255, 255, 255, 0.05) inset, 0 0 0 1px rgba(255, 255, 255, 0.07) inset, 0 10px 26px -14px rgba(0, 0, 0, 0.8);
+  --bn-lift: 0 1px 0 rgba(255, 255, 255, 0.1) inset, 0 0 0 1px rgba(255, 255, 255, 0.13) inset, 0 24px 44px -18px rgba(0, 0, 0, 0.9);
+  /* the vivid tiles, deeper so white text keeps its contrast; violet leans to plum and mint to a sea blue */
+  --bn-blue: #1f49c4;
+  --bn-orange: #9f3a0e;
+  --bn-mint: #0b6482;
+  --bn-violet: #73338f;
+  --bn-pop: #222632;
+  --bn-hover: #2e3341;
+  --bn-ring: var(--panel);
+  --bn-ring-drop: rgba(0, 0, 0, 0.6);
+  --bn-thumb: color-mix(in srgb, #fff 18%, transparent);
+  --bn-dock: color-mix(in srgb, #232733 88%, transparent);
+  --bn-dock-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.08) inset, 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 44px -10px rgba(0, 0, 0, 0.75),
+    0 4px 10px rgba(0, 0, 0, 0.35);
+  --bn-shade: rgba(0, 0, 0, 0.2);
+  --bn-drop: rgba(0, 0, 0, 0.6);
+  --bn-well: rgba(0, 0, 0, 0.3);
+  --bn-glass: color-mix(in srgb, #222632 93%, transparent);
+  --bn-glass-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 0 0 1px rgba(255, 255, 255, 0.12), 0 24px 60px -14px rgba(0, 0, 0, 0.8);
+  --bn-scrim: rgba(4, 5, 9, 0.66);
+  --bn-toast-drop: rgba(0, 0, 0, 0.7);
+  --bn-tip: #343a49fa;
+  --bn-soon: color-mix(in srgb, #191c24 55%, transparent);
+  --bn-soon-edge: rgba(255, 255, 255, 0.09);
+  --bn-strip: color-mix(in srgb, #1d212a 92%, transparent);
+  --bn-strip-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px -12px rgba(0, 0, 0, 0.8);
+  color-scheme: dark;
+}
+
+/* the chosen accent, light enough to read as text on a tile and to carry dark text as a fill; the default stays blue */
+:root[data-ui='bento'][data-mode='dark'][data-accent='mint'] {
+  --accent: #6b93ff;
+  --accent-fg: #07102b;
+}
+:root[data-ui='bento'][data-mode='dark'][data-accent='indigo'] {
+  --accent: #a29cff;
+  --accent-fg: #100d33;
+}
+:root[data-ui='bento'][data-mode='dark'][data-accent='pink'] {
+  --accent: #ff7eb3;
+  --accent-fg: #2a0a1a;
+}
+:root[data-ui='bento'][data-mode='dark'][data-accent='orange'] {
+  --accent: #ff9a57;
+  --accent-fg: #2b1204;
+}
+:root[data-ui='bento'][data-mode='dark'][data-accent='lime'] {
+  --accent: #a3e635;
+  --accent-fg: #142004;
+}
+:root[data-ui='bento'][data-mode='dark'][data-accent='sky'] {
+  --accent: #5cc0ff;
+  --accent-fg: #04192b;
+}
+
+:root[data-ui='bento'][data-mode='dark'] .tip {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+/* the home smoke follows the accent setting; the default mint is blue in this style */
+:root[data-ui='bento'][data-mode='dark'][data-accent='mint'] main .bg {
+  filter: hue-rotate(50deg);
+}
+
+/* ---------- control edges ---------- */
+:root[data-ui='bento'][data-mode='dark'] :is(input, textarea, select, .dd, .seg),
+:root[data-ui='bento'][data-mode='dark'] .emus .ptab:not([aria-selected='true']),
+:root[data-ui='bento'][data-mode='dark'] .sy:not([aria-pressed='true'], [aria-checked='true']) {
+  border-color: var(--bn-edge);
+}
+:root[data-ui='bento'][data-mode='dark'] .btn.ghost {
+  box-shadow:
+    0 -2px 4px var(--bn-shade) inset,
+    0 0 0 1px var(--bn-edge) inset;
+}
+:root[data-ui='bento'][data-mode='dark'] .btn.ghost:hover {
+  box-shadow:
+    0 0 0 1px var(--line-hover) inset,
+    0 6px 14px -8px var(--bn-drop);
+}
+:root[data-ui='bento'][data-mode='dark'] .search {
+  box-shadow:
+    0 2px 5px var(--bn-well) inset,
+    0 0 0 1px var(--bn-edge) inset;
+}
+:root[data-ui='bento'][data-mode='dark'] .fchip:not([aria-pressed='true']),
+:root[data-ui='bento'][data-mode='dark'] input[type='file']::file-selector-button {
+  box-shadow: 0 0 0 1px var(--bn-edge) inset;
+}
+:root[data-ui='bento'][data-mode='dark'] .pick .key:not(.on, .sel, .free) > :is(path, circle):not(.hit) {
+  stroke: var(--bn-edge);
+}
+
+/* ---------- what theme.css fills white on the accent ---------- */
+:root[data-ui='bento'][data-mode='dark'] .side .nav[aria-current='page'] :is(svg, .ic),
+:root[data-ui='bento'][data-mode='dark'] .cm-it[data-selected] svg {
+  color: var(--accent-fg) !important;
+  fill: var(--accent-fg) !important;
+}
+:root[data-ui='bento'][data-mode='dark'] .cm-it[data-selected] .k {
+  background: rgba(255, 255, 255, 0.45);
+}
+
+/* ---------- the dark stages (library hero, game header) need their own edge against a dark ground ---------- */
+:root[data-ui='bento'][data-mode='dark'] .hero {
+  outline: 1px solid rgba(255, 255, 255, 0.1);
+  outline-offset: -1px;
+}
+
+/* a machine that is not selected rests dimmed, but its text stays readable */
+:root[data-ui='bento'][data-mode='dark'] .hub .card.dim:not([data-lifted]) > :not(.actions, .grip, .fill) {
+  opacity: 0.8;
+  filter: saturate(0.55);
+}
+
+/* ---------- text that needs help on a dark ground ---------- */
+:root[data-ui='bento'][data-mode='dark'] ::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+:root[data-ui='bento'][data-mode='dark'] .alist li.locked {
+  opacity: 0.75;
+}
+:root[data-ui='bento'][data-mode='dark'] a.link {
+  text-decoration: underline;
+}
+/* a machine card's header is its own colour: the name, the ring labels and Selected take that header's text colour */
+:root[data-ui='bento'][data-mode='dark'] .card .hd h4 {
+  color: var(--on);
+}
+:root[data-ui='bento'][data-mode='dark'] .hd .hr .k {
+  opacity: 1;
+}
+:root[data-ui='bento'][data-mode='dark'] .hd .sel {
+  background: color-mix(in srgb, var(--on) 10%, transparent);
+}
+/* and the header sits a step deeper than in the original look, so white on it reads */
+:root[data-ui='bento'][data-mode='dark'] .card .hd:not(.idle) {
+  box-shadow: 0 0 0 100vmax rgba(6, 8, 14, 0.16) inset;
+}
+
+/* an icon on a tile's white button takes the tile's colour (the tile rule would paint it white on white) */
+:root[data-ui='bento'][data-mode='dark'] .card[data-card] .btn svg {
+  color: var(--tile) !important;
+  fill: var(--tile) !important;
+}

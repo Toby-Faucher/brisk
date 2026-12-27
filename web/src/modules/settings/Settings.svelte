@@ -3,7 +3,7 @@
   import { safeGet, safeSet } from '../../state/storage';
   import { onMount } from 'svelte';
   import { Tabs } from 'bits-ui';
-  import { UI_THEMES } from '../../themes/registry';
+  import { MODES, UI_THEMES } from '../../themes/registry';
   import { ACCENT_HEX, DEFAULTS, REPLAY_SECONDS, settings, type Accent, type ReplaySeconds, type Settings } from '../../state/settings';
   import type { Preset } from '../../state/api';
   import { host } from '../../state/host';
@@ -128,6 +128,16 @@
           </div>
         </Card>
         <Card cols={2}>
+          <h4>Mode</h4>
+          <!-- only Bento has a light and a dark look, so picking one while another style is on switches to Bento -->
+          <div class="styles modes" role="group" aria-label="Light or dark">
+            {#each MODES as m (m.id)}
+              <button type="button" class="fchip" aria-pressed={$settings.ui === 'bento' && $settings.mode === m.id} onclick={() => set({ ui: 'bento', mode: m.id })}>{m.name}</button>
+            {/each}
+          </div>
+          {#if $settings.ui !== 'bento'}<p class="note">Light and dark come with the Bento style. Picking one switches to it.</p>{/if}
+        </Card>
+        <Card cols={2}>
           <h4>Accent</h4>
           <div class="row" role="radiogroup" aria-label="Accent colour">
             {#each Object.entries(ACCENT_HEX) as [a, hex] (a)}
@@ -228,6 +238,7 @@
   @media (prefers-reduced-motion: reduce) { .ind, .st :global(.tab) { transition: none; } }
   .col { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; padding-top: 16px; }
   .styles { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; isolation: isolate; }
+  .modes .fchip { text-transform: none; }
   .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
   .sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
   .sw[aria-checked='true'] { outline: 2px solid var(--fg); outline-offset: 2px; }

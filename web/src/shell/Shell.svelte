@@ -8,7 +8,7 @@
   import { toastError } from './Toasts.svelte';
   import WakeOverlay from '../ui/WakeOverlay.svelte';
   import { bindAccent } from '../modules/settings/accent';
-  import { bindUi, nextUi } from '../themes/apply';
+  import { bindMode, bindUi, DARK_QUERY, nextUi } from '../themes/apply';
   import ThemeLayer from '../themes/ThemeLayer.svelte';
   import Sidebar from './Sidebar.svelte';
   import Toasts from './Toasts.svelte';
@@ -18,6 +18,7 @@
   let { path, children }: { path: string; children?: Snippet } = $props();
   $effect(() => bindAccent(settings, document.documentElement));
   $effect(() => bindUi(settings, document.documentElement));
+  $effect(() => bindMode(settings, document.documentElement, matchMedia(DARK_QUERY)));
   // Alt+U / Alt+Shift+U flips through the UI styles without opening Settings.
   function cycleUi(e: KeyboardEvent) {
     if (!e.altKey || e.ctrlKey || e.metaKey || e.code !== 'KeyU' || /^\/stream/.test(path)) return; // /stream owns the keyboard

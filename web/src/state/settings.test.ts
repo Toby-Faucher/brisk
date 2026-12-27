@@ -19,6 +19,7 @@ describe('settings', () => {
     expect(get(await fresh())).toEqual({
       accent: 'mint',
       ui: 'brisk',
+      mode: 'light',
       sounds: true,
       shaders: true,
       defaultPreset: 'balanced',
@@ -47,6 +48,17 @@ describe('settings', () => {
     expect(get(await fresh()).ui).toBe('brisk');
     ls.m.set('brisk.settings', JSON.stringify({ ui: 'bento' }));
     expect(get(await fresh()).ui).toBe('bento');
+  });
+
+  it('mode_saved_before_the_setting_existed_is_light_and_a_chosen_one_persists', async () => {
+    const ls = memStorage();
+    ls.m.set('brisk.settings', JSON.stringify({ ui: 'bento' }));
+    vi.stubGlobal('localStorage', ls);
+    expect(get(await fresh()).mode).toBe('light');
+    ls.m.set('brisk.settings', JSON.stringify({ mode: 'sepia' }));
+    expect(get(await fresh()).mode).toBe('light');
+    (await fresh()).update((v) => ({ ...v, mode: 'system' }));
+    expect(get(await fresh()).mode).toBe('system');
   });
 
   it('survives_throwing_localstorage', async () => {

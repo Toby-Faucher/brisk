@@ -1,5 +1,7 @@
-/* UI style bento: every rule starts with :root[data-ui='bento']. Owner: this folder only. See ../README.md. */
+/* UI style bento: every rule starts with :root[data-ui='bento']; dark.css is its dark mode. Owner: this folder only.
+   See ../README.md. */
 @import '@fontsource-variable/nunito';
+@import './dark.css';
 
 /* ---------- tokens: a cool pale ground, white tiles, one vivid accent ---------- */
 :root[data-ui='bento'] {
@@ -35,6 +37,27 @@
   --bn-orange: #c2410c;
   --bn-mint: #087a55;
   --bn-violet: #6d3fe0;
+  /* surfaces, glass and shades that dark.css swaps; everything else is the tokens above */
+  --bn-pop: #fff;
+  --bn-hover: #fff;
+  --bn-ring: #fff;
+  --bn-ring-drop: rgba(20, 30, 60, 0.4);
+  --bn-thumb: color-mix(in srgb, #1a2035 22%, transparent);
+  --bn-dock: color-mix(in srgb, #fff 82%, transparent);
+  --bn-dock-shadow:
+    0 1px 0 #fff inset, 0 0 0 1px rgba(20, 30, 60, 0.07), 0 18px 44px -10px rgba(20, 30, 60, 0.35), 0 4px 10px rgba(20, 30, 60, 0.08);
+  --bn-shade: rgba(20, 30, 60, 0.05);
+  --bn-drop: rgba(20, 30, 60, 0.3);
+  --bn-well: rgba(20, 30, 60, 0.07);
+  --bn-glass: color-mix(in srgb, #fff 90%, transparent);
+  --bn-glass-shadow: 0 1px 0 #fff inset, 0 0 0 1px rgba(20, 30, 60, 0.06), 0 24px 60px -14px rgba(20, 30, 60, 0.4);
+  --bn-scrim: rgba(214, 220, 234, 0.55);
+  --bn-toast-drop: rgba(20, 30, 60, 0.4);
+  --bn-tip: #11141cf2;
+  --bn-soon: color-mix(in srgb, #fff 55%, transparent);
+  --bn-soon-edge: rgba(20, 30, 60, 0.08);
+  --bn-strip: color-mix(in srgb, #fff 88%, transparent);
+  --bn-strip-shadow: 0 0 0 1px rgba(20, 30, 60, 0.06), 0 10px 26px -12px rgba(20, 30, 60, 0.3);
   color-scheme: light;
 }
 :root[data-ui='bento'][data-accent='mint'] {
@@ -83,7 +106,7 @@
   font-weight: 700;
 }
 :root[data-ui='bento'] ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, #1a2035 22%, transparent);
+  background: var(--bn-thumb);
   background-clip: padding-box;
 }
 
@@ -113,13 +136,9 @@
   padding: 7px;
   border: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, #fff 82%, transparent);
+  background: var(--bn-dock);
   backdrop-filter: blur(22px) saturate(1.6);
-  box-shadow:
-    0 1px 0 #fff inset,
-    0 0 0 1px rgba(20, 30, 60, 0.07),
-    0 18px 44px -10px rgba(20, 30, 60, 0.35),
-    0 4px 10px rgba(20, 30, 60, 0.08);
+  box-shadow: var(--bn-dock-shadow);
   max-width: calc(100vw - 24px);
 }
 :root[data-ui='bento'] .side .brand,
@@ -209,7 +228,7 @@
   right: -4px;
   bottom: calc(100% + 18px);
   width: 270px;
-  background: #fff;
+  background: var(--bn-pop);
   border-radius: 24px;
   padding: 8px;
 }
@@ -253,7 +272,7 @@
   grid-auto-rows: 128px;
 }
 :root[data-ui='bento'] .bento [data-lifted] {
-  background: #fff;
+  background: var(--bn-pop);
   box-shadow: var(--bn-lift);
 }
 
@@ -282,14 +301,14 @@
   background: var(--panel2);
   color: var(--fg);
   box-shadow:
-    0 -2px 4px rgba(20, 30, 60, 0.05) inset,
+    0 -2px 4px var(--bn-shade) inset,
     0 0 0 1px var(--line) inset;
 }
 :root[data-ui='bento'] .btn.ghost:hover {
-  background: #fff;
+  background: var(--bn-hover);
   box-shadow:
     0 0 0 1px var(--line-hover) inset,
-    0 6px 14px -8px rgba(20, 30, 60, 0.3);
+    0 6px 14px -8px var(--bn-drop);
 }
 :root[data-ui='bento'] .search {
   border-radius: 999px;
@@ -297,24 +316,21 @@
   border: 0;
   padding: 9px 16px;
   box-shadow:
-    0 2px 5px rgba(20, 30, 60, 0.07) inset,
+    0 2px 5px var(--bn-well) inset,
     0 0 0 1px var(--line) inset;
 }
 :root[data-ui='bento'] .glass {
-  background: color-mix(in srgb, #fff 90%, transparent);
+  background: var(--bn-glass);
   backdrop-filter: blur(24px) saturate(1.5);
   border: 0;
   color: var(--fg);
   border-radius: 26px;
-  box-shadow:
-    0 1px 0 #fff inset,
-    0 0 0 1px rgba(20, 30, 60, 0.06),
-    0 24px 60px -14px rgba(20, 30, 60, 0.4);
+  box-shadow: var(--bn-glass-shadow);
 }
 
 /* ---------- command menu, dialogs, toasts, tips ---------- */
 :root[data-ui='bento'] .cm-dim {
-  background: rgba(214, 220, 234, 0.55);
+  background: var(--bn-scrim);
   backdrop-filter: blur(6px);
 }
 :root[data-ui='bento'] .cm {
@@ -327,10 +343,10 @@
 :root[data-ui='bento'] .toast.error {
   box-shadow:
     0 0 0 2px var(--bad) inset,
-    0 20px 40px -14px rgba(20, 30, 60, 0.4);
+    0 20px 40px -14px var(--bn-toast-drop);
 }
 :root[data-ui='bento'] .tip {
-  background: #11141cf2;
+  background: var(--bn-tip);
   color: #fff;
   border-radius: 999px;
   padding: 4px 11px;
@@ -407,8 +423,8 @@
 
 :root[data-ui='bento'] .bento .soon {
   opacity: 1;
-  background: color-mix(in srgb, #fff 55%, transparent);
-  box-shadow: 0 0 0 2px rgba(20, 30, 60, 0.08) inset;
+  background: var(--bn-soon);
+  box-shadow: 0 0 0 2px var(--bn-soon-edge) inset;
   border: 0;
 }
 :root[data-ui='bento'] .bento .soon h4 {
@@ -440,11 +456,9 @@
   gap: 2px;
   border: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, #fff 88%, transparent);
+  background: var(--bn-strip);
   backdrop-filter: blur(16px);
-  box-shadow:
-    0 0 0 1px rgba(20, 30, 60, 0.06),
-    0 10px 26px -12px rgba(20, 30, 60, 0.3);
+  box-shadow: var(--bn-strip-shadow);
 }
 :root[data-ui='bento'] .strip .tab {
   position: relative;
@@ -502,7 +516,7 @@
 }
 :root[data-ui='bento'] .fchip:hover {
   color: var(--fg);
-  background: #fff;
+  background: var(--bn-hover);
 }
 :root[data-ui='bento'] .fchip[aria-pressed='true']:hover {
   color: var(--accent-fg);
@@ -510,8 +524,8 @@
 }
 :root[data-ui='bento'] .sw {
   box-shadow:
-    0 0 0 3px #fff,
-    0 6px 12px -4px rgba(20, 30, 60, 0.4);
+    0 0 0 3px var(--bn-ring),
+    0 6px 12px -4px var(--bn-ring-drop);
 }
 :root[data-ui='bento'] .sw[aria-checked='true'] {
   outline: 3px solid var(--fg);
@@ -614,7 +628,7 @@
 }
 
 :root[data-ui='bento'] .rs.te .rs-a {
-  background: #fff;
+  background: var(--bn-pop);
   border-radius: 0 0 26px 26px;
 }
 :root[data-ui='bento'] .rs {
