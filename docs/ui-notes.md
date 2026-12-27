@@ -649,6 +649,18 @@ the bridge keeps running. The game itself keeps running on bawn: GET /api/games 
 `steam://rungameid`. Either way, once the tap connects hostd polls up to 60 s for a sway window in the reaper's process
 tree and runs `swaymsg '[con_id=N] focus, fullscreen enable'`; no window or no sway is only logged.
 
+## Steam art
+- Code: `crates/brisk-hostd/src/steam_art/`. `cover`, `hero` and `logo` in `/api/games` are plain https addresses that the
+  page loads straight from Steam. There is no CSP or image proxy, and the hub passes the list through as it is.
+- Older games keep art at `cdn.cloudflare.steamstatic.com/steam/apps/<id>/<name>`. Newer ones keep it under
+  `shared.steamstatic.com/store_item_assets/steam/apps/<id>/<hash>/<name>`, and the hash changes when the art does.
+- Two places give the hash. `IStoreBrowseService/GetItems/v1` (no key, 50 ids a request) gives cover and hero. It runs
+  in the background after a games list and is kept in `data_dir/steam/art.json` for a week (10 minutes after a failure).
+  It has no logo field. Steam's own `appcache/appinfo.vdf` has all three, and is read on each games list.
+- Order per file: GetItems, then appinfo, then the fixed address. A newer game on a machine whose Steam client has no
+  record of it gets no logo, and the game's name shows as text.
+- Only `steam/apps/<that id>/` with an optional hex folder and a plain `.jpg` or `.png` name is accepted, on that one host.
+
 ## Play without Big Picture
 Settings > Streaming > "Play without Big Picture". Off by default. It is kept on the machine that plays (hostd's
 `<data_dir>/desktop.json`), counts from the next stream on, and a quality change keeps the mode the stream started in.

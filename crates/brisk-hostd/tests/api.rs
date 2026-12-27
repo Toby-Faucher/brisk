@@ -1635,3 +1635,63 @@ async fn emulator_games_launch_by_either_id_and_have_nothing_to_install() {
     let played = std::fs::read_to_string(r.data.join("emu-played.json")).unwrap();
     assert!(played.contains("emu:dolphin:mario-kart-wii"), "{played}");
 }
+
+/// Newer games' art lives at hashed addresses: the list is served at once and the lookup fills them
+/// in for a later one.
+#[tokio::test]
+async fn hashed_art_arrives_with_a_later_list() {
+    const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
+    let item = serde_json::json!({ "response": { "store_items": [{ "appid": 620, "assets": {
+        "asset_url_format": "steam/apps/620/${FILENAME}?t=5",
+        "library_capsule": format!("{HASH}/library_capsule.jpg"),
+        "library_hero": format!("{HASH}/library_hero.jpg"),
+    } }] } });
+    let api = mock_steam(vec![(
+        "/IStoreBrowseService/GetItems/",
+        200,
+        item.to_string(),
+    )])
+    .await;
+    let s = steam(&api, "http://127.0.0.1:1", None);
+    let app = router(Arc::new(AppState::new(s.cfg.clone())));
+    let (_, first) = call(&app, "GET", "/api/games", true, None).await;
+    assert_eq!(
+        find(&first, 620)["cover"],
+        "https://cdn.cloudflare.steamstatic.com/steam/apps/620/library_600x900.jpg"
+    );
+    let want = format!(
+        "https://shared.steamstatic.com/store_item_assets/steam/apps/620/{HASH}/library_capsule.jpg?t=5"
+    );
+    for _ in 0..200 {
+        let (_, v) = call(&app, "GET", "/api/games", true, None).await;
+        if find(&v, 620)["cover"] == want.as_str() {
+            // A game the reply left out keeps the fixed address.
+            assert_eq!(
+                find(&v, 1091500)["cover"],
+                "https://cdn.cloudflare.steamstatic.com/steam/apps/1091500/library_600x900.jpg"
+            );
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the looked-up cover never showed");
+}
+
+/// A Steam that accepts and never answers does not hold the list up.
+#[tokio::test]
+async fn a_silent_art_lookup_does_not_delay_the_list() {
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", silent.local_addr().unwrap());
+    let s = steam(&base, "http://127.0.0.1:1", None);
+    // Far below the request's own 15 s limit.
+    let list = games_json(&s.cfg, "/api/games");
+    let (v, _) = tokio::time::timeout(std::time::Duration::from_secs(5), list)
+        .await
+        .expect("the list waited for the lookup");
+    assert!(
+        find(&v, 620)["cover"]
+            .as_str()
+            .unwrap()
+            .ends_with("/620/library_600x900.jpg")
+    );
+}

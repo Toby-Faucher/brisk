@@ -353,6 +353,15 @@ pub(crate) async fn steam_get(cfg: &Config, path_query: &str) -> Result<serde_js
     json_get(format!("{base}/{path_query}{sep}key={key}&format=json")).await
 }
 
+/// One Web API GET for a method that takes no key, so none is sent.
+pub(crate) async fn api_get(cfg: &Config, path_query: &str) -> Result<serde_json::Value, String> {
+    let base = cfg.steam_api_base.trim_end_matches('/');
+    if !base_ok(base) {
+        return Err("steam_api_base must be https (or http to loopback)".into());
+    }
+    json_get(format!("{base}/{path_query}")).await
+}
+
 /// One store.steampowered.com GET: keyless, so nothing to hide in the URL.
 pub(crate) async fn store_get(cfg: &Config, path_query: &str) -> Result<serde_json::Value, String> {
     let base = cfg.steam_store_base.trim_end_matches('/');
@@ -452,22 +461,6 @@ async fn owned(cfg: &Config, refresh: Refresh) -> (Vec<Owned>, bool) {
     }
 }
 
-/// Cover, hero and logo URLs on Steam's CDN.
-struct SteamArt {
-    cover: String,
-    hero: String,
-    logo: String,
-}
-
-fn steam_art(id: u32) -> SteamArt {
-    let art = |file: &str| format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/{file}");
-    SteamArt {
-        cover: art("library_600x900.jpg"),
-        hero: art("library_hero.jpg"),
-        logo: art("logo.png"),
-    }
-}
-
 /// The games list, from cache where it can.
 pub(crate) async fn load_games(cfg: &Config) -> GamesResult {
     load_games_with(cfg, Refresh::Cached).await
@@ -502,11 +495,6 @@ pub(crate) async fn load_games_with(cfg: &Config, refresh: Refresh) -> GamesResu
         g.last_played = (o.rtime_last_played > 0).then_some(o.rtime_last_played);
         g.playtime_min = o.playtime_forever;
         g.playtime2wk_min = o.playtime_2weeks;
-        SteamArt {
-            cover: g.cover,
-            hero: g.hero,
-            logo: g.logo,
-        } = steam_art(o.appid);
         by_id.insert(o.appid, g);
     }
     for i in installed {
@@ -528,15 +516,9 @@ pub(crate) async fn load_games_with(cfg: &Config, refresh: Refresh) -> GamesResu
         if skip {
             continue;
         }
-        let g = by_id.entry(i.appid).or_insert_with(|| {
-            let mut g = Game::steam(i.appid, &i.name);
-            SteamArt {
-                cover: g.cover,
-                hero: g.hero,
-                logo: g.logo,
-            } = steam_art(i.appid);
-            g
-        });
+        let g = by_id
+            .entry(i.appid)
+            .or_insert_with(|| Game::steam(i.appid, &i.name));
         g.installed = i.state_flags & FULLY_INSTALLED != 0;
         g.update = i.update.clone();
         if g.installed {
@@ -555,46 +537,52 @@ pub(crate) async fn load_games_with(cfg: &Config, refresh: Refresh) -> GamesResu
         .filter(|g| g.installed)
         .filter_map(|g| Some((g.appid, g.last_played?)))
         .collect();
-    let (running, counts, updated, controls, emu) = tokio::task::spawn_blocking(move || {
-        let counts: HashMap<u32, (u32, u32)> = ids
-            .into_iter()
-            .filter_map(|id| Some((id, crate::steam_info::ach_counts(&cfg2, id)?)))
-            .collect();
-        let controls: HashMap<u32, (Option<String>, bool)> = ids2
-            .into_iter()
-            .filter_map(|id| Some((id, crate::steam_info::cached_controls(&cfg2, id)?)))
-            .collect();
-        let t = now();
-        let updated: std::collections::HashSet<u32> = played
-            .into_iter()
-            .filter(|&(id, lp)| crate::steam_info::cached_updated(&cfg2, id, lp, t))
-            .map(|(id, _)| id)
-            .collect();
-        // The emulator half does a /proc scan and a stat per game, so it shares this blocking
-        // section; the apps do too.
-        let mut emu = crate::emu::games(
-            &crate::emu::load(&cfg2.data_dir),
-            &cfg2.proc_dir,
-            &cfg2.data_dir,
-        );
-        crate::ra_game::caps_on(&cfg2, &mut emu);
-        emu.extend(crate::apps::games(
-            &cfg2.flatpak_dirs,
-            &cfg2.proc_dir,
-            &cfg2.data_dir,
-        ));
-        (
-            crate::running::running_appids(&proc),
-            counts,
-            updated,
-            controls,
-            emu,
-        )
-    })
-    .await
-    .unwrap_or_default();
+    let (running, counts, updated, controls, emu, mut art) =
+        tokio::task::spawn_blocking(move || {
+            let art = crate::steam_art::known(&cfg2, &ids);
+            let counts: HashMap<u32, (u32, u32)> = ids
+                .into_iter()
+                .filter_map(|id| Some((id, crate::steam_info::ach_counts(&cfg2, id)?)))
+                .collect();
+            let controls: HashMap<u32, (Option<String>, bool)> = ids2
+                .into_iter()
+                .filter_map(|id| Some((id, crate::steam_info::cached_controls(&cfg2, id)?)))
+                .collect();
+            let t = now();
+            let updated: std::collections::HashSet<u32> = played
+                .into_iter()
+                .filter(|&(id, lp)| crate::steam_info::cached_updated(&cfg2, id, lp, t))
+                .map(|(id, _)| id)
+                .collect();
+            // The emulator half does a /proc scan and a stat per game, so it shares this blocking
+            // section; the apps do too.
+            let mut emu = crate::emu::games(
+                &crate::emu::load(&cfg2.data_dir),
+                &cfg2.proc_dir,
+                &cfg2.data_dir,
+            );
+            crate::ra_game::caps_on(&cfg2, &mut emu);
+            emu.extend(crate::apps::games(
+                &cfg2.flatpak_dirs,
+                &cfg2.proc_dir,
+                &cfg2.data_dir,
+            ));
+            (
+                crate::running::running_appids(&proc),
+                counts,
+                updated,
+                controls,
+                emu,
+                art,
+            )
+        })
+        .await
+        .unwrap_or_default();
     let mut games: Vec<Game> = by_id.into_values().collect();
     for g in &mut games {
+        if let Some(a) = art.remove(&g.appid) {
+            (g.cover, g.hero, g.logo) = (a.cover, a.hero, a.logo);
+        }
         g.running = running.contains(&g.appid);
         g.updated = updated.contains(&g.appid);
         if let Some((c, co)) = controls.get(&g.appid) {

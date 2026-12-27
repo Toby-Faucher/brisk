@@ -14,7 +14,7 @@ Fixed, not configurable: hostd listens on `127.0.0.1:8443` and checks the `Host`
 | `BRISK_LOG` | Lowest log level hostd prints: `error`, `warn`, `info`, `debug` or `trace`. Anything else means `info`. | `info` | `hostd/src/log.rs` |
 | `BRISK_STATIC` | `disk` or `embed`. `embed` needs a build with `--features embed`; anything else warns and uses disk. | `disk` | `hostd/src/site.rs` |
 | `BRISK_DATA_DIR` | hostd's data: `prefs.json`, `sessions.jsonl`, `owned.json`, `desktop.json` (Play without Big Picture, see docs/ui-notes.md), `steam-windows.jsonl` and `steam-alerts.json` (Steam needs you, same file), `library.json` (emulator games; the old `emulators.json` is read once and migrated), `save-backups/` (copies of emulator saves, see docs/hosting-runbook.md). | `~/.local/share/brisk` | `hostd/src/config.rs` |
-| `BRISK_STEAM_DIR` | Steam install, for the `appmanifest_*.acf` library. | `~/.local/share/Steam` | `hostd/src/config.rs` |
+| `BRISK_STEAM_DIR` | Steam install, for the `appmanifest_*.acf` library and the art names in `appcache/appinfo.vdf`. | `~/.local/share/Steam` | `hostd/src/config.rs` |
 | `BRISK_STEAM_KEY_FILE` | File with the Steam Web API key (0600). | `~/.config/brisk/steam-api-key` | `hostd/src/config.rs` |
 | `BRISK_STEAM_API_BASE` | Steam Web API base URL (tests point it at a mock). | `https://api.steampowered.com` | `hostd/src/config.rs` |
 | `BRISK_STEAM_STORE_BASE` | Steam store base URL (tests point it at a mock). | `https://store.steampowered.com` | `hostd/src/config.rs` |

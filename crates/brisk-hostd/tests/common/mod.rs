@@ -23,7 +23,8 @@ pub fn copy_dir(from: &Path, to: &Path) {
 }
 
 /// Mock Steam: the first route whose path substring is in the request line answers with its
-/// status and body. Routes under `/I…/` (the Web API) need `key=KEY` in the query, else 403.
+/// status and body. Routes under `/I…/` (the Web API) need `key=KEY` in the query, else 403,
+/// except the keyless store browse service.
 pub async fn mock_steam(routes: Vec<(&'static str, u16, String)>) -> String {
     mock_steam_hits(routes).await.0
 }
@@ -46,7 +47,11 @@ pub async fn mock_steam_hits(
             let head = String::from_utf8_lossy(&buf[..n]).to_string();
             let line = head.lines().next().unwrap_or("");
             let (code, body) = match routes.iter().find(|(p, _, _)| line.contains(p)) {
-                Some(_) if line.starts_with("GET /I") && !line.contains(&format!("key={KEY}")) => {
+                Some(_)
+                    if line.starts_with("GET /I")
+                        && !line.starts_with("GET /IStoreBrowseService/")
+                        && !line.contains(&format!("key={KEY}")) =>
+                {
                     (403, String::new())
                 }
                 Some((_, code, body)) => (*code, body.clone()),
