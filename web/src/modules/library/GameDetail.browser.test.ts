@@ -8,6 +8,7 @@ import '../../styles/tokens.css';
 import GameDetail from './GameDetail.svelte';
 import Toasts from '../../shell/Toasts.svelte';
 import { testGame } from '../../test/game';
+import { until } from '../../test/frames';
 
 const game = testGame();
 const off: Game = { ...game, appid: 400, name: 'Portal', installed: false, sizeBytes: 5e9 };
@@ -316,7 +317,8 @@ describe('GameDetail', () => {
       await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
       await userEvent.keyboard('{Escape}');
       await expect.element(dialog).not.toBeInTheDocument();
-      await expect.poll(() => p.onclose.mock.calls.length).toBe(1);
+      await until(() => p.onclose.mock.calls.length === 1); // the close is done two frames on
+      expect(p.onclose).toHaveBeenCalledTimes(1);
       expect(document.activeElement).toBe(card);
     } finally {
       card.remove();
@@ -339,7 +341,8 @@ describe('GameDetail', () => {
     expect(rf.right).toBeLessThanOrEqual(box.left);
     expect(document.body.textContent).not.toContain('Close');
     await userEvent.click(x);
-    await expect.poll(() => p.onclose.mock.calls.length).toBe(1);
+    await until(() => p.onclose.mock.calls.length === 1); // the close is done two frames on
+    expect(p.onclose).toHaveBeenCalledTimes(1);
   });
 
   it('with a confirm in front, Escape closes only the confirm; the X is red-tinted on hover', async () => {
@@ -390,7 +393,8 @@ describe('GameDetail', () => {
     await render(GameDetail, { props: props(game) });
     const img = page.getByRole('img', { name: 'Portal 2 screenshot 1 from this PC' });
     await expect.element(img).toHaveAttribute('src', expect.stringMatching(/^blob:/));
-    await expect.poll(() => shot.mock.calls.length).toBe(2);
+    await until(() => shot.mock.calls.length === 2); // fetched once the tiles have been drawn
+    expect(shot).toHaveBeenCalledTimes(2);
     expect(shot).toHaveBeenCalledWith('620', 'b.png');
     expect(shot).toHaveBeenCalledWith('620', 'a.jpg');
     expect(
@@ -433,12 +437,14 @@ describe('GameDetail', () => {
     const revoke = vi.spyOn(URL, 'revokeObjectURL');
     const p = props(game);
     const r = await render(GameDetail, { props: p });
-    await expect.poll(() => made.length).toBe(2);
+    await until(() => made.length === 2); // fetched once the tiles have been drawn
+    expect(made).toHaveLength(2);
     await expect
       .element(page.getByRole('img', { name: 'Portal 2 screenshot 2 from this PC' }))
       .toHaveAttribute('src', expect.stringMatching(/^blob:/));
     await userEvent.keyboard('{Escape}');
-    await expect.poll(() => p.onclose.mock.calls.length).toBe(1);
+    await until(() => p.onclose.mock.calls.length === 1); // the close is done two frames on
+    expect(p.onclose).toHaveBeenCalledTimes(1);
     r.unmount(); // what the Library does on onclose
     for (const u of made) expect(revoke).toHaveBeenCalledWith(u);
   });
@@ -517,6 +523,8 @@ describe('GameDetail', () => {
   const thumbs = [0, 1, 2].map((i) => `https://cdn.example.test/ss_0${i}.600x338.jpg`);
   const shotsInfo: GameInfo = { ...info, screenshots: thumbs, screenshotsFull: thumbs.map((u) => u.replace('600x338', '1920x1080')) };
   const big = () => page.getByRole('dialog', { name: /^Screenshot \d+ of \d+$/ });
+  // The lightbox takes focus a frame after it opens; a key before that goes to the tile behind it.
+  const focused = () => until(() => big().element().contains(document.activeElement));
 
   it('a store screenshot opens a lightbox with the full-size image; arrows, buttons and Escape', async () => {
     vi.spyOn(api, 'gameInfo').mockResolvedValue(shotsInfo);
@@ -527,6 +535,7 @@ describe('GameDetail', () => {
     await expect.element(big()).toHaveAccessibleName('Screenshot 2 of 3');
     await expect.element(big().getByRole('img')).toHaveAttribute('src', thumbs[1].replace('600x338', '1920x1080'));
     await expect.element(big().getByRole('img')).toHaveAttribute('alt', 'Portal 2 screenshot 2');
+    await focused();
     await userEvent.keyboard('{ArrowRight}');
     await expect.element(big()).toHaveAccessibleName('Screenshot 3 of 3');
     await userEvent.keyboard('{ArrowRight}'); // wraps
@@ -560,7 +569,8 @@ describe('GameDetail', () => {
     const made: string[] = [];
     vi.spyOn(api, 'screenshot').mockImplementation(async () => (made.push(blobUrl()), made.at(-1)!));
     await render(GameDetail, { props: props(game) });
-    await expect.poll(() => made.length).toBe(2);
+    await until(() => made.length === 2); // fetched once the tiles have been drawn
+    expect(made).toHaveLength(2);
     const second = page.getByRole('img', { name: 'Portal 2 screenshot 2 from this PC' });
     await expect.element(second).toHaveAttribute('src', expect.stringMatching(/^blob:/));
     const src = second.element().getAttribute('src');
@@ -687,6 +697,7 @@ describe('GameDetail', () => {
       await userEvent.click(page.getByRole('button', { name: 'Open Portal 2 screenshot 3 from this PC' }));
       await expect.element(big()).toHaveAccessibleName('Screenshot 3 of 10');
       await expect.poll(() => shot.mock.calls.map((c) => c[1]).sort()).toEqual(['s2.png', 's3.png', 's4.png']);
+      await focused();
       await userEvent.keyboard('{ArrowRight}');
       await expect.poll(() => shot.mock.calls.map((c) => c[1]).sort()).toEqual(['s2.png', 's3.png', 's4.png', 's5.png']);
       await expect.element(big().getByRole('img')).toHaveAttribute('src', expect.stringMatching(/^blob:/));
@@ -856,7 +867,8 @@ describe('Remove from library', () => {
     await userEvent.click(page.getByRole('button', { name: 'Remove', exact: true }));
     await expect.poll(() => rm.mock.calls).toEqual([['emu:dolphin:RMCE01']]);
     await expect.element(page.getByText('Removed Mario Kart Wii from the library. The file stays on disk.')).toBeInTheDocument();
-    await expect.poll(() => onclose.mock.calls.length).toBe(1);
+    await until(() => onclose.mock.calls.length === 1); // the close is done two frames on
+    expect(onclose).toHaveBeenCalledTimes(1);
   });
 
   it('Cancel keeps the game and says nothing to hostd', async () => {

@@ -2,15 +2,16 @@
 #![no_main]
 
 use brisk_proto::http::{
-    check_status, parse_applist, parse_field, parse_launch, parse_serverinfo, response_body,
+    LengthHeader, check_status, parse_applist, parse_field, parse_launch, parse_serverinfo,
+    response_body,
 };
 use brisk_proto::pair::unhex;
 use brisk_proto::sdp::sdp_attr;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|d: &[u8]| {
-    for need_len in [false, true] {
-        if let Ok(b) = response_body(d, need_len) {
+    for length in [LengthHeader::Optional, LengthHeader::Required] {
+        if let Ok(b) = response_body(d, length) {
             assert!(b.len() <= d.len());
         }
     }

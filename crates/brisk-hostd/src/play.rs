@@ -409,12 +409,13 @@ impl Host {
 
     /// One look: keeps Steam's windows on their workspace, logs the new ones, and fullscreens the
     /// game's window the first time there is one. Blocking.
-    fn look(&self, id: Option<&GameId>, memory: &mut Memory) -> Look {
+    fn look(&self, turn: u64, id: Option<&GameId>, memory: &mut Memory) -> Look {
         let sock = crate::running::sway_sock(&crate::stream::graphical_env());
         let tree = self.desktop.tree(&sock);
         let steam_shown = tree.as_ref().map(|t| t.steam_shown());
         if let Some(t) = &tree {
-            self.desktop.arrange(&sock, t);
+            self.desktop
+                .arrange_while(&sock, t, || self.play.turn() == turn);
             if self.desktop.mode() == Mode::Desktop {
                 let (now, settle) = (Instant::now(), self.limits.alert);
                 memory.popups.look(t, memory.phase, now, settle);
@@ -527,7 +528,7 @@ impl Host {
         while let Some(quit) = self.play.quit_seen(turn) {
             let (me, look_id) = (self.clone(), id.clone());
             let look = tokio::task::spawn_blocking(move || {
-                let look = me.look(look_id.as_ref(), &mut memory);
+                let look = me.look(turn, look_id.as_ref(), &mut memory);
                 (look, memory)
             });
             let Ok((Look { seen, steam_shown }, m)) = look.await else {

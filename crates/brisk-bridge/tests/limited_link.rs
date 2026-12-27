@@ -133,7 +133,8 @@ async fn relay(server: SocketAddr, kbps: Arc<AtomicU64>, delay: Duration, loss: 
 
 /// The patched Sunshine's side of the tap: 60 frames a second at the bitrate, a key frame of three
 /// times the size when asked, and for a bitrate change a pause (the new encoder) and a key frame.
-async fn encoder(path: std::path::PathBuf, c: Case, mut idr: TestCmds) {
+/// `asked` keeps the lowest bitrate it was sent, whether or not it takes it.
+async fn encoder(path: std::path::PathBuf, c: Case, mut idr: TestCmds, asked: Arc<AtomicU64>) {
     let s = Socket::new(Domain::UNIX, Type::SEQPACKET, None).unwrap();
     s.connect(&SockAddr::unix(path).unwrap()).unwrap();
     s.set_nonblocking(true).unwrap();
@@ -145,11 +146,15 @@ async fn encoder(path: std::path::PathBuf, c: Case, mut idr: TestCmds) {
         next += FRAME;
         sleep_until(next).await;
         let mut m = [0u8; 8];
-        while c.live
-            && rustix::net::recv(s.as_fd(), &mut m, rustix::net::RecvFlags::DONTWAIT).is_ok()
+        while rustix::net::recv(s.as_fd(), &mut m, rustix::net::RecvFlags::DONTWAIT).is_ok()
             && m[..4] == *b"BRAT"
         {
-            permille = u64::from(u32::from_le_bytes(m[4..].try_into().unwrap()));
+            let sent = u64::from(u32::from_le_bytes(m[4..].try_into().unwrap()));
+            asked.fetch_min(sent, Ordering::Relaxed);
+            if !c.live {
+                continue;
+            }
+            permille = sent;
             sleep(Duration::from_millis(30)).await;
             next = Instant::now();
             key = true;
@@ -236,6 +241,8 @@ struct Outcome {
     /// Smallest frame shown, against the average one at the full bitrate. The encoder's own spread
     /// ends at 0.8, so less means it took a lower bitrate.
     smallest: f64,
+    /// Lowest bitrate the bridge sent the encoder, in thousandths; 1000: it sent none.
+    asked: u64,
 }
 
 async fn run(c: Case) -> Outcome {
@@ -245,7 +252,8 @@ async fn run(c: Case) -> Outcome {
     let sock = dir.path().join("tap/tap.sock");
     let listener = TapListener::bind(&sock).unwrap();
     let (ctl, idr) = ControlHandle::for_test();
-    let enc = tokio::spawn(encoder(sock, c, idr));
+    let asked = Arc::new(AtomicU64::new(1000));
+    let enc = tokio::spawn(encoder(sock, c, idr, asked.clone()));
     let mut tap = listener.accept(CONNECT_DATA, Codec::H264).await.unwrap();
 
     let bridge = tokio::spawn(async move {
@@ -289,6 +297,7 @@ async fn run(c: Case) -> Outcome {
         cut_mbps: 0.0,
         low: 0,
         smallest: 0.0,
+        asked: asked.load(Ordering::Relaxed),
     };
     let gap = |a: Instant, b: Instant| b.saturating_duration_since(a).as_millis() as u64;
     for (p, (from, to)) in [(t0, t1), (t1, t2), (t2, t3)].into_iter().enumerate() {
@@ -384,11 +393,8 @@ async fn short() {
     assert!(a.low >= 1, "the cut lowered the bitrate");
     assert_eq!(b.low, 0, "without the Sunshine patch it stays");
     assert!(a.smallest < 0.75, "the encoder followed: {}", a.smallest);
-    assert!(
-        b.smallest > 0.75,
-        "the encoder was left alone: {}",
-        b.smallest
-    );
+    // Not by the frames: without a lower bitrate a starved machine may show none at all.
+    assert_eq!(b.asked, 1000, "the encoder was left alone");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
