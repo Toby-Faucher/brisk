@@ -31,7 +31,7 @@ while IFS= read -r f; do
     [ $ok = 1 ] || { echo "$f:$hit"; bad=1; }
   done < <(grep -nEi -- "$pat" "$f")
 done < <(find . -type f \( -name '*.md' -o -path './web/src/*' \( -name '*.svelte' -o -name '*.astro' -o -name '*.ts' \) \) \
-  -not -path './node_modules/*' -not -path './web/node_modules/*' -not -path './target/*' -not -path './.git/*' \
+  -not -path './node_modules/*' -not -path './web/node_modules/*' -not -path './desktop/node_modules/*' -not -path './target/*' -not -path './.git/*' \
   -not -path './docs/plans/*' -not -path './docs/ui-mockups/*' -not -path './research/*' \
   -not -path '*/fixtures/*' -not -path './.superpowers/*' -not -path './.claude/*' -not -name 'CLAUDE.md' \
   -not -name '*.test.ts' -not -name '*.browser.test.ts' -not -name '*.fail.test.ts' | sed 's|^\./||' | sort)

@@ -1,0 +1,16 @@
+{
+  "name": "brisk-desktop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Brisk as a desktop app on Linux: a thin Electron shell around the web app.",
+  "desktopName": "brisk-desktop.desktop",
+  "main": "src/main.js",
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "start": "electron .",
+    "pack": "bash pack.sh"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}

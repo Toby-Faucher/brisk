@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Brisk</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; background: #121419; color: #e8e8ea; font: 15px system-ui, sans-serif; }
+  main { width: min(440px, 86vw); display: grid; gap: 12px; }
+  h1 { margin: 0; font-size: 22px; }
+  form { display: grid; gap: 12px; }
+  input, button, a { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #3a3d46; background: #1b1e25; color: inherit; }
+  button, a { cursor: pointer; text-align: center; text-decoration: none; }
+  p { margin: 0; color: #a0a3ad; }
+  #error, #reason { color: #ff8f8f; overflow-wrap: anywhere; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  [hidden] { display: none; }
+</style>
+<main id="setup" hidden>
+  <h1>Brisk server</h1>
+  <p>The address you open in the browser for Brisk. It is saved on this computer only.</p>
+  <form action="" method="get">
+    <input type="hidden" name="do" value="open">
+    <input id="address" name="address" type="text" placeholder="https://..." autocomplete="off" spellcheck="false">
+    <button>Open</button>
+  </form>
+  <p id="error" role="alert"></p>
+</main>
+<main id="offline" hidden>
+  <h1>Can't reach Brisk</h1>
+  <p id="server"></p>
+  <p id="reason" role="alert"></p>
+  <p>Check that Tailscale is on. If the server is restarting, this page opens Brisk by itself when it is back.</p>
+  <div class="row">
+    <a href="?do=retry">Try again</a>
+    <a href="?do=change">Change server</a>
+  </div>
+</main>
+<script src="shell.js"></script>
