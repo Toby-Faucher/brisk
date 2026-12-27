@@ -15,6 +15,11 @@ describe('emulator registry', () => {
     expect(shownSections(m).map((s) => s.id)).toEqual(['controllers', 'launch', 'folders', 'art']);
     expect(sectionOf(m, null).id).toBe('controllers');
   });
+  it('RPCS3 has the same sections', () => {
+    const r = emulatorOf('rpcs3');
+    expect(r.name).toBe('RPCS3');
+    expect(shownSections(r).map((s) => s.id)).toEqual(['controllers', 'launch', 'folders', 'art']);
+  });
   it('unknown ids fall back to the first entry', () => {
     expect(emulatorOf('nope').id).toBe('dolphin');
     expect(emulatorOf(null).id).toBe('dolphin');

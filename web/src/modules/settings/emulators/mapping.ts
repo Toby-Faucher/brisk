@@ -48,11 +48,29 @@ export const CONTROL_SETS: Record<ControllerType, ControlDef[]> = {
     btn('select', 'Select'),
     { id: 'dp', name: 'D-pad', kind: 'dpad' },
   ],
+  // L3 and R3 are not listed: they stay on the stick clicks.
+  ps3: [
+    btn('cross', 'Cross', '✕'),
+    btn('circle', 'Circle', '○'),
+    btn('square', 'Square', '□'),
+    btn('triangle', 'Triangle', '△'),
+    btn('l1', 'L1'),
+    btn('r1', 'R1'),
+    btn('l2', 'L2'),
+    btn('r2', 'R2'),
+    btn('start', 'Start'),
+    btn('select', 'Select'),
+    btn('ps', 'PS button', 'PS'),
+    { id: 'ls', name: 'Left stick', kind: 'stick' },
+    { id: 'rs', name: 'Right stick', kind: 'stick' },
+    { id: 'dp', name: 'D-pad', kind: 'dpad' },
+  ],
 };
 export const TYPE_LABEL: Record<ControllerType, string> = {
   classic: 'Classic Controller',
   gamecube: 'GameCube controller',
   ds: 'Nintendo DS',
+  ps3: 'PS3 controller',
 };
 export const idsOf = (t: ControllerType) => CONTROL_SETS[t].map((c) => c.id);
 export const controlOf = (t: ControllerType, id: string) => CONTROL_SETS[t].find((c) => c.id === id)!;
@@ -85,6 +103,23 @@ export const DEFAULTS: Record<ControllerType, Bindings> = {
   },
   gamecube: { a: 'A', b: 'X', x: 'B', y: 'Y', z: 'RB', start: 'Menu', l: 'LT', r: 'RT', ms: 'Left stick', cs: 'Right stick', dp: 'D-pad' },
   ds: { a: 'B', b: 'A', x: 'Y', y: 'X', l: 'LB', r: 'RB', start: 'Menu', select: 'View', dp: 'D-pad' },
+  // By position: Cross is where A is.
+  ps3: {
+    cross: 'A',
+    circle: 'B',
+    square: 'X',
+    triangle: 'Y',
+    l1: 'LB',
+    r1: 'RB',
+    l2: 'LT',
+    r2: 'RT',
+    start: 'Menu',
+    select: 'View',
+    ps: 'Guide',
+    ls: 'Left stick',
+    rs: 'Right stick',
+    dp: 'D-pad',
+  },
 };
 
 /** Gamepad API standard-mapping button index -> pad name. 10 and 11 (stick clicks) map to nothing. */

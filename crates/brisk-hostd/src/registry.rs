@@ -16,6 +16,12 @@ pub struct Emulator {
     pub name: &'static str,
     /// The command, which is also its process name.
     pub cmd: &'static str,
+    /// Other names its process runs under (an AppImage's inner binary).
+    pub also_comm: &'static [&'static str],
+    /// Only one copy can run: a second one stops at an error box.
+    pub single: bool,
+    /// An input device it looks for only while a game starts, so brisk waits for it first.
+    pub pad_at_boot: Option<&'static str>,
     /// Arguments before the game file, which follows as its own argv entry.
     pub args: &'static [&'static str],
     /// The X11 class of its window (sway shows Xwayland windows by class, not app_id).
@@ -35,6 +41,9 @@ pub(crate) static EMULATORS: &[Emulator] = &[
         id: "dolphin",
         name: "Dolphin",
         cmd: "dolphin-emu",
+        also_comm: &[],
+        single: false,
+        pad_at_boot: None,
         // -b: no UI shell, -e: boot this file.
         args: &["-b", "-e"],
         window_class: "dolphin-emu",
@@ -58,6 +67,9 @@ pub(crate) static EMULATORS: &[Emulator] = &[
         id: "melonds",
         name: "melonDS",
         cmd: "melonDS",
+        also_comm: &[],
+        single: false,
+        pad_at_boot: None,
         // melonDS boots a ROM given as its only argument.
         args: &[],
         // shortcut: class not checked on the real machine (Qt usually sets it from the binary name); confirm with swaymsg -t get_tree.
@@ -70,6 +82,31 @@ pub(crate) static EMULATORS: &[Emulator] = &[
             folder: "NDS",
         }],
         extensions: &["nds"],
+    },
+    Emulator {
+        id: "rpcs3",
+        name: "RPCS3",
+        cmd: "rpcs3",
+        // The official AppImage runs the emulator as `AppRun.wrapped` under its launcher.
+        // shortcut: from how the AppImage is built, not seen on a machine.
+        also_comm: &["AppRun.wrapped"],
+        single: true,
+        // Its evdev driver binds pads when a game boots and never looks again for a missing one.
+        // This is the streamed pad's name, the same one Dolphin's config uses.
+        pad_at_boot: Some("Sunshine (libvirtualhid) X-Box Series Controller"),
+        // No window but the game's; the last two are only valid with `--no-gui`. The input config
+        // is `input_configs/global/brisk.yml` (`controls.rs`).
+        args: &["--no-gui", "--fullscreen", "--input-config", "brisk"],
+        // shortcut: from RPCS3's Qt application name; confirm with swaymsg -t get_tree.
+        window_class: "rpcs3",
+        controller: &["ps3"],
+        ra_client: false,
+        systems: &[System {
+            id: "ps3",
+            folder: "PS3",
+        }],
+        // Also a whole game folder, which has no extension (`ps3.rs`).
+        extensions: &["iso"],
     },
 ];
 

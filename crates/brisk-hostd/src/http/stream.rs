@@ -21,20 +21,27 @@ pub(super) async fn stream_start(State(s): State<Arc<AppState>>, b: axum::body::
         let game = check_game(&s, raw_id(req.id.clone(), req.appid)).await?;
         // Own task: a client that hangs up must not abort a start halfway through a stop.
         let s2 = s.clone();
-        tokio::spawn(async move { s2.stream.start(req, game).await })
-            .await
-            .unwrap_or_else(|e| Err(e.to_string()))
-            .map_err(|e| {
-                let down = s.stream.shutting_down();
-                err(
-                    if down {
-                        StatusCode::SERVICE_UNAVAILABLE
-                    } else {
-                        StatusCode::INTERNAL_SERVER_ERROR
-                    },
-                    &e,
-                )
-            })
+        tokio::spawn(async move {
+            // A game started with the stream needs its emulator's first config too.
+            if let Some((emu, _)) = game.as_ref().and_then(|g| g.id.emu_parts()) {
+                let (s3, emu) = (s2.clone(), emu.to_string());
+                let _ = tokio::task::spawn_blocking(move || s3.controls.seed(&emu)).await;
+            }
+            s2.stream.start(req, game).await
+        })
+        .await
+        .unwrap_or_else(|e| Err(e.to_string()))
+        .map_err(|e| {
+            let down = s.stream.shutting_down();
+            err(
+                if down {
+                    StatusCode::SERVICE_UNAVAILABLE
+                } else {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                },
+                &e,
+            )
+        })
     };
     match run.await {
         Ok(i) => axum::Json(i).into_response(),

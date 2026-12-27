@@ -1,0 +1,18 @@
+{
+  "emulator": "rpcs3",
+  "type": "ps3",
+  "controller": "PS3 controller, player 1",
+  "source": "default",
+  "rev": "none",
+  "running": false,
+  "appliesOn": "next-launch",
+  "bindings": {
+    "cross": "A", "circle": "B", "square": "X", "triangle": "Y", "l1": "LB", "r1": "RB", "l2": "LT", "r2": "RT",
+    "start": "Menu", "select": "View", "ps": "Guide", "ls": "Left stick", "rs": "Right stick", "dp": "D-pad"
+  },
+  "deadZone": { "ls": 12, "rs": 12 },
+  "custom": {
+    "cross": false, "circle": false, "square": false, "triangle": false, "l1": false, "r1": false, "l2": false, "r2": false,
+    "start": false, "select": false, "ps": false, "ls": false, "rs": false, "dp": false
+  }
+}

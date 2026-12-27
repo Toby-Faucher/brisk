@@ -277,6 +277,7 @@
         <div class="err"><span role="alert">{s.note?.text ?? 'Could not load the mapping.'}</span><button type="button" class="btn ghost sm" onclick={() => ctl.retry()}>Try again</button></div>
       {:else}
         {#if s.data?.source === 'default'}<p class="note">Using the default mapping. The first change creates the file.</p>{/if}
+        {#if type === 'ps3'}<p class="note">L3 and R3 stay on the stick clicks.</p>{/if}
         {#if type === 'gamecube' && s.data?.portReady === false}<p class="note warn">Port 1 is not set to a standard controller. Saving a mapping fixes that.</p>{/if}
 
         <div class="grid">

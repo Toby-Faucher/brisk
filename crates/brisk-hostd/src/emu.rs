@@ -7,8 +7,9 @@
 //! old one. A missing or corrupt file is just no emulator games.
 //! Last-played times (unix seconds, by game id) live in `data_dir/emu-played.json`, written at
 //! launch (Flatpak apps use it too). Playtime is not tracked here (roadmap Stage 6a).
-//! A game is running when a process of the emulator's command has the game file as an argument (a
-//! scan of the proc dir, so it survives a hostd restart). Play on a running game only focuses it.
+//! A game is a file, or for PS3 also a whole folder. It is running when a process of the emulator's
+//! command has that path as an argument (a scan of the proc dir, so it survives a hostd restart).
+//! Play on a running game only focuses it.
 
 use crate::game::{Caps, Game, GameId, Source};
 use crate::host::Runner;
@@ -18,6 +19,8 @@ use crate::running::{Proc, procs};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 pub(crate) const LIBRARY_FILE: &str = "library.json";
 pub(crate) const OLD_FILE: &str = "emulators.json";
@@ -92,13 +95,59 @@ pub fn resolve(recs: &[Record], raw: &str) -> Option<GameId> {
     Some(find(recs, &id).map_or(id, |r| r.id.clone()))
 }
 
+fn is_emulator(p: &Proc, e: &registry::Emulator) -> bool {
+    p.comm == e.cmd || e.also_comm.contains(&p.comm.as_str())
+}
+
+/// A second copy of `e` would not start. An `also_comm` name is shared with other AppImages, so it
+/// counts only with the arguments brisk starts `e` with.
+fn any_running(ps: &[Proc], e: &registry::Emulator) -> bool {
+    ps.iter().any(|p| {
+        p.comm == e.cmd
+            || (is_emulator(p, e) && e.args.iter().all(|a| p.argv.iter().any(|x| x == a)))
+    })
+}
+
+/// The game is still on disk.
+pub(crate) fn present(r: &Record) -> bool {
+    r.file.is_file() || (r.emulator == "rpcs3" && crate::ps3::boot_file(&r.file).is_some())
+}
+
+/// How long a launch waits for the pad, and how often it looks. The stream is up by then and the
+/// pad appears with the page's first pad packet, a fraction of a second later.
+const PAD_WAIT: Duration = Duration::from_secs(5);
+const PAD_POLL: Duration = Duration::from_millis(100);
+
+/// Waits up to `limit` for the input device `name` in the kernel's list. Without one the game
+/// starts anyway: a keyboard player has no pad at all. Blocking.
+fn wait_for_pad(proc: &Path, name: &str, limit: Duration) {
+    let list = proc.join("bus/input/devices");
+    let want = format!("N: Name=\"{name}\"");
+    let end = std::time::Instant::now() + limit;
+    // No list at all: nothing to wait for.
+    while let Ok(text) = std::fs::read(&list) {
+        if String::from_utf8_lossy(&text).lines().any(|l| l == want) {
+            return;
+        }
+        if std::time::Instant::now() >= end {
+            tracing::warn!("no {name} after {limit:?}; the game may start without a pad");
+            return;
+        }
+        std::thread::sleep(PAD_POLL);
+    }
+}
+
+/// Held from the "is it running" look to the spawn of an emulator that takes one copy only, so two
+/// Plays during the pad wait cannot both start it.
+static SINGLE_LAUNCH: Mutex<()> = Mutex::new(());
+
 /// Pids of the emulator processes that were started on this record's file.
 pub(crate) fn pids(ps: &[Proc], r: &Record) -> HashSet<u32> {
     let (Some(e), Some(file)) = (registry::get(&r.emulator), r.file.to_str()) else {
         return HashSet::new();
     };
     ps.iter()
-        .filter(|p| p.comm == e.cmd && p.argv.iter().any(|a| a == file))
+        .filter(|p| is_emulator(p, e) && p.argv.iter().any(|a| a == file))
         .map(|p| p.pid)
         .collect()
 }
@@ -214,14 +263,20 @@ pub fn games(recs: &[Record], proc: &Path, data_dir: &Path) -> Vec<Game> {
             g.source = Source::Emu;
             g.legacy_id = Some(legacy.to_string());
             g.caps = caps(&r.emulator);
-            // Cheap: no I/O. Only Dolphin's and melonDS's layouts are known.
+            // Cheap: no I/O. Only these emulators' save layouts are known.
             g.caps.saves = matches!(
                 (r.emulator.as_str(), r.system.as_deref()),
-                ("dolphin", Some("wii" | "gamecube")) | ("melonds", Some("nds"))
+                ("dolphin", Some("wii" | "gamecube"))
+                    | ("melonds", Some("nds"))
+                    | ("rpcs3", Some("ps3"))
             );
             g.system = r.system.clone();
-            g.installed = r.file.is_file();
-            g.size_bytes = std::fs::metadata(&r.file).ok().map(|m| m.len());
+            g.installed = present(r);
+            // A folder game has no size: adding up thousands of files per listing is not worth it.
+            g.size_bytes = std::fs::metadata(&r.file)
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|m| m.len());
             // The launch stamp is the fallback; a later session end wins.
             g.last_played = played
                 .get(r.id.as_str())
@@ -237,9 +292,10 @@ pub fn games(recs: &[Record], proc: &Path, data_dir: &Path) -> Vec<Game> {
         .collect()
 }
 
-/// Starts the emulator on the game file, detached, in the graphical session, unless it already
-/// runs that file: then nothing is spawned. True when the game is running afterwards. False for an
-/// unknown id, a missing file, an emulator we don't know, or a failed start. Blocking.
+/// Starts the emulator on the game, detached, in the graphical session, unless it already runs
+/// it: then nothing is spawned. True when the game is running afterwards. False for an unknown id,
+/// a missing game, an emulator we don't know, one that is busy with another game and takes only
+/// one, or a failed start. Blocking.
 ///
 /// The launch options in `launch_json` (`data_dir/launch.json`) are wrapped around the emulator
 /// command. Options that are not valid at this moment are not applied (and the log says why): a
@@ -256,14 +312,29 @@ pub(crate) fn launch_with(
         return false;
     };
     let (Some(file), Some(e)) = (
-        r.file.to_str().filter(|_| r.file.is_file()),
+        r.file.to_str().filter(|_| present(r)),
         registry::get(&r.emulator),
     ) else {
         return false;
     };
-    if !pids(&procs(proc), r).is_empty() {
+    let _one = e
+        .single
+        .then(|| SINGLE_LAUNCH.lock().unwrap_or_else(|p| p.into_inner()));
+    let ps = procs(proc);
+    if !pids(&ps, r).is_empty() {
         tracing::info!("{} is already running; focusing it", r.name);
         return true;
+    }
+    if e.single && any_running(&ps, e) {
+        tracing::warn!(
+            "{} is busy with another game; not starting {}",
+            e.name,
+            r.name
+        );
+        return false;
+    }
+    if let Some(pad) = e.pad_at_boot {
+        wait_for_pad(proc, pad, PAD_WAIT);
     }
     // The path is a separate argument, never parsed by a shell.
     let base: Vec<String> = std::iter::once(e.cmd)
@@ -313,8 +384,7 @@ mod tests {
     ) -> bool {
         launch_with(runner, proc, recs, id, env, None)
     }
-    use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::sync::Arc;
 
     /// Records spawns and swaymsg calls. `get_tree` shows a Dolphin window (con 40) from the
     /// `after`-th call on.
@@ -730,5 +800,120 @@ mod tests {
             l.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
             ["A", "C"]
         );
+    }
+
+    /// A PS3 disc folder in a temp dir, and a record for it.
+    fn ps3(d: &Path, name: &str, serial: &str) -> Record {
+        let dir = d.join(name);
+        crate::ps3::fake::disc_dir(&dir, serial, name);
+        let mut r = rec(name, "rpcs3", &dir);
+        r.system = Some("ps3".into());
+        r
+    }
+
+    #[test]
+    fn a_folder_game_is_installed_runs_and_launches_like_a_file() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (
+            ps3(d.path(), "A", "TEST00001"),
+            ps3(d.path(), "B", "TEST00002"),
+        );
+        let sa = a.file.to_str().unwrap();
+        let none = fake_proc(&[]);
+        let g = games(std::slice::from_ref(&a), none.path(), d.path()).remove(0);
+        assert!(g.installed && !g.running && g.caps.saves && g.caps.controls);
+        assert!(!g.caps.achievements && !g.caps.install);
+        assert_eq!(
+            g.size_bytes, None,
+            "a folder is not its directory entry's size"
+        );
+        let run = Rec::new(0);
+        assert!(launch(
+            &*run,
+            none.path(),
+            std::slice::from_ref(&a),
+            &a.id,
+            &[]
+        ));
+        assert_eq!(
+            run.log(),
+            vec![format!(
+                "spawn rpcs3 --no-gui --fullscreen --input-config brisk {sa}"
+            )]
+        );
+        // The AppImage's inner process counts as the emulator.
+        for comm in ["rpcs3", "AppRun.wrapped"] {
+            let p = fake_proc(&[(10, comm, &[comm, "--no-gui", sa])]);
+            let rs = [a.clone(), b.clone()];
+            let g = games(&rs, p.path(), d.path());
+            assert_eq!((g[0].running, g[1].running), (true, false), "{comm}");
+        }
+        // With the game gone it reads as not installed and does not start.
+        std::fs::remove_file(a.file.join("PS3_GAME/USRDIR/EBOOT.BIN")).unwrap();
+        assert!(!games(std::slice::from_ref(&a), none.path(), d.path())[0].installed);
+        let run = Rec::new(0);
+        assert!(!launch(
+            &*run,
+            none.path(),
+            std::slice::from_ref(&a),
+            &a.id,
+            &[]
+        ));
+        assert!(run.log().is_empty());
+    }
+
+    #[test]
+    fn rpcs3_takes_one_game_at_a_time() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (
+            ps3(d.path(), "A", "TEST00001"),
+            ps3(d.path(), "B", "TEST00002"),
+        );
+        let sa = a.file.to_str().unwrap();
+        let rs = [a.clone(), b.clone()];
+        let run = Rec::new(0);
+        let brisks: &[&str] = &[
+            "AppRun.wrapped",
+            "--no-gui",
+            "--fullscreen",
+            "--input-config",
+            "brisk",
+            sa,
+        ];
+        for busy in [
+            fake_proc(&[(10, "rpcs3", &["rpcs3"])]),
+            fake_proc(&[(10, "AppRun.wrapped", brisks)]),
+        ] {
+            assert!(!launch(&*run, busy.path(), &rs, &b.id, &[]));
+        }
+        assert!(run.log().is_empty());
+        // Another app's AppImage runs under that name too.
+        let other = fake_proc(&[(11, "AppRun.wrapped", &["AppRun.wrapped", "/x"])]);
+        assert!(launch(&*run, other.path(), &rs, &b.id, &[]));
+    }
+
+    #[test]
+    fn the_pad_is_waited_for_and_a_missing_one_does_not_block_for_good() {
+        let d = tempfile::tempdir().unwrap();
+        let list = d.path().join("bus/input/devices");
+        std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+        std::fs::write(&list, "N: Name=\"Power Button\"\n").unwrap();
+        let quick = |limit| {
+            let start = std::time::Instant::now();
+            wait_for_pad(d.path(), "Test Pad", limit);
+            start.elapsed()
+        };
+        assert!(quick(Duration::from_millis(250)) >= Duration::from_millis(250));
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(200));
+                std::fs::write(&list, "I: Bus=0003\nN: Name=\"Test Pad\"\n").unwrap();
+            });
+            let took = quick(Duration::from_secs(30));
+            assert!(took < Duration::from_secs(10), "{took:?}");
+        });
+        // No device list at all: nothing to wait for.
+        std::fs::remove_file(&list).unwrap();
+        assert!(quick(Duration::from_secs(30)) < Duration::from_secs(10));
     }
 }

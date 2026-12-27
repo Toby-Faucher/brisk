@@ -109,7 +109,11 @@ impl AppState {
             prefs: Prefs::load(cfg.data_dir.join("prefs.json")),
             notes: NotesStore::load(cfg.data_dir.join("notes.json")),
             launch: LaunchStore::load(cfg.data_dir.join("launch.json")),
-            controls: Controls::new(cfg.dolphin_dir.clone(), cfg.melonds_dir.clone()),
+            controls: Controls::new(
+                cfg.dolphin_dir.clone(),
+                cfg.melonds_dir.clone(),
+                cfg.rpcs3_dir.clone(),
+            ),
             runner: runner.clone(),
             quit: Quitter::new(runner.clone(), cfg.proc_dir.clone(), cfg.data_dir.clone()),
             hosts: Hosts::new(&cfg.allowed_hosts, runner.clone()),

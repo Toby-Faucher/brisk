@@ -33,6 +33,7 @@ pub mod playtime;
 pub mod popups;
 pub mod power;
 pub mod prefs;
+mod ps3;
 pub mod ra_game;
 pub mod rahash;
 pub mod registry;

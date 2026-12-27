@@ -22,6 +22,7 @@ pub enum System {
     GBC,
     GBA,
     NDS,
+    PS3,
     Unknown,
 }
 
@@ -34,6 +35,8 @@ pub enum Container {
     Rvz,
     /// A bare cartridge dump.
     Rom,
+    /// A game folder (PS3).
+    Folder,
     Unknown,
 }
 
@@ -144,6 +147,21 @@ fn unknown() -> Identity {
     }
 }
 
+/// A PS3 game, or nothing brisk knows for a patch or other non-game.
+fn ps3(t: crate::ps3::Title, container: Container) -> Identity {
+    if !t.playable() {
+        return unknown();
+    }
+    Identity {
+        system: System::PS3,
+        title: Some(t.name),
+        game_id: Some(t.id),
+        region: None,
+        container,
+        hash: None,
+    }
+}
+
 /// Opens a regular file for reading. A FIFO or device is refused before the open, and the open
 /// itself cannot block (O_NONBLOCK; the handle is checked again in case the path was swapped).
 pub(crate) fn open_regular(path: &Path) -> Result<File, Error> {
@@ -169,6 +187,13 @@ pub(crate) fn identify(path: &Path) -> Result<Identity, Error> {
 /// `identify`, taking the extension for the header-less cartridge fallback from `ext` instead of
 /// the path (an upload sits in a `.part` file until it is placed).
 pub(crate) fn identify_as(path: &Path, ext: Option<&str>) -> Result<Identity, Error> {
+    if std::fs::metadata(path)?.is_dir() {
+        if !crate::ps3::is_game_dir(path) {
+            return Err(Error::NotRegularFile);
+        }
+        let t = crate::ps3::dir_title(path).ok_or(Error::Invalid("unreadable PARAM.SFO"))?;
+        return Ok(ps3(t, Container::Folder));
+    }
     let mut f = open_regular(path)?;
     let len = f.metadata()?.len();
     let mut head = Vec::new();
@@ -197,6 +222,12 @@ pub(crate) fn identify_as(path: &Path, ext: Option<&str>) -> Result<Identity, Er
     {
         return Ok(id);
     }
+    if ext == "iso"
+        && let Some(t) = crate::ps3::iso_title(&mut f)
+    {
+        return Ok(ps3(t, Container::Iso));
+    }
+    f.seek(SeekFrom::Start(u64::try_from(head.len()).unwrap_or(0)))?;
     cartridge(&mut f, &head, len, &ext)
 }
 

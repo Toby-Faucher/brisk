@@ -2,8 +2,9 @@
 //! rewrites one pad section of Dolphin's config for a Classic Controller on Wii Remote 1
 //! (`WiimoteNew.ini`) or a GameCube controller on port 1 (`GCPadNew.ini`), fed by the Xbox-layout pad
 //! the stream shows. A GameCube save also makes sure `Dolphin.ini` has `SIDevice0 = 6`. The same code
-//! edits melonDS's `[Instance0.Joystick]` table in `melonDS.toml` for the DS (kind `ds`). Line based, so
-//! everything it does not own survives byte for byte. Values come only from the tables below, picked
+//! edits melonDS's `[Instance0.Joystick]` table in `melonDS.toml` for the DS (kind `ds`), and the
+//! `Player 1 Input` block of brisk's own RPCS3 input file for PS3 (kind `ps3`, YAML; L3 and R3 stay on
+//! the stick clicks). Line based, so everything it does not own survives byte for byte. Values come only from the tables below, picked
 //! by an already validated pad name or a number in 0 to 50; user text never reaches a file. Written
 //! whole to a 0600 temp file and renamed over the old one, with a one-time backup of each original.
 
@@ -19,6 +20,12 @@ use crate::fsutil::write_atomic;
 const CLASSIC_INI: &str = include_str!("../../../deploy/dolphin/WiimoteNew.ini");
 const GAMECUBE_INI: &str = include_str!("../../../deploy/dolphin/GCPadNew.ini");
 const DS_TOML: &str = include_str!("../../../deploy/melonds/melonDS.toml");
+const PS3_YML: &str = include_str!("../../../deploy/rpcs3/brisk.yml");
+/// RPCS3's window settings, and the one that would ask "Exit Game?" when brisk closes the game
+/// (`gui_settings.h`, `ib_confirm_exit`).
+const RPCS3_GUI: &str = "GuiConfigs/CurrentSettings.ini";
+const RPCS3_GUI_SECTION: &str = "[main_window]";
+const RPCS3_CONFIRM_KEY: &str = "confirmationBoxExitGame";
 const MAIN_INI: &str = "Dolphin.ini";
 const CORE: &str = "[Core]";
 const PORT_KEY: &str = "SIDevice0";
@@ -31,6 +38,7 @@ pub enum Kind {
     Classic,
     GameCube,
     Ds,
+    Ps3,
 }
 
 impl Kind {
@@ -40,6 +48,7 @@ impl Kind {
             "classic" => Some(Kind::Classic),
             "gamecube" => Some(Kind::GameCube),
             "ds" => Some(Kind::Ds),
+            "ps3" => Some(Kind::Ps3),
             _ => None,
         }
     }
@@ -48,6 +57,7 @@ impl Kind {
             Kind::Classic => "classic",
             Kind::GameCube => "gamecube",
             Kind::Ds => "ds",
+            Kind::Ps3 => "ps3",
         }
     }
     /// The registry id of the emulator whose config this is.
@@ -55,6 +65,7 @@ impl Kind {
         match self {
             Kind::Classic | Kind::GameCube => "dolphin",
             Kind::Ds => "melonds",
+            Kind::Ps3 => "rpcs3",
         }
     }
     fn controller(self) -> &'static str {
@@ -62,6 +73,7 @@ impl Kind {
             Kind::Classic => "Wii Remote 1, Classic Controller",
             Kind::GameCube => "GameCube controller, port 1",
             Kind::Ds => "Nintendo DS",
+            Kind::Ps3 => "PS3 controller, player 1",
         }
     }
     fn file(self) -> &'static str {
@@ -69,6 +81,7 @@ impl Kind {
             Kind::Classic => "WiimoteNew.ini",
             Kind::GameCube => "GCPadNew.ini",
             Kind::Ds => "melonDS.toml",
+            Kind::Ps3 => "input_configs/global/brisk.yml",
         }
     }
     fn section(self) -> &'static str {
@@ -76,6 +89,8 @@ impl Kind {
             Kind::Classic => "[Wiimote1]",
             Kind::GameCube => "[GCPad1]",
             Kind::Ds => "[Instance0.Joystick]",
+            // Not an ini header: its `Config:` block is what is edited.
+            Kind::Ps3 => "Player 1 Input:",
         }
     }
     fn default_ini(self) -> &'static str {
@@ -83,6 +98,7 @@ impl Kind {
             Kind::Classic => CLASSIC_INI,
             Kind::GameCube => GAMECUBE_INI,
             Kind::Ds => DS_TOML,
+            Kind::Ps3 => PS3_YML,
         }
     }
     /// The button ids of this controller type, in editor order.
@@ -93,6 +109,10 @@ impl Kind {
             ],
             Kind::GameCube => &["a", "b", "x", "y", "z", "start", "l", "r", "ms", "cs", "dp"],
             Kind::Ds => &["a", "b", "x", "y", "l", "r", "start", "select", "dp"],
+            Kind::Ps3 => &[
+                "cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "start", "select",
+                "ps", "ls", "rs", "dp",
+            ],
         }
     }
     /// The stick ids, in the order of the dead zone values (none on a DS).
@@ -101,7 +121,13 @@ impl Kind {
             Kind::Classic => &["ls", "rs"],
             Kind::GameCube => &["ms", "cs"],
             Kind::Ds => &[],
+            Kind::Ps3 => &["ls", "rs"],
         }
+    }
+    /// The dead zone (percent) the emulator uses when its file names none.
+    fn unset_dead_zone(self) -> u8 {
+        // RPCS3's evdev handler defaults to 30 of 255.
+        if self == Kind::Ps3 { 12 } else { 0 }
     }
 }
 
@@ -161,6 +187,7 @@ fn keys(kind: Kind, id: &str) -> (Vec<String>, Vec<String>) {
         Kind::Classic => classic_keys(id),
         Kind::GameCube => (gamecube_keys(id), vec![]),
         Kind::Ds => (ds_keys(id), vec![]),
+        Kind::Ps3 => (ps3_keys(id), vec![]),
     }
 }
 
@@ -262,6 +289,56 @@ fn ds_button(pad: &str) -> Option<&'static str> {
     })
 }
 
+/// RPCS3's names in a pad's `Config:` block (`pad_config.h`).
+fn ps3_keys(id: &str) -> Vec<String> {
+    let stick = |side: &str| D.map(|d| format!("{side} Stick {d}")).to_vec();
+    match id {
+        "cross" => s(&["Cross"]),
+        "circle" => s(&["Circle"]),
+        "square" => s(&["Square"]),
+        "triangle" => s(&["Triangle"]),
+        "l1" => s(&["L1"]),
+        "r1" => s(&["R1"]),
+        "l2" => s(&["L2"]),
+        "r2" => s(&["R2"]),
+        "start" => s(&["Start"]),
+        "select" => s(&["Select"]),
+        "ps" => s(&["PS Button"]),
+        "ls" => stick("Left"),
+        "rs" => stick("Right"),
+        _ => s(&D),
+    }
+}
+
+/// RPCS3's evdev names (`evdev_joystick_handler.h`). Its `X` and `Y` are the kernel's `BTN_X` and
+/// `BTN_Y`, which on this pad are the Y and X buttons.
+fn ps3_button(pad: &str) -> Option<&'static str> {
+    Some(match pad {
+        "A" => "A",
+        "B" => "B",
+        "X" => "Y",
+        "Y" => "X",
+        "LB" => "TL",
+        "RB" => "TR",
+        "LT" => "LZ+",
+        "RT" => "RZ+",
+        "View" => "Select",
+        "Menu" => "Start",
+        "Guide" => "Mode",
+        _ => return None,
+    })
+}
+
+/// Up, Down, Left, Right, as RPCS3's evdev handler names them.
+fn ps3_group(pad: &str) -> Option<[&'static str; 4]> {
+    Some(match pad {
+        "Left stick" => ["LY-", "LY+", "LX-", "LX+"],
+        "Right stick" => ["RY-", "RY+", "RX-", "RX+"],
+        "D-pad" => ["Hat0 Y-", "Hat0 Y+", "Hat0 X-", "Hat0 X+"],
+        _ => return None,
+    })
+}
+
 /// The plain expression for each primary and mirror key of `id` bound to `pad`.
 fn exprs(kind: Kind, id: &str, pad: &str) -> Vec<&'static str> {
     if matches!(id, "ls" | "rs" | "ms" | "cs" | "dp") {
@@ -273,19 +350,25 @@ fn exprs(kind: Kind, id: &str, pad: &str) -> Vec<&'static str> {
                 vec![]
             };
         }
-        group_exprs(pad).map(|r| r.to_vec()).unwrap_or_default()
-    } else {
-        let e = if kind == Kind::Ds {
-            ds_button(pad)
+        let group = if kind == Kind::Ps3 {
+            ps3_group(pad)
         } else {
-            button_expr(pad)
+            group_exprs(pad)
+        };
+        group.map(|r| r.to_vec()).unwrap_or_default()
+    } else {
+        let e = match kind {
+            Kind::Ds => ds_button(pad),
+            Kind::Ps3 => ps3_button(pad),
+            Kind::Classic | Kind::GameCube => button_expr(pad),
         };
         vec![e.unwrap_or_default(); keys(kind, id).0.len()]
     }
 }
 
-fn quote(e: &str) -> String {
-    if e.contains(' ') {
+/// Dolphin wants backticks round a name with a space; the other files do not.
+fn quote(kind: Kind, e: &str) -> String {
+    if matches!(kind, Kind::Classic | Kind::GameCube) && e.contains(' ') {
         format!("`{e}`")
     } else {
         e.into()
@@ -300,6 +383,8 @@ mod dead_zone {
     use super::Kind;
     pub fn key(kind: Kind, id: &str) -> String {
         match (kind, id) {
+            (Kind::Ps3, "ls") => "Left Stick Deadzone",
+            (Kind::Ps3, _) => "Right Stick Deadzone",
             (Kind::Classic, "ls") => "Classic/Left Stick/Dead Zone",
             (Kind::Classic, _) => "Classic/Right Stick/Dead Zone",
             (_, "ms") => "Main Stick/Dead Zone",
@@ -308,13 +393,22 @@ mod dead_zone {
         }
         .into()
     }
-    /// Whole percent 0 to 50 from `12`, `12.0` or `12.000000`; None for anything else.
-    pub fn parse(v: &str) -> Option<u8> {
-        let f: f64 = v.trim().parse().ok()?;
-        (f.is_finite() && (0.0..=50.0).contains(&f)).then(|| f.round() as u8)
+    /// RPCS3 counts an evdev stick's dead zone out of 255, Dolphin in percent.
+    fn full(kind: Kind) -> f64 {
+        if kind == Kind::Ps3 { 255.0 } else { 100.0 }
     }
-    pub fn format(n: u8) -> String {
-        format!("{n}.000000")
+    /// Whole percent 0 to 50 from `12`, `12.0` or `12.000000`; None for anything else.
+    pub fn parse(kind: Kind, v: &str) -> Option<u8> {
+        let f: f64 = v.trim().parse().ok()?;
+        let p = (f * 100.0 / full(kind)).round();
+        (f.is_finite() && (0.0..=50.0).contains(&p)).then_some(p as u8)
+    }
+    pub fn format(kind: Kind, n: u8) -> String {
+        if kind == Kind::Ps3 {
+            format!("{}", (f64::from(n) * full(kind) / 100.0).round())
+        } else {
+            format!("{n}.000000")
+        }
     }
 }
 
@@ -329,8 +423,39 @@ fn body(l: &str) -> &str {
     l.trim_end_matches(['\r', '\n'])
 }
 
-/// (header index, end exclusive) of section `sec`: ends at the next line that starts a section.
+/// An ini header is in brackets; anything else names a top-level YAML block.
+fn is_yaml(sec: &str) -> bool {
+    !sec.starts_with('[')
+}
+
+fn indent(l: &str) -> usize {
+    l.len() - l.trim_start_matches(' ').len()
+}
+
+/// The `Config:` line of the top-level YAML block `sec` and the end of what is nested under it.
+fn yaml_section(sec: &str, lines: &[String]) -> Option<(usize, usize)> {
+    let top = lines.iter().position(|l| body(l).trim_end() == sec)?;
+    // A block ends at the first line indented no further than its own.
+    let end_of = |from: usize, depth: usize| {
+        lines[from + 1..]
+            .iter()
+            .position(|l| {
+                let t = body(l).trim();
+                !t.is_empty() && !t.starts_with('#') && indent(body(l)) <= depth
+            })
+            .map_or(lines.len(), |p| from + 1 + p)
+    };
+    let end = end_of(top, 0);
+    let h = (top + 1..end).find(|&i| body(&lines[i]).trim() == "Config:")?;
+    Some((h, end_of(h, indent(body(&lines[h]))).min(end)))
+}
+
+/// (header index, end exclusive) of section `sec`: an ini section ends at the next line that starts
+/// one.
 fn section(sec: &str, lines: &[String]) -> Option<(usize, usize)> {
+    if is_yaml(sec) {
+        return yaml_section(sec, lines);
+    }
     let h = lines.iter().position(|l| l.trim() == sec)?;
     let e = lines[h + 1..]
         .iter()
@@ -339,10 +464,15 @@ fn section(sec: &str, lines: &[String]) -> Option<(usize, usize)> {
     Some((h, e))
 }
 
-fn kv(line: &str) -> Option<(&str, &str)> {
+/// The key and value of a line of section `sec`.
+fn kv<'a>(sec: &str, line: &'a str) -> Option<(&'a str, &'a str)> {
     let t = line.trim();
     if t.starts_with('#') || t.starts_with(';') {
         return None;
+    }
+    if is_yaml(sec) {
+        let (k, v) = t.split_once(':')?;
+        return Some((k.trim(), v.trim().trim_matches('"')));
     }
     let (k, v) = t.split_once('=')?;
     Some((k.trim(), v))
@@ -376,7 +506,10 @@ fn read_text(kind: Kind, text: &str) -> Read {
     };
     let ids = kind.ids();
     // Last duplicate wins, as an ini loader would take it.
-    let vals: BTreeMap<&str, &str> = lines[h + 1..e].iter().filter_map(|l| kv(l)).collect();
+    let vals: BTreeMap<&str, &str> = lines[h + 1..e]
+        .iter()
+        .filter_map(|l| kv(kind.section(), l))
+        .collect();
     let mut r = Read {
         bindings: vec![None; ids.len()],
         custom: vec![true; ids.len()],
@@ -405,8 +538,8 @@ fn read_text(kind: Kind, text: &str) -> Read {
     for (n, id) in kind.sticks().iter().enumerate() {
         r.dz[n] = vals
             .get(dead_zone::key(kind, id).as_str())
-            .and_then(|v| dead_zone::parse(v))
-            .unwrap_or(0);
+            .and_then(|v| dead_zone::parse(kind, v))
+            .unwrap_or(kind.unset_dead_zone());
     }
     r
 }
@@ -460,7 +593,7 @@ fn apply(sec: &str, text: &str, ops: &[Op]) -> String {
             Op::Remove(k) => (k, None),
         };
         let hits: Vec<usize> = (h + 1..e)
-            .filter(|&i| kv(&lines[i]).is_some_and(|(k, _)| k == key))
+            .filter(|&i| kv(sec, &lines[i]).is_some_and(|(k, _)| k == key))
             .collect();
         match val {
             None => {
@@ -471,8 +604,23 @@ fn apply(sec: &str, text: &str, ops: &[Op]) -> String {
             Some(v) if !hits.is_empty() => {
                 for i in hits {
                     let end = &lines[i][body(&lines[i]).len()..];
-                    lines[i] = format!("{key} = {v}{end}");
+                    lines[i] = if is_yaml(sec) {
+                        format!("{}{key}: {v}{end}", " ".repeat(indent(&lines[i])))
+                    } else {
+                        format!("{key} = {v}{end}")
+                    };
                 }
+            }
+            // First in its `Config:` block, so it cannot land inside a nested one.
+            Some(v) if is_yaml(sec) => {
+                if !lines[h].ends_with('\n') {
+                    lines[h].push_str(eol);
+                }
+                let depth = lines[h + 1..e]
+                    .iter()
+                    .find(|l| !l.trim().is_empty())
+                    .map_or(indent(&lines[h]) + 2, |l| indent(l));
+                lines.insert(h + 1, format!("{}{key}: {v}{eol}", " ".repeat(depth)));
             }
             Some(v) => {
                 let at = (h + 1..e)
@@ -497,7 +645,7 @@ fn bind_ops(kind: Kind, id: &str, pad: &str) -> Vec<Op> {
         .into_iter()
         .chain(mirror)
         .enumerate()
-        .map(|(i, k)| Op::Set(k, quote(ex[i % ex.len()])))
+        .map(|(i, k)| Op::Set(k, quote(kind, ex[i % ex.len()])))
         .collect()
 }
 
@@ -607,7 +755,7 @@ fn port_ready(text: &str) -> bool {
     };
     lines[h + 1..e]
         .iter()
-        .filter_map(|l| kv(l))
+        .filter_map(|l| kv(CORE, l))
         .rfind(|(k, _)| *k == PORT_KEY)
         .is_some_and(|(_, v)| v.trim() == PORT_VALUE)
 }
@@ -615,8 +763,56 @@ fn port_ready(text: &str) -> bool {
 /// The section block of the known-good file (the whole file for Dolphin's one-section files).
 fn default_block(kind: Kind) -> String {
     let lines = split(kind.default_ini());
-    let (h, e) = section(kind.section(), &lines).unwrap_or((0, 0));
+    let (mut h, e) = section(kind.section(), &lines).unwrap_or((0, 0));
+    if kind == Kind::Ps3 {
+        // The whole player, not only its `Config:`.
+        h = lines
+            .iter()
+            .position(|l| body(l) == kind.section())
+            .unwrap_or(h);
+    }
     lines[h..e].concat()
+}
+
+/// RPCS3 reads a YAML tree, so a PS3 write goes ahead only when the player's block is the only one
+/// of its name and has a `Config:` to edit, or is absent and gets added.
+fn yaml_safe(text: &str) -> bool {
+    let sec = Kind::Ps3.section();
+    let lines = split(text);
+    let named = lines
+        .iter()
+        .filter(|l| l.starts_with(sec.trim_end_matches(':')))
+        .count();
+    !text.contains(['\0', '\t'])
+        && (named == 0 || (named == 1 && yaml_section(sec, &lines).is_some()))
+}
+
+/// `text` with RPCS3's exit question switched off, or None when the owner's file already says
+/// something about it.
+fn quiet_exit(text: &str) -> Option<String> {
+    let mut lines = split(text);
+    let eol = eol_of(&lines);
+    let off = format!("{RPCS3_CONFIRM_KEY}=false{eol}");
+    match section(RPCS3_GUI_SECTION, &lines) {
+        Some((h, e)) => {
+            let set = lines[h + 1..e]
+                .iter()
+                .any(|l| kv(RPCS3_GUI_SECTION, l).is_some_and(|(k, _)| k == RPCS3_CONFIRM_KEY));
+            if set {
+                return None;
+            }
+            if !lines[h].ends_with('\n') {
+                lines[h].push_str(eol);
+            }
+            lines.insert(h + 1, off);
+            Some(lines.concat())
+        }
+        None => Some(ensure_section(
+            RPCS3_GUI_SECTION,
+            &format!("{RPCS3_GUI_SECTION}\n{RPCS3_CONFIRM_KEY}=false\n"),
+            text,
+        )),
+    }
 }
 
 /// melonDS drops a config it cannot parse and later saves its defaults over it. So a DS write goes
@@ -661,29 +857,34 @@ fn toml_safe(text: &str) -> bool {
     true
 }
 
-/// One machine's Dolphin and melonDS config directories. One mutex covers every read, edit and
+/// One machine's Dolphin, melonDS and RPCS3 config directories. One mutex covers every read, edit and
 /// write, for every controller type and `Dolphin.ini`.
 pub struct Controls {
     dir: PathBuf,
     melonds: PathBuf,
+    rpcs3: PathBuf,
     lock: Mutex<()>,
 }
 
 impl Controls {
-    /// The editor for the config files in Dolphin's config dir `dir` and melonDS's `melonds`.
-    pub fn new(dir: PathBuf, melonds: PathBuf) -> Controls {
+    /// The editor for the config files in Dolphin's config dir `dir`, melonDS's `melonds` and
+    /// RPCS3's `rpcs3`.
+    pub fn new(dir: PathBuf, melonds: PathBuf, rpcs3: PathBuf) -> Controls {
         Controls {
             dir,
             melonds,
+            rpcs3,
             lock: Mutex::new(()),
         }
     }
 
     /// The file to read and replace: a symlinked config resolves to its target. `melonDS.toml` is
-    /// the only file in melonDS's dir; every other name is Dolphin's.
+    /// the only file in melonDS's dir, two names are RPCS3's, and every other name is Dolphin's.
     fn path(&self, file: &str) -> PathBuf {
         let dir = if file == Kind::Ds.file() {
             &self.melonds
+        } else if file == Kind::Ps3.file() || file == RPCS3_GUI {
+            &self.rpcs3
         } else {
             &self.dir
         };
@@ -691,15 +892,26 @@ impl Controls {
         std::fs::canonicalize(&p).unwrap_or(p)
     }
 
-    /// Writes the known-good melonDS config when there is none, so the first DS game starts with
-    /// the pad mapped (melonDS's own first config leaves every control unset). Only logs errors.
+    /// Gets an emulator ready for its first game. For melonDS and RPCS3 it writes the known-good
+    /// pad file when there is none (their own first configs leave the streamed pad unmapped). For
+    /// RPCS3 it also switches off the question it asks when its window is closed, so Quit works,
+    /// unless its settings already say something about that. Only logs errors.
     pub fn seed(&self, emulator: &str) {
-        if emulator != Kind::Ds.emulator() {
+        let Some(kind) = [Kind::Ds, Kind::Ps3]
+            .into_iter()
+            .find(|k| k.emulator() == emulator)
+        else {
             return;
-        }
+        };
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        if let Ok((None, _)) = self.load(Kind::Ds.file(), "") {
-            let _ = self.write_file(Kind::Ds.file(), None, DS_TOML);
+        if let Ok((None, _)) = self.load(kind.file(), "") {
+            let _ = self.write_file(kind.file(), None, kind.default_ini());
+        }
+        if kind == Kind::Ps3
+            && let Ok((orig, text)) = self.load(RPCS3_GUI, "")
+            && let Some(new) = quiet_exit(&text)
+        {
+            let _ = self.write_file(RPCS3_GUI, orig, &new);
         }
     }
 
@@ -770,7 +982,10 @@ impl Controls {
         }
         for (n, id) in kind.sticks().iter().enumerate() {
             if dz[n] != cur.dz[n] {
-                ops.push(Op::Set(dead_zone::key(kind, id), dead_zone::format(dz[n])));
+                ops.push(Op::Set(
+                    dead_zone::key(kind, id),
+                    dead_zone::format(kind, dz[n]),
+                ));
             }
         }
         self.save(kind, bytes, &text, &ops)?;
@@ -807,6 +1022,11 @@ impl Controls {
         if kind == Kind::Ds && !toml_safe(text) {
             return Err(CtlError::Bad(
                 "melonDS.toml has its joystick table in a form brisk does not edit",
+            ));
+        }
+        if kind == Kind::Ps3 && !yaml_safe(text) {
+            return Err(CtlError::Bad(
+                "RPCS3's brisk.yml has player 1 in a form brisk does not edit",
             ));
         }
         let new = apply(
@@ -852,7 +1072,8 @@ impl Controls {
             .create(dir)
             .map_err(io)?;
         if let Some(o) = &orig {
-            backup_once(dir, file, o).map_err(io)?;
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(file);
+            backup_once(dir, name, o).map_err(io)?;
         }
         write_atomic(&path, new.as_bytes()).map_err(io)
     }
@@ -872,7 +1093,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    const KINDS: [Kind; 3] = [Kind::Classic, Kind::GameCube, Kind::Ds];
+    const KINDS: [Kind; 4] = [Kind::Classic, Kind::GameCube, Kind::Ds, Kind::Ps3];
     const FIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/controls");
 
     fn fixture(name: &str) -> String {
@@ -893,9 +1114,18 @@ mod tests {
         )
     }
 
-    fn pairs(text: &str) -> BTreeMap<String, String> {
+    /// The kind's section with nothing in it.
+    fn empty(kind: Kind) -> String {
+        if kind == Kind::Ps3 {
+            format!("{}\n  Config:\n", kind.section())
+        } else {
+            format!("{}\n", kind.section())
+        }
+    }
+
+    fn pairs(kind: Kind, text: &str) -> BTreeMap<String, String> {
         text.lines()
-            .filter_map(kv)
+            .filter_map(|l| kv(kind.section(), l))
             .map(|(k, v)| (k.into(), v.trim().into()))
             .collect()
     }
@@ -905,13 +1135,13 @@ mod tests {
         for kind in KINDS {
             for id in kind.ids() {
                 for pad in accepts(id) {
-                    let t = set(kind, &format!("{}\n", kind.section()), id, pad);
+                    let t = set(kind, &empty(kind), id, pad);
                     assert_eq!(pad_of(kind, &t, id), Some(*pad), "{kind:?} {id} {pad}");
-                    let m = pairs(&t);
+                    let m = pairs(kind, &t);
                     let (primary, mirror) = keys(kind, id);
                     let ex = exprs(kind, id, pad);
                     for (i, k) in primary.iter().chain(&mirror).enumerate() {
-                        assert_eq!(m[k], quote(ex[i % ex.len()]), "{id} {pad} {k}");
+                        assert_eq!(m[k], quote(kind, ex[i % ex.len()]), "{id} {pad} {k}");
                     }
                 }
             }
@@ -939,11 +1169,17 @@ mod tests {
                 vec!["Device"],
             ),
             (Kind::Ds, "B A Y X LB RB Menu View D-pad", vec![]),
+            (
+                Kind::Ps3,
+                "A B X Y LB RB LT RT Menu View Guide Left stick Right stick D-pad",
+                // The stick clicks are fixed, not part of the editor.
+                vec!["Player 1 Input", "Handler", "Device", "Config", "L3", "R3"],
+            ),
         ];
         for (kind, names, skip) in expect {
             let r = read_text(kind, kind.default_ini());
             assert!(r.found && r.custom.iter().all(|c| !c));
-            assert_eq!(r.dz, vec![0; kind.sticks().len()]);
+            assert_eq!(r.dz, vec![kind.unset_dead_zone(); kind.sticks().len()]);
             assert_eq!(
                 r.bindings.iter().map(|b| b.unwrap()).collect::<Vec<_>>(),
                 want(names)
@@ -953,14 +1189,11 @@ mod tests {
             for (id, p) in kind.ids().iter().zip(&r.bindings) {
                 ops.extend(bind_ops(kind, id, p.unwrap()));
             }
-            let mut got = pairs(&apply(
-                kind.section(),
-                &format!("{}\n", kind.section()),
-                &ops,
-            ));
-            let mut file = pairs(&default_block(kind));
+            let mut got = pairs(kind, &apply(kind.section(), &empty(kind), &ops));
+            let mut file = pairs(kind, &default_block(kind));
             for k in skip {
                 file.remove(k);
+                got.remove(k);
             }
             assert_eq!(got.len(), file.len(), "{kind:?}");
             got.retain(|k, v| file.get(k) != Some(v));
@@ -998,7 +1231,7 @@ mod tests {
 
     #[test]
     fn missing_section_is_added_and_crlf_kept() {
-        for kind in KINDS {
+        for kind in [Kind::Classic, Kind::GameCube, Kind::Ds] {
             let sec = kind.section();
             let t = set(kind, "[Other]\r\nx = 1", "a", "A");
             assert!(t.starts_with(&format!("[Other]\r\nx = 1\r\n{sec}\r\n")));
@@ -1072,7 +1305,11 @@ mod tests {
                 assert_eq!(read_text(kind, &t).dz, [n, 0], "{v}");
             }
             let key = dead_zone::key(kind, s1);
-            let t = apply(sec, def, &[Op::Set(key.clone(), dead_zone::format(12))]);
+            let t = apply(
+                sec,
+                def,
+                &[Op::Set(key.clone(), dead_zone::format(kind, 12))],
+            );
             assert!(t.contains(&format!("{key} = 12.000000\n")));
             assert_eq!(apply(sec, &t, &[Op::Remove(key)]), def);
         }
@@ -1174,7 +1411,7 @@ mod tests {
             if let Some(t) = text {
                 std::fs::write(d.path().join(MAIN_INI), t).unwrap();
             }
-            let c = Controls::new(d.path().into(), d.path().into());
+            let c = Controls::new(d.path().into(), d.path().into(), d.path().into());
             let v = c.reset(Kind::GameCube, false).unwrap();
             let after = std::fs::read_to_string(d.path().join(MAIN_INI)).ok();
             let bk = std::fs::read_to_string(d.path().join(backup_name(MAIN_INI))).ok();
@@ -1212,7 +1449,7 @@ mod tests {
         // Classic never touches Dolphin.ini.
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join(MAIN_INI), "[Core]\nSIDevice0 = 0\n").unwrap();
-        let c = Controls::new(d.path().into(), d.path().into());
+        let c = Controls::new(d.path().into(), d.path().into(), d.path().into());
         assert_eq!(c.reset(Kind::Classic, false).unwrap().port_ready, None);
         assert_eq!(
             std::fs::read_to_string(d.path().join(MAIN_INI)).unwrap(),
@@ -1228,7 +1465,7 @@ mod tests {
         assert!(write_atomic(&target, b"x").is_err());
         let left: Vec<_> = std::fs::read_dir(d.path()).unwrap().collect();
         assert_eq!(left.len(), 1);
-        let c = Controls::new(d.path().into(), d.path().into());
+        let c = Controls::new(d.path().into(), d.path().into(), d.path().into());
         assert!(c.reset(Kind::Classic, false).is_err());
     }
 
@@ -1237,20 +1474,25 @@ mod tests {
         for kind in KINDS {
             let d = tempfile::tempdir().unwrap();
             let dir = d.path().join("dolphin-emu");
-            let c = Controls::new(dir.clone(), dir.clone());
+            let c = Controls::new(dir.clone(), dir.clone(), dir.clone());
             c.reset(kind, false).unwrap(); // no file: created, no backup
-            let (file, bk) = (kind.file(), backup_name(kind.file()));
-            assert!(!dir.join(&bk).exists());
+            let file = dir.join(kind.file());
+            let bk = file.with_file_name(backup_name(file.file_name().unwrap().to_str().unwrap()));
+            assert!(!bk.exists());
             let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode(&dir.join(file)), 0o600);
+            assert_eq!(mode(&file), 0o600);
             assert_eq!(mode(&dir), 0o700);
-            let mine = format!("{}\nDevice = mine\n", kind.section());
-            std::fs::write(dir.join(file), &mine).unwrap();
+            let mine = if kind == Kind::Ps3 {
+                format!("{}Device = mine\n", empty(kind))
+            } else {
+                format!("{}\nDevice = mine\n", kind.section())
+            };
+            std::fs::write(&file, &mine).unwrap();
             c.reset(kind, false).unwrap();
             c.reset(kind, false).unwrap();
-            assert_eq!(std::fs::read_to_string(dir.join(&bk)).unwrap(), mine);
+            assert_eq!(std::fs::read_to_string(&bk).unwrap(), mine);
             assert!(
-                std::fs::read_to_string(dir.join(file))
+                std::fs::read_to_string(&file)
                     .unwrap()
                     .contains("Device = mine")
             );
@@ -1265,7 +1507,11 @@ mod tests {
         if let Some(t) = text {
             std::fs::write(d.path().join("melonDS.toml"), t).unwrap();
         }
-        let c = Controls::new(d.path().join("nodolphin"), d.path().into());
+        let c = Controls::new(
+            d.path().join("nodolphin"),
+            d.path().into(),
+            d.path().join("norpcs3"),
+        );
         (d, c)
     }
 
@@ -1375,5 +1621,129 @@ mod tests {
         std::fs::write(&file, MELON).unwrap();
         c.seed("melonds");
         assert_eq!(std::fs::read_to_string(&file).unwrap(), MELON);
+    }
+
+    /// Hand-edited the way RPCS3 lays it out: nested blocks, a line after `Config:`, a second
+    /// player with the same key names.
+    const YML: &str = "Player 1 Input:\n  Handler: Evdev\n  Device: Mine\n  Config:\n    Cross: A\n    Circle: B\n    Left: Hat0 X-\n    Motion Sensor X:\n      Axis: X\n    L3: Thumb L\n  Buddy Device: \"\"\nPlayer 2 Input:\n  Handler: \"Null\"\n  Config:\n    Cross: C\n";
+
+    fn ps3_dir(yml: Option<&str>) -> (tempfile::TempDir, Controls, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join(Kind::Ps3.file());
+        if let Some(t) = yml {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, t).unwrap();
+        }
+        let c = Controls::new(
+            d.path().join("nodolphin"),
+            d.path().join("nomelon"),
+            d.path().into(),
+        );
+        (d, c, file)
+    }
+
+    #[test]
+    fn ps3_edit_stays_inside_player_ones_config() {
+        let t = apply(
+            Kind::Ps3.section(),
+            YML,
+            &[
+                Op::Set("Cross".into(), "Y".into()),
+                Op::Set("Triangle".into(), "X".into()),
+            ],
+        );
+        assert_eq!(
+            t,
+            YML.replacen(
+                "  Config:\n    Cross: A\n",
+                "  Config:\n    Triangle: X\n    Cross: Y\n",
+                1
+            )
+        );
+        let r = read_text(Kind::Ps3, YML);
+        assert_eq!(r.bindings[..2], [Some("A"), Some("B")]);
+        assert_eq!(r.dz, [12, 12]);
+        // A key that is only there for player 2 is not player 1's.
+        assert!(r.custom[2]);
+    }
+
+    #[test]
+    fn ps3_dead_zone_is_percent_of_255_and_reset_goes_back_to_rpcs3s_own() {
+        for n in 0..=50 {
+            let raw = dead_zone::format(Kind::Ps3, n);
+            assert_eq!(dead_zone::parse(Kind::Ps3, &raw), Some(n), "{raw}");
+        }
+        let (_d, c, file) = ps3_dir(None);
+        let v = c.get(Kind::Ps3, false).unwrap();
+        assert_eq!((v.source, v.dead_zone["ls"]), ("default", 12));
+        let mut body = serde_json::json!({
+            "rev": v.rev,
+            "bindings": v.bindings,
+            "deadZone": v.dead_zone,
+        });
+        body["deadZone"]["ls"] = 20.into();
+        let v = c
+            .put(Kind::Ps3, body.to_string().as_bytes(), false)
+            .unwrap();
+        assert_eq!((v.dead_zone["ls"], v.dead_zone["rs"]), (20, 12));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("    Left Stick Deadzone: 51\n"), "{text}");
+        assert!(!text.contains("Right Stick Deadzone"));
+        assert!(v.custom.values().all(|c| !c), "{text}");
+        let v = c.reset(Kind::Ps3, false).unwrap();
+        assert_eq!(v.dead_zone["ls"], 12);
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("Deadzone"));
+    }
+
+    #[test]
+    fn ps3_refuses_a_player_block_it_cannot_edit() {
+        for odd in [
+            "Player 1 Input:\n  Handler: Evdev\n",
+            "Player 1 Input: {Handler: Evdev}\n",
+            "Player 1 Input:\n  Config:\nPlayer 1 Input:\n  Config:\n",
+            "Player 1 Input:\n\tConfig:\n",
+        ] {
+            let (_d, c, file) = ps3_dir(Some(odd));
+            assert!(c.reset(Kind::Ps3, false).is_err(), "{odd:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), odd);
+        }
+        // Only another player: player 1 is added whole.
+        let (_d, c, file) = ps3_dir(Some("Player 2 Input:\n  Config:\n"));
+        let v = c.reset(Kind::Ps3, false).unwrap();
+        assert!(v.custom.values().all(|c| !c));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            text.starts_with("Player 2 Input:\n  Config:\nPlayer 1 Input:\n  Handler: Evdev\n")
+        );
+    }
+
+    #[test]
+    fn ps3_seed_writes_the_pad_and_switches_off_the_exit_question() {
+        let (d, c, file) = ps3_dir(None);
+        c.seed("rpcs3");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), PS3_YML);
+        let gui = d.path().join(RPCS3_GUI);
+        assert_eq!(
+            std::fs::read_to_string(&gui).unwrap(),
+            "[main_window]\nconfirmationBoxExitGame=false\n"
+        );
+        // What is there stays: a pad file, and an answer already given about the question.
+        std::fs::write(&file, "mine").unwrap();
+        let kept = "[main_window]\nconfirmationBoxExitGame=true\n";
+        std::fs::write(&gui, kept).unwrap();
+        c.seed("rpcs3");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+        assert_eq!(std::fs::read_to_string(&gui).unwrap(), kept);
+        // Settings that say nothing about it get the one line.
+        std::fs::write(&gui, "[Logger]\nlevel=4\n\n[main_window]\ngeometry=x\n").unwrap();
+        c.seed("rpcs3");
+        assert_eq!(
+            std::fs::read_to_string(&gui).unwrap(),
+            "[Logger]\nlevel=4\n\n[main_window]\nconfirmationBoxExitGame=false\ngeometry=x\n"
+        );
+        // Another emulator's launch touches nothing of RPCS3's.
+        let (d, c, _) = ps3_dir(None);
+        c.seed("dolphin");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
     }
 }

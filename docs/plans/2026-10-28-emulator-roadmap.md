@@ -172,6 +172,11 @@ folders set in `melonDS.toml`.
 Brisk hashes DS ROMs the rcheevos way and shows the RetroAchievements list and progress, but the list is
 view only until melonDS gets an RA client.
 
+PS3 games (in `~/Games/ps3/`) run through RPCS3, the third row. A game there is an `.iso` or a whole folder,
+identified by its `PARAM.SFO` (`ps3.rs`), and titles RPCS3 installed from packages are scanned where it keeps
+them. Its controller editor (type `ps3`) edits brisk's own input file, and it has no achievements.
+Set-up and limits: `docs/hosting-runbook.md`, "RPCS3 (PS3) on the games VM".
+
 ### 2.5 API changes
 
 All under `/api`, all machine-scoped paths go through `/api/m/{id}/` on a hub exactly as today.

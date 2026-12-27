@@ -79,7 +79,7 @@
       </div>
 
       <p class="lab" role="status" aria-live="polite">
-        {#if !items.length}Wii, GameCube and cartridge files work. Big files can take a while.{:else}{finished} of {items.length} done{/if}
+        {#if !items.length}Wii, GameCube, PS3 <code>.iso</code> and cartridge files work. Big files can take a while.{:else}{finished} of {items.length} done{/if}
       </p>
 
       {#if items.length}

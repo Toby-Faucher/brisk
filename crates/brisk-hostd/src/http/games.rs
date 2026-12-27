@@ -209,19 +209,31 @@ pub(super) async fn game_saves(
     let melon = rec
         .filter(|r| r.emulator == "melonds")
         .map(|r| (r.file.clone(), s.cfg.melonds_dir.clone()));
-    let user_dir = if melon.is_some() {
-        "melonDS save folder"
-    } else {
-        "Dolphin user folder"
+    // A PS3 game's serial is its id (or the alias a later scan added).
+    let ps3 = rec.filter(|r| r.emulator == "rpcs3").map(|r| {
+        let serial = std::iter::once(&r.id)
+            .chain(&r.aliases)
+            .filter_map(|i| i.emu_parts())
+            .map(|(_, tail)| tail)
+            .find(|t| t.len() == 9 && t.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .unwrap_or_default()
+            .to_string();
+        (serial, s.cfg.rpcs3_dir.clone())
+    });
+    let user_dir = match (&melon, &ps3) {
+        (Some(_), _) => "melonDS save folder",
+        (_, Some(_)) => "RPCS3 config folder",
+        _ => "Dolphin user folder",
     };
     let (disc, system) = (
         rec.and_then(crate::emu::disc_id_of),
         g.system.clone().unwrap_or_default(),
     );
     let dir = s.cfg.dolphin_user_dir.clone();
-    let found = tokio::task::spawn_blocking(move || match melon {
-        Some((rom, cfg)) => crate::saves::list_melonds(&rom, &cfg),
-        None => disc.map_or(Some(vec![]), |d| crate::saves::list(&dir, &d, &system)),
+    let found = tokio::task::spawn_blocking(move || match (melon, ps3) {
+        (Some((rom, cfg)), _) => crate::saves::list_melonds(&rom, &cfg),
+        (_, Some((serial, cfg))) => crate::saves::list_ps3(&cfg, &serial),
+        _ => disc.map_or(Some(vec![]), |d| crate::saves::list(&dir, &d, &system)),
     })
     .await;
     let Ok(found) = found else {
@@ -383,7 +395,7 @@ pub(super) async fn game_cmd(s: Arc<AppState>, b: &[u8], install: bool) -> Respo
         return err(StatusCode::BAD_REQUEST, "nothing to install for this game");
     }
     let s2 = s.clone();
-    let id = g.id;
+    let (id, refused_id) = (g.id.clone(), g.id);
     let ok = tokio::task::spawn_blocking(move || {
         if install {
             s2.stream.install(&id) == Some(true)
@@ -397,9 +409,13 @@ pub(super) async fn game_cmd(s: Arc<AppState>, b: &[u8], install: bool) -> Respo
     .await;
     match (ok, g.source) {
         (Ok(true), _) => StatusCode::NO_CONTENT.into_response(),
-        (_, crate::game::Source::Emu) => err(
+        (_, crate::game::Source::Emu) if g.emulator.as_deref() != Some("rpcs3") => err(
             StatusCode::INTERNAL_SERVER_ERROR,
             "the emulator didn't start (is the game file there?)",
+        ),
+        (_, crate::game::Source::Emu) => err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &crate::source::of(&refused_id).refused(&refused_id),
         ),
         (_, crate::game::Source::App) => err(
             StatusCode::INTERNAL_SERVER_ERROR,
