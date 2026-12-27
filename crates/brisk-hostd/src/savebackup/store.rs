@@ -60,14 +60,12 @@ impl Fail {
     fn message(&self) -> Option<&'static str> {
         match self {
             Fail::Changed => None,
-            Fail::LowDisk => Some("The last backup was skipped: the disk is almost full."),
-            Fail::Full => {
-                Some("The last backup was skipped: the backup folder is at its size limit.")
-            }
+            Fail::LowDisk => Some("A new backup was skipped: the disk is almost full."),
+            Fail::Full => Some("A new backup was skipped: the backup folder is at its size limit."),
             Fail::TooManyFiles => {
-                Some("The last backup was skipped: these saves have too many files.")
+                Some("A new backup was skipped: these saves have too many files.")
             }
-            Fail::Io(_) => Some("The last backup failed. The hostd log says why."),
+            Fail::Io(_) => Some("A new backup failed. The hostd log says why."),
         }
     }
 }
