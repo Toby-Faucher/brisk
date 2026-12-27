@@ -107,10 +107,23 @@ impl Sway {
     }
 }
 
-struct Fake(Mutex<Sway>);
+/// Holds one `get_tree` back: it says it got there, then waits to be let go.
+type Hold = (
+    tokio::sync::oneshot::Sender<()>,
+    std::sync::mpsc::Receiver<()>,
+);
+
+struct Fake(Mutex<Sway>, Mutex<Option<Hold>>);
 
 impl brisk_hostd::host::Runner for Fake {
     fn run(&self, prog: &str, args: &[&str]) -> Option<String> {
+        if args.contains(&"get_tree") {
+            let hold = self.1.lock().unwrap().take();
+            if let Some((reached, go)) = hold {
+                reached.send(()).unwrap();
+                let _ = go.recv();
+            }
+        }
         let mut s = self.0.lock().unwrap();
         if prog == "flatpak" {
             s.calls.push(format!("{prog} {}", args.join(" ")));
@@ -192,10 +205,11 @@ fn rig(bridge: &str) -> Rig {
         json!([{"name": "Mario Kart Wii", "emulator": "dolphin", "file": iso}]).to_string(),
     )
     .unwrap();
-    let sway = Arc::new(Fake(Mutex::new(Sway {
+    let sway = Sway {
         ws: "1".into(),
         ..Sway::default()
-    })));
+    };
+    let sway = Arc::new(Fake(Mutex::new(sway), Mutex::default()));
     let (data, proc) = (cfg.data_dir.clone(), cfg.proc_dir.clone());
     let clock = Arc::new(brisk_hostd::host::SystemClock::default());
     let mut state = AppState::with_host(cfg, sway.clone(), clock);
@@ -268,6 +282,20 @@ impl Rig {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("never {phase}: {}", self.play().await);
+    }
+    /// Waits for a whole look of the launch watch that began after this call, so it has seen
+    /// the processes set up so far. The watch reads sway before /proc and alone says whether
+    /// Steam is on screen: a change there coming back means it has looked.
+    async fn looked(&self) {
+        let was = std::mem::replace(&mut self.sway.0.lock().unwrap().ws, STEAM_WS.into());
+        for _ in 0..200 {
+            if self.play().await["steamShown"] == true {
+                self.sway.0.lock().unwrap().ws = was;
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the watch never looked: {}", self.play().await);
     }
     async fn until(&self, what: &str, f: impl Fn(&Rig) -> bool) {
         for _ in 0..200 {
@@ -598,7 +626,7 @@ async fn a_game_that_dies_at_once_is_reported() {
     r.start(Some("steam:10")).await;
     let reaper = ["reaper", "SteamLaunch", "AppId=10", "--", "proton"];
     r.process(500, 400, "reaper", &reaper);
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    r.looked().await;
     std::fs::remove_dir_all(r.proc.join("500")).unwrap();
     let v = r.phase("failed").await;
     assert_eq!(v["game"]["message"], "It closed before its window opened");
@@ -634,6 +662,27 @@ async fn turning_it_off_puts_steam_back() {
         extra.iter().all(|c| !c.contains("workspace")),
         "nothing left to put back: {extra:?}"
     );
+}
+
+#[tokio::test]
+async fn a_look_that_ends_after_the_stop_leaves_steam_where_it_was_put_back() {
+    let r = rig("");
+    r.toggle(true).await;
+    r.start(Some("steam:10")).await;
+    r.game_starts();
+    r.phase("running").await;
+    r.toggle(false).await;
+    // The watch's next look waits for sway while the stream stops.
+    let (reached, got_there) = tokio::sync::oneshot::channel();
+    let (go, wait) = std::sync::mpsc::channel();
+    *r.sway.1.lock().unwrap() = Some((reached, wait));
+    got_there.await.unwrap();
+    r.call("DELETE", "/api/stream", Value::Null).await;
+    assert_eq!(r.win(6).ws, "1");
+    go.send(()).unwrap();
+    // Time for the look to finish; a machine too slow for it can only miss a fault, not make one.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(r.win(6).ws, "1");
 }
 
 #[tokio::test]
@@ -830,8 +879,7 @@ async fn an_app_that_dies_at_start_has_failed() {
     r.start(Some("app:sober")).await;
     r.until("flatpak run", |r| r.called(RUN_SOBER) == 1).await;
     r.process(600, 1, "flatpak", &["/usr/bin/flatpak", "run", SOBER]);
-    r.phase("starting").await;
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    r.looked().await;
     std::fs::remove_dir_all(r.proc.join("600")).unwrap();
     let v = r.phase("failed").await;
     assert_eq!(v["game"]["message"], "It closed before its window opened");

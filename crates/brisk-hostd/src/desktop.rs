@@ -169,6 +169,8 @@ pub struct Desktop {
     /// `<data_dir>/desktop.json`.
     file: PathBuf,
     saved: Mutex<Saved>,
+    /// Held while Steam's windows are moved, by the launch watch or back by `leave`.
+    moving: Mutex<()>,
     /// Which caller of `apps::follow` is the newest.
     follower: std::sync::atomic::AtomicU64,
     /// A Flatpak app's window was brought forward after any game's.
@@ -185,6 +187,7 @@ impl Desktop {
             runner,
             file,
             saved,
+            moving: Mutex::default(),
             follower: 0.into(),
             app_front: false.into(),
             app_back: Mutex::default(),
@@ -304,6 +307,15 @@ impl Desktop {
         });
         for w in stray {
             self.move_window(sock, w.id, STEAM_WORKSPACE);
+        }
+    }
+
+    /// [`arrange`](Self::arrange) for the launch watch, which runs beside the stop that ends its
+    /// turn: nothing once `current` says the turn is over, so a late look cannot undo `leave`.
+    pub(crate) fn arrange_while(&self, sock: &[String], tree: &Tree, current: impl Fn() -> bool) {
+        let _moving = self.moving.lock().expect("lock poisoned");
+        if current() {
+            self.arrange(sock, tree);
         }
     }
 
@@ -449,6 +461,7 @@ impl Desktop {
     /// the workspaces they came from, and Steam to Big Picture if it was in it. Kept for the next
     /// try when sway does not answer.
     pub(crate) fn leave(&self, sock: &[String], env: &[(String, String)]) {
+        let _moving = self.moving.lock().expect("lock poisoned");
         let s = self.saved.lock().expect("lock poisoned").clone();
         if s.on || !s.active {
             return;
