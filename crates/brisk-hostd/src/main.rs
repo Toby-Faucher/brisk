@@ -101,6 +101,7 @@ async fn main() -> std::process::ExitCode {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs()),
     ));
+    brisk_hostd::savebackup::spawn(state.cfg.clone(), state.save_backups.clone());
     // A hostd that died mid-stream may have left the captured output at the stream's size.
     state.stream.restore_output().await;
     // The same for Steam's windows, if the desktop toggle is off by now.

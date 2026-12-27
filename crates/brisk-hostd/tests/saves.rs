@@ -174,3 +174,23 @@ async fn saves_route_lists_a_melonds_game_from_its_rom_folder() {
         .unwrap();
     assert_eq!(ds["caps"]["saves"], true);
 }
+
+#[tokio::test]
+async fn saves_route_says_what_is_backed_up() {
+    let s = setup_dir(true);
+    let url = "/api/games/emu:dolphin:rmce01/saves";
+    let (_, v) = get_json(&s.cfg, url).await;
+    assert_eq!(
+        v["backups"],
+        serde_json::json!({"count": 0, "bytes": 0, "last": null, "shared": false, "problem": null})
+    );
+    let d = s.cfg.data_dir.join("save-backups/emu_dolphin_rmce01");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("2026-03-12_17-47-29.tar.gz"), b"12345").unwrap();
+    std::fs::write(d.join("2026-03-11_17-47-29.tar.gz"), b"123").unwrap();
+    std::fs::write(d.join("notes.txt"), b"not a backup").unwrap();
+    let (_, v) = get_json(&s.cfg, url).await;
+    assert_eq!(v["backups"]["count"], 2);
+    assert_eq!(v["backups"]["bytes"], 8);
+    assert_eq!(v["backups"]["last"], 1_773_337_649);
+}

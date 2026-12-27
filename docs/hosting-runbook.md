@@ -458,7 +458,7 @@ closing the window does not stop at a "Confirm Shutdown" box. The file as it was
 - One PS2 game at a time. Play on a second one is refused while PCSX2 is open.
 - The pad is SDL's first controller. Another pad plugged into the machine could take that place.
 - The saves list shows the save states named after the game's serial, and the memory card files, which all
-  PS2 games share. It does not look inside a card, and skips folder memory cards.
+  PS2 games share. It does not look inside a card.
 - `.cso`, `.zso`, `.gz`, `.mdf` and `.img` discs are not scanned.
 - A disc whose boot program is not named like a serial (some homebrew) is not recognised.
 - One dead zone covers both sticks, so Brisk's editor has no dead zone for PS2.
@@ -512,8 +512,9 @@ Everything else (the unit, its enable/start, builds, Sunshine restarts) is toby'
 
 ## Emulator saves list (Stage 6c)
 
-`GET /api/games/{id}/saves` lists a Dolphin game's save states, Wii save folder and GameCube memory cards. It is
-read-only: no download, no delete, no file contents. The folder is `BRISK_DOLPHIN_USER_DIR` (see `docs/env.md`).
+`GET /api/games/{id}/saves` lists a Dolphin game's save states, Wii save folder, GameCube memory cards and the
+`.gci` files of a GCI folder that start with the game's code. It also says how the backups stand (next section).
+It is read-only: no download, no delete, no file contents. The folder is `BRISK_DOLPHIN_USER_DIR` (see `docs/env.md`).
 Symlinks are skipped. The list is capped (100 items; a Wii save folder is counted, 2000 entries at most).
 A game only has saves when its id ends in the 6-character disc id (like `RMCE01`); other ids list nothing.
 
@@ -530,3 +531,74 @@ serial (`BRISK_RPCS3_DIR`).
 Assumed, not seen in the source: 10 save slots, the region folder names (USA, EUR, JPN or JAP), and that a
 disc game's low title id is the first four characters of the disc id in hex. Nothing was run against a real
 Dolphin user dir.
+
+## Save backups
+
+After an emulator game ends, hostd copies its saves into
+`~/.local/share/brisk/save-backups/<game>/<date>_<time>.tar.gz` (UTC; the folder follows `BRISK_DATA_DIR`). `<game>` is
+the game's id with `_` for `:`, like `emu_dolphin_RMCE01`. The game's page says when the last one was made.
+
+A copy is made when no process of that emulator is left and the saves stayed the same for one check (15 s), so
+about half a minute after you close the game. If hostd was down when the game ended, it is made after hostd starts.
+hostd only reads the emulator's folders. It writes the copy under another name, reads all of it back, and only then
+gives it its real name.
+
+What a backup holds:
+
+| Emulator | In the backup | Other games' saves in it? |
+|---|---|---|
+| Dolphin, Wii | the game's save folder in the Wii NAND, its save states | no |
+| Dolphin, GameCube | the game's `.gci` files, its save states, the region's `MemoryCard*.raw` files | yes, if there is a `.raw` card |
+| melonDS | the `.sav` and save states 1 to 8 | no |
+| PCSX2 | the game's save states, every memory card (files and folders) | yes |
+| RPCS3 | the save folders named after the game's serial | no |
+
+Limits:
+
+- No new backup when the saves are the same as in the newest one.
+- 10 backups a game, 5 GiB for all games together. The oldest go first. The newest one of each game always stays; when
+  only those are left and there is still no room, the new backup is skipped and the page says so.
+- A backup is skipped when the disk would have less than 2 GiB free after it. hostd tries again every 10 minutes.
+- To keep one for good, rename it (`before-the-boss.tar.gz`). hostd then no longer counts or deletes it.
+- The backups are on the same disk as the saves. They help against a broken or overwritten save, not a dead disk.
+
+Not covered: games you open from the emulator's own window (until you next play them through Brisk), cards or folders
+moved in `Dolphin.ini`, Miis and other Wii system data, and Steam games.
+
+### Restore a backup by hand
+
+Restoring overwrites the saves you have now, so step 3 puts those aside first.
+
+1. Close the emulator. Check that nothing is left: `pgrep -a 'dolphin|melonDS|pcsx2|rpcs3|AppRun'` prints no emulator.
+2. Pick a backup and unpack it into a new, empty folder:
+
+   ```sh
+   ls -l ~/.local/share/brisk/save-backups/
+   ls -l ~/.local/share/brisk/save-backups/emu_dolphin_RMCE01/
+   mkdir ~/restore
+   tar -xzf ~/.local/share/brisk/save-backups/emu_dolphin_RMCE01/2026-12-27_21-04-05.tar.gz -C ~/restore
+   cat ~/restore/brisk-backup.json
+   ```
+
+   `brisk-backup.json` lists each save under `saves`: `path` is where it is inside `~/restore/files/`, and `from` is where
+   it was on this machine. Do steps 3 and 4 for each save you want back. You do not need to restore all of them.
+3. Rename the save that is there now. For example, with a `from` of
+   `~/.local/share/dolphin-emu/Wii/title/00010000/524d4345/data`:
+
+   ```sh
+   cd ~/.local/share/dolphin-emu/Wii/title/00010000/524d4345
+   mv data data.before-restore
+   ```
+
+   For a PS3 save folder or a PS2 card, move it out of its folder instead (`mv <save> ~/before-restore/`), because the
+   emulator may list a renamed copy as another save or card.
+4. Copy the save from the backup to its `from`, with times and modes kept:
+
+   ```sh
+   cp -a ~/restore/files/Wii/title/00010000/524d4345/data data
+   ```
+
+5. Start the game and check that the save loads. Then delete `~/restore` and the copy from step 3.
+
+A memory card holds every game on it. Restoring one takes the other games back to that day too. A save state may not
+load in another version of the emulator; the game's own save does.

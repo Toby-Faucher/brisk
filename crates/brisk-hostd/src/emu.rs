@@ -108,6 +108,21 @@ fn any_running(ps: &[Proc], e: &registry::Emulator) -> bool {
     })
 }
 
+/// True while any process of this game's emulator runs, whatever started it. An `also_comm` name is shared
+/// with other AppImages, so there the program behind it has to be the emulator's.
+pub(crate) fn emulator_running(proc: &Path, r: &Record) -> bool {
+    let Some(e) = registry::get(&r.emulator) else {
+        return false;
+    };
+    let ps = procs(proc);
+    any_running(&ps, e)
+        || !pids(&ps, r).is_empty()
+        || ps.iter().filter(|p| is_emulator(p, e)).any(|p| {
+            std::fs::read_link(proc.join(p.pid.to_string()).join("exe"))
+                .is_ok_and(|exe| exe.file_name().is_some_and(|n| n == e.cmd))
+        })
+}
+
 /// The game is still on disk.
 pub(crate) fn present(r: &Record) -> bool {
     r.file.is_file() || (r.emulator == "rpcs3" && crate::ps3::boot_file(&r.file).is_some())
@@ -263,14 +278,7 @@ pub fn games(recs: &[Record], proc: &Path, data_dir: &Path) -> Vec<Game> {
             g.source = Source::Emu;
             g.legacy_id = Some(legacy.to_string());
             g.caps = caps(&r.emulator);
-            // Cheap: no I/O. Only these emulators' save layouts are known.
-            g.caps.saves = matches!(
-                (r.emulator.as_str(), r.system.as_deref()),
-                ("dolphin", Some("wii" | "gamecube"))
-                    | ("melonds", Some("nds"))
-                    | ("rpcs3", Some("ps3"))
-                    | ("pcsx2", Some("ps2"))
-            );
+            g.caps.saves = crate::saves::supported(r);
             g.system = r.system.clone();
             g.installed = present(r);
             // A folder game has no size: adding up thousands of files per listing is not worth it.
