@@ -4,16 +4,13 @@ import { loadModules, type ModuleManifest } from './registry';
 describe('registry', () => {
   it('modules_sorted_by_order', () => {
     const mods = loadModules();
-    expect(mods.map((m) => m.id)).toEqual(['home', 'library', 'stream', 'machines', 'history', 'settings', 'agents', 'news', 'workouts']);
+    expect(mods.map((m) => m.id)).toEqual(['home', 'library', 'stream', 'machines', 'history', 'settings']);
     const orders = mods.map((m) => m.order);
     expect(orders).toEqual([...orders].sort((a, b) => a - b));
   });
 
-  it('soon_modules_have_no_routes_and_are_flagged', () => {
-    const soon = loadModules().filter((m) => m.soon);
-    expect(soon.map((m) => m.id)).toEqual(['agents', 'news', 'workouts']);
-    for (const m of soon) expect(m.routes).toEqual([]);
-    for (const m of loadModules().filter((m) => !m.soon)) expect(m.routes.length).toBeGreaterThan(0);
+  it('every_module_has_a_page', () => {
+    for (const m of loadModules()) expect(m.routes.length).toBeGreaterThan(0);
   });
 
   it('adding_a_module_folder_needs_no_shell_edit', () => {

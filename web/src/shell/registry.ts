@@ -16,7 +16,6 @@ export type ModuleManifest = {
   icon: string; // a name from ui/Icon.svelte
   color: string; // CSS color for the filled icon
   order: number;
-  soon?: boolean; // greyed "soon" entry: no routes yet
   routes: { path: string; title: string }[];
   // biome-ignore lint/suspicious/noExplicitAny: each widget has its own props
   widget?: () => Promise<{ default: Component<any> }>;

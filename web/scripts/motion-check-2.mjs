@@ -189,7 +189,7 @@ const maxes = {};
       await page.evaluate(
         () =>
           !document.documentElement.hasAttribute('data-enter-pending') &&
-          [...document.querySelectorAll('[data-enter]:not(.soon)')].every((e) => {
+          [...document.querySelectorAll('[data-enter]')].every((e) => {
             const c = getComputedStyle(e);
             return c.opacity === '1' && c.translate === 'none';
           }),
@@ -352,7 +352,7 @@ const maxes = {};
       `reduced motion ${n}: no entrance / fade / reveal, nothing hidden`,
       !s.some((x) => /^(enter-rise|fade-in|rise-in|rise-scroll)$/.test(x.name)) &&
         (await page.evaluate(() =>
-          [...document.querySelectorAll('main .reveal:not(.soon), main .enter')].every((e) => getComputedStyle(e).opacity === '1'),
+          [...document.querySelectorAll('main .reveal, main .enter')].every((e) => getComputedStyle(e).opacity === '1'),
         )),
       JSON.stringify(s.map((x) => x.name)),
     );
@@ -428,9 +428,7 @@ async function look(name, path, delayGames, ready) {
   );
   await page.evaluate(() => window.__held.forEach((a) => a.finish()));
   await sleep(100);
-  const fin = await page.evaluate(() =>
-    [...document.querySelectorAll('[data-enter]:not(.soon)')].every((e) => getComputedStyle(e).opacity === '1'),
-  );
+  const fin = await page.evaluate(() => [...document.querySelectorAll('[data-enter]')].every((e) => getComputedStyle(e).opacity === '1'));
   check(`${name}: at the end every item has opacity 1`, fin);
   await page.context().close();
 }

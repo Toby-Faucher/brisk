@@ -23,7 +23,6 @@
   --c-host: #0a7fc2;
   --c-set: #5c6679;
   --c-agent: #6d3fe0;
-  --c-news: #d11f48;
   --c-power: #0d8a4f;
   --c-hist: #d9560f;
   --font: 'Nunito Variable', ui-rounded, system-ui, sans-serif;
@@ -54,8 +53,6 @@
   --bn-scrim: rgba(214, 220, 234, 0.55);
   --bn-toast-drop: rgba(20, 30, 60, 0.4);
   --bn-tip: #11141cf2;
-  --bn-soon: color-mix(in srgb, #fff 55%, transparent);
-  --bn-soon-edge: rgba(20, 30, 60, 0.08);
   --bn-strip: color-mix(in srgb, #fff 88%, transparent);
   --bn-strip-shadow: 0 0 0 1px rgba(20, 30, 60, 0.06), 0 10px 26px -12px rgba(20, 30, 60, 0.3);
   color-scheme: light;
@@ -148,9 +145,7 @@
   box-shadow: var(--bn-dock-shadow);
   max-width: calc(100vw - 24px);
 }
-:root[data-ui='bento'] .side .brand,
-:root[data-ui='bento'] .side .sec,
-:root[data-ui='bento'] .side .soon {
+:root[data-ui='bento'] .side .brand {
   display: none;
 }
 :root[data-ui='bento'] .side .nav {
@@ -448,16 +443,6 @@
 }
 :root[data-ui='bento']:not([data-mode='dark']) .card .hd.idle {
   background: linear-gradient(135deg, color-mix(in srgb, var(--h) 16%, var(--panel2)), var(--panel2));
-}
-
-:root[data-ui='bento'] .bento .soon {
-  opacity: 1;
-  background: var(--bn-soon);
-  box-shadow: 0 0 0 2px var(--bn-soon-edge) inset;
-  border: 0;
-}
-:root[data-ui='bento'] .bento .soon h4 {
-  color: var(--fg);
 }
 
 /* ---------- page headers ---------- */

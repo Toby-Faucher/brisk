@@ -28,7 +28,6 @@
   --c-host: #0b6a96;
   --c-set: #55524a;
   --c-agent: #6a3fc4;
-  --c-news: #b3241b;
   --c-power: #1d7a3b;
   --c-hist: #b04a00;
   --font: 'Space Grotesk', system-ui, sans-serif;
@@ -201,9 +200,6 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-:root[data-ui='panel'] .side .sec {
-  display: none;
-}
 
 /* hard-edged keys */
 :root[data-ui='panel'] .nav {
@@ -268,18 +264,6 @@
   box-shadow:
     0 0 0 1px #b83a0a,
     0 0 8px var(--accent);
-}
-:root[data-ui='panel'] .nav.soon {
-  opacity: 1;
-  box-shadow: none;
-  transform: translateY(var(--key-h));
-  background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(0, 0, 0, 0.06) 4px 5px), var(--bg);
-  border-style: dashed;
-  border-color: var(--line);
-  color: var(--dim);
-}
-:root[data-ui='panel'] .nav.soon .tag {
-  display: none;
 }
 
 /* host pill: the status readout window on the right of the deck */
@@ -918,11 +902,6 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) inset;
 }
 
-@media (max-width: 1180px) {
-  :root[data-ui='panel'] .nav.soon {
-    display: none;
-  }
-}
 @media (max-width: 900px) {
   :root[data-ui='panel'] .app {
     padding: 0 14px 40px;
@@ -933,8 +912,7 @@
     padding: 10px 14px 12px;
     flex-wrap: wrap;
   }
-  :root[data-ui='panel'] .brand,
-  :root[data-ui='panel'] .nav.soon {
+  :root[data-ui='panel'] .brand {
     display: none;
   }
   :root[data-ui='panel'] .side nav {
@@ -980,7 +958,6 @@
   --c-host: #7dd3fc;
   --c-set: #cbd4c7;
   --c-agent: #c4a8ff;
-  --c-news: #ff8a78;
   --c-power: #6ee27a;
   --c-hist: #ffa860;
   background: #23251f;

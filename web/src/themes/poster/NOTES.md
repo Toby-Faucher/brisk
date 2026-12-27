@@ -9,7 +9,6 @@ Cover art is the interface. Near-black ground, warm paper white, condensed all-c
 - Home: hairline tiles, Resume as a full-width marquee. History and Machines are hairline mosaics.
 - Command menu, dialogs, toasts, tooltips: square, black, poster lettering.
 - `Layer.svelte`: grain and vignette, off on `/stream`.
-- The "Coming" items (Agents, News, Workouts) are disabled placeholders and are hidden in this style.
 
 ## Fonts
 

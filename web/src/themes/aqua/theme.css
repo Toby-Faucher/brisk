@@ -22,7 +22,6 @@
   --c-host: #00a0c8;
   --c-set: #6f7f95;
   --c-agent: #7b52d6;
-  --c-news: #d6395a;
   --c-power: #2aa14a;
   --c-hist: #e8641a;
   --font: 'Open Sans Variable', 'Lucida Grande', 'Frutiger', 'Segoe UI', system-ui, sans-serif;
@@ -204,12 +203,6 @@
 }
 :root[data-ui='aqua'] .side .nav[aria-current='page'] {
   color: var(--accent);
-}
-:root[data-ui='aqua'] .side .sec {
-  display: none;
-}
-:root[data-ui='aqua'] .side .soon {
-  display: none;
 }
 
 /* ---- Cards: glass panels with a specular band ---- */

@@ -17,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let fails = 0;
 const check = (n, ok, x = '') => (ok || fails++, console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}${x !== '' ? ` (${x})` : ''}`));
 
-const DEFAULT = ['host', 'resume', 'quick', 'recent', 'friends', 'library', 'machines', 'agents', 'news', 'workouts'];
+const DEFAULT = ['host', 'resume', 'quick', 'recent', 'friends', 'library', 'machines'];
 const games = Array.from({ length: 8 }, (_, i) => ({
   appid: 1000 + i,
   name: `Game ${i}`,
@@ -221,8 +221,7 @@ if (want('load')) {
   const o = await order(page);
   check(
     'load: saved order applied, unknown id dropped, the rest appended in default order',
-    JSON.stringify(o) ===
-      JSON.stringify(['library', 'recent', 'host', 'resume', 'quick', 'friends', 'machines', 'agents', 'news', 'workouts']),
+    JSON.stringify(o) === JSON.stringify(['library', 'recent', 'host', 'resume', 'quick', 'friends', 'machines']),
     o.join(),
   );
   check(
@@ -230,7 +229,7 @@ if (want('load')) {
     await page.evaluate(() => {
       const g = [...document.querySelectorAll('[data-grip]')];
       return (
-        g.length === 10 &&
+        g.length === 7 &&
         g.every(
           (b) =>
             /^Move .+ card$/.test(b.getAttribute('aria-label')) &&

@@ -85,10 +85,6 @@
   width: 72px;
   height: auto;
 }
-:root[data-ui='console'] .side .sec,
-:root[data-ui='console'] .side .soon {
-  display: none;
-}
 :root[data-ui='console'] a.nav {
   position: relative;
   flex-direction: column;

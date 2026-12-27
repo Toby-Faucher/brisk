@@ -12,8 +12,6 @@
 
   let { path }: { path: string } = $props();
   const mods = loadModules();
-  const live = mods.filter((m) => !m.soon);
-  const soon = mods.filter((m) => m.soon);
   const here = (p: string) => (p === '/' ? path === '/' : path === p || path.startsWith(p + '/'));
 
   // After a client navigation the highlight slides over from where it was (never on first load, never onto /stream).
@@ -31,17 +29,11 @@
 <aside class="side" class:under={here('/stream')}>
   <div class="brand"><img src="/brand.png" alt="Brisk" width="96" height="46" /></div>
   <nav aria-label="Main" bind:this={nav}>
-    {#each live as m (m.id)}
+    {#each mods as m (m.id)}
       {@const r = m.routes[0]}
       <a class="nav" href={r.path} aria-current={here(r.path) ? 'page' : undefined}><Icon name={m.icon} color={m.color} />{m.title}</a>
     {/each}
   </nav>
-  {#if soon.length}
-    <div class="sec">Coming</div>
-    {#each soon as m (m.id)}
-      <div class="nav soon" aria-disabled="true"><Icon name={m.icon} color={m.color} />{m.title}<span class="tag">soon</span></div>
-    {/each}
-  {/if}
   <HostPill />
 </aside>
 
@@ -60,7 +52,4 @@
   /* the highlight is a pseudo-element so the server render already has it; motion-base glide() moves it under the other
      items (z-index -1 in .side's stacking context, which backdrop-filter creates) */
   .nav[aria-current='page']::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--panel2); box-shadow: 0 0 0 1px var(--line) inset; transform-origin: 0 0; }
-  .soon { opacity: .55; cursor: default; }
-  .soon .tag { margin-left: auto; }
-  .sec { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 14px 10px 4px; }
 </style>
