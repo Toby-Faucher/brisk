@@ -125,7 +125,7 @@
   <span class="sr" role="status">{said}</span>
 {/if}
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the keyboard path is each card's .fill button) -->
-<div class="grid" class:hub={hubOn} onpointerdown={(e) => (down = { x: e.clientX, y: e.clientY })} onclick={cardClick} {@attach hubOn ? drag : undefined}>
+<div class="grid" data-wide class:hub={hubOn} onpointerdown={(e) => (down = { x: e.clientX, y: e.clientY })} onclick={cardClick} {@attach hubOn ? drag : undefined}>
   {#each machines as m (m.id)}
     {#if hubOn}
       <Slot id={m.id} label={m.name}>{@render card(m)}</Slot>

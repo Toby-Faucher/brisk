@@ -119,7 +119,7 @@
   margin: 0 auto;
   padding: 28px 22px 130px;
 }
-/* pages of covers use a wide screen: more covers, the same size, with a side margin that grows from 22px to 80px */
+/* pages of covers or cards use a wide screen: more of them, the same size, with a side margin that grows from 22px to 80px */
 @media (min-width: 1361px) {
   :root[data-ui='bento'] main:has([data-wide]) {
     max-width: 2560px;

@@ -149,7 +149,7 @@
   {/if}
   </div>
 {:else}
-  <div class:swap-in={swapped}>
+  <div class:swap-in={swapped} data-wide>
   <div class="top reveal"><h2>History</h2>{#if list?.length}<span class="lab">{list.length} sessions</span>
     <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={q} onkeydown={(e) => e.key === 'Escape' && q && (e.preventDefault(), (q = ''))} placeholder="Search sessions" aria-label="Search sessions" /></label>{/if}</div>
   {#if shown === 'list'}
