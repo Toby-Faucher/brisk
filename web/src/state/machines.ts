@@ -30,11 +30,15 @@ const WAKE_MAX = 5 * 60_000;
 const UNREACHABLE_MAX = 30_000;
 
 const hubW = writable<boolean | null>(null);
+const downW = writable(false);
 const machinesW = writable<Machine[]>([]);
 const wakeW = writable<Wake>(null);
 
 /** null until probed; true when the hub answers GET /api/machines, false on 404 (a plain single host). */
 export const hub: Readable<boolean | null> = { subscribe: hubW.subscribe };
+/** True while Brisk itself does not answer and never has since the page opened: machine calls are held, so pages would
+ *  look like they are loading. The probe keeps trying and clears it. */
+export const hubDown: Readable<boolean> = { subscribe: downW.subscribe };
 export const machines: Readable<Machine[]> = { subscribe: machinesW.subscribe };
 export const wake: Readable<Wake> = { subscribe: wakeW.subscribe };
 
@@ -73,7 +77,10 @@ let users = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 async function tick() {
-  await refresh().catch(() => {});
+  await refresh().then(
+    () => downW.set(false),
+    () => downW.set(true),
+  );
   if (!users || get(hubW) === false) return;
   timer = setTimeout(tick, get(machinesW).some((m) => m.state === 'starting') ? FAST : SLOW);
 }

@@ -8,6 +8,7 @@
   import { startGame, watchPrefs } from '../../state/prefs';
   import { notes, watchNotes } from '../../state/notes';
   import { watchRemap } from '../../state/remap';
+  import { hubDown } from '../../state/machines';
   import TagChip from './TagChip.svelte';
   import { toast, toastError } from '../../shell/Toasts.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -237,6 +238,8 @@
         <p class="lab">Brisk could not reach the host agent on this machine. Start brisk-hostd and try again.</p>
         <button class="btn ghost" onclick={() => refreshGames()}>Try again</button>
       </div>
+    {:else if $hubDown}
+      <div class="empty" role="status"><b>Brisk is not answering</b><p class="lab">The machine may be off, or this device is not on the tailnet. Your games show up here as soon as it answers.</p></div>
     {:else}
       <!-- the same boxes the games land in: tag chips, hero, a shelf -->
       <div class="skel" role="status" aria-label="Loading games">
@@ -247,7 +250,7 @@
       </div>
     {/if}
   {:else if !$games.games.length}
-    <div class="empty"><b>No games yet</b><p class="lab">Games you own on Steam show up here.</p></div>
+    <div class="empty"><b>No games yet</b><p class="lab">Your Steam games show up here. For Wii, DS or PS3 games, use Add game at the top.</p></div>
   {:else}
     {#if hero}<Hero game={hero} busy={busy === gameKey(hero)} onplay={play} ondetails={pick} titleIn={titleIn} />{/if}
     {#if s.fortnight.length && bare}<Shelf title="Played this fortnight" games={s.fortnight} onpick={pick} showFortnight {pop} place={at('Played this fortnight')} />{/if}
