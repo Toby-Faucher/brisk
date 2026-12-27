@@ -4,7 +4,7 @@ use super::{AppState, ScanGate, blocking, err, need_game, parse, query_flag, raw
 use crate::game::{Game, GameId, Source};
 use crate::running::{Quit, QuitError};
 use crate::stream::RawId;
-use crate::{steam, steam_info};
+use crate::{steam, steam_art, steam_info};
 use axum::extract::{Path as UrlPath, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -41,7 +41,12 @@ pub(super) async fn games(State(s): State<Arc<AppState>>, req: Request) -> Respo
         };
     }
     *s.games.lock().unwrap() = Some(g.clone());
-    // Games with play time are the ones worth warming; the task never delays this answer.
+    // Neither task delays this answer: art Steam has not been asked about yet comes with a later one.
+    steam_art::refresh(
+        s.clone(),
+        g.games.iter().filter_map(|x| x.id.steam_appid()).collect(),
+    );
+    // Games with play time are the ones worth warming.
     steam_info::warm(
         s.clone(),
         g.games

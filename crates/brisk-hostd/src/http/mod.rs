@@ -67,6 +67,8 @@ pub struct AppState {
     pub site: Site,
     /// A background cache warm is running (see `steam_info::warm`).
     pub warming: AtomicBool,
+    /// A background art lookup is running (see `steam_art::refresh`).
+    pub looking_up_art: AtomicBool,
     /// Friends online: in memory only (other people's names never reach disk), see `steam_info::friends_cached`.
     pub friends: Mutex<Option<steam_info::FriendsEntry>>,
     /// Screenshot listings per game for a few seconds (see `steam_info::ShotCache`).
@@ -122,6 +124,7 @@ impl AppState {
             hosts: Hosts::new(&cfg.allowed_hosts, runner.clone()),
             site: Site::Disk(cfg.dist.clone()),
             warming: AtomicBool::new(false),
+            looking_up_art: AtomicBool::new(false),
             friends: Mutex::new(None),
             shots: steam_info::ShotCache::default(),
             hub: None,

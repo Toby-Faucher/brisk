@@ -48,6 +48,7 @@ pub mod shots;
 pub mod site;
 pub(crate) mod source;
 pub mod steam;
+pub(crate) mod steam_art;
 pub mod steam_info; // pub for tests
 pub mod steamgriddb;
 pub mod stream;
