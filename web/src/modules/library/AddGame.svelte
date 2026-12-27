@@ -12,7 +12,7 @@
   import { fmtSize } from './library';
   import ScanGames from './ScanGames.svelte';
 
-  const ACCEPT = '.iso,.gcm,.wbfs,.rvz,.wia,.nes,.sfc,.smc,.gb,.gbc,.gba,.md,.gen';
+  const ACCEPT = '.iso,.chd,.bin,.gcm,.wbfs,.rvz,.wia,.nes,.sfc,.smc,.gb,.gbc,.gba,.md,.gen';
   let open = $state(false);
   let items = $state<Item[]>([]);
   let dragging = $state(false);
@@ -79,7 +79,7 @@
       </div>
 
       <p class="lab" role="status" aria-live="polite">
-        {#if !items.length}Wii, GameCube, PS3 <code>.iso</code> and cartridge files work. Big files can take a while.{:else}{finished} of {items.length} done{/if}
+        {#if !items.length}Wii, GameCube, PS2 and PS3 <code>.iso</code>, PS2 <code>.chd</code> and <code>.bin</code>, and cartridge files work. Big files can take a while.{:else}{finished} of {items.length} done{/if}
       </p>
 
       {#if items.length}

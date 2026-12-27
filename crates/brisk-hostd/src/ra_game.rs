@@ -9,8 +9,8 @@ use crate::discid::{self, Container, System};
 use crate::game::Game;
 use crate::rahash;
 use crate::retroachievements::{
-    self as ra, Achievement, CONSOLE_GAMECUBE, CONSOLE_NDS, CONSOLE_WII, GameProgress, Matched,
-    RaConfig, RaError,
+    self as ra, Achievement, CONSOLE_GAMECUBE, CONSOLE_NDS, CONSOLE_PS2, CONSOLE_WII, GameProgress,
+    Matched, RaConfig, RaError,
 };
 use crate::steam::now;
 use serde::{Deserialize, Serialize};
@@ -35,12 +35,15 @@ impl Config {
     }
 }
 
-/// Wii, GameCube and DS are the systems RA can serve here; true only with the key file present.
+/// Wii, GameCube, DS and PS2 are the systems RA can serve here; true only with the key file present.
 pub fn caps_on(cfg: &Config, games: &mut [Game]) {
     let key = cfg.ra_key_file.is_file();
     for g in games {
-        g.caps.achievements =
-            key && matches!(g.system.as_deref(), Some("wii" | "gamecube" | "nds"));
+        g.caps.achievements = key
+            && matches!(
+                g.system.as_deref(),
+                Some("wii" | "gamecube" | "nds" | "ps2")
+            );
     }
 }
 
@@ -48,7 +51,7 @@ pub fn caps_on(cfg: &Config, games: &mut [Game]) {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HashInfo {
-    /// RA console id (16 GameCube, 18 DS, 19 Wii).
+    /// RA console id (16 GameCube, 18 DS, 19 Wii, 21 PS2).
     pub console: u32,
     pub hash: String,
     pub container: String,
@@ -95,6 +98,7 @@ fn hash_for(data_dir: &Path, file: &Path) -> Result<HashInfo, HashErr> {
             (CONSOLE_GAMECUBE, rahash::ra_hash_gamecube_iso(file))
         }
         (System::NDS, _) => (CONSOLE_NDS, rahash::ra_hash_nds(file)),
+        (System::PS2, c) => (CONSOLE_PS2, rahash::ra_hash_ps2(file, c == Container::Chd)),
         (System::Wii | System::GameCube, c) => {
             return Err(HashErr::Unsupported(format!(
                 "{c:?} images cannot be hashed yet, use an ISO or WBFS file"
@@ -102,7 +106,7 @@ fn hash_for(data_dir: &Path, file: &Path) -> Result<HashInfo, HashErr> {
         }
         _ => {
             return Err(HashErr::Unsupported(
-                "RetroAchievements here covers Wii, GameCube and DS".into(),
+                "RetroAchievements here covers Wii, GameCube, DS and PS2".into(),
             ));
         }
     };
@@ -293,6 +297,21 @@ mod tests {
         );
         std::fs::write(&c, "{{{").unwrap();
         assert_eq!(hash_for(d, &f).unwrap(), b);
+    }
+
+    #[test]
+    fn a_ps2_disc_hashes_the_same_packed_or_not() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        let image = crate::ps2::fake::disc("TEST_000.01");
+        std::fs::write(d.join("g.iso"), &image).unwrap();
+        std::fs::write(d.join("g.chd"), crate::ps2::fake::cd_chd(&image)).unwrap();
+        let a = hash_for(d, &d.join("g.iso")).unwrap();
+        let b = hash_for(d, &d.join("g.chd")).unwrap();
+        assert_eq!((a.console, a.container.as_str()), (21, "iso"));
+        assert_eq!((b.container.as_str(), &b.hash), ("chd", &a.hash));
+        // MD5 of the name `TEST_000.01` and then 3000 bytes of 0x7f, worked out with md5sum.
+        assert_eq!(a.hash, "d29d442b94d3d4175e326a0fac12de9b");
     }
 
     #[test]

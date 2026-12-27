@@ -1,0 +1,16 @@
+{
+  "emulator": "pcsx2",
+  "type": "ps2",
+  "controller": "DualShock 2, port 1",
+  "source": "default",
+  "rev": "none",
+  "running": false,
+  "appliesOn": "next-launch",
+  "bindings": {
+    "cross": "A", "circle": "B", "square": "X", "triangle": "Y", "l1": "LB", "r1": "RB", "l2": "LT", "r2": "RT", "start": "Menu", "select": "View", "ls": "Left stick", "rs": "Right stick", "dp": "D-pad"
+  },
+  "deadZone": {},
+  "custom": {
+    "cross": false, "circle": false, "square": false, "triangle": false, "l1": false, "r1": false, "l2": false, "r2": false, "start": false, "select": false, "ls": false, "rs": false, "dp": false
+  }
+}

@@ -804,6 +804,18 @@ describe('GameDetail', () => {
       expect(c).toHaveBeenCalledWith('ds');
     });
 
+    it('a PS2 game asks for the PS2 mapping and links to PCSX2 in Settings', async () => {
+      vi.spyOn(api, 'gameInfo').mockResolvedValue(none);
+      const ps2 = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-ps2-get.json')).default;
+      const c = vi.spyOn(api, 'emulatorControls').mockResolvedValue(ps2 as never);
+      await render(GameDetail, { props: props(mkw({ id: 'emu:pcsx2:TEST-00001', name: 'Made Up', emulator: 'pcsx2', caps })) });
+      await expect.element(page.getByText(/PCSX2 uses one mapping for every PS2 game/)).toBeInTheDocument();
+      await expect
+        .element(page.getByRole('link', { name: 'Edit mappings' }))
+        .toHaveAttribute('href', '/settings#emulators/pcsx2/controllers');
+      expect(c).toHaveBeenCalledWith('ps2');
+    });
+
     it('a PS3 game asks for the PS3 mapping and links to RPCS3 in Settings', async () => {
       vi.spyOn(api, 'gameInfo').mockResolvedValue(none);
       const ps3 = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-ps3-get.json')).default;

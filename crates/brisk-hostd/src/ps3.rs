@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 const SECTOR: u64 = 2048;
 /// Far above any real `PARAM.SFO` (a few KB) or disc root directory.
 const SFO_MAX: u64 = 64 * 1024;
-const DIR_MAX: u64 = 1024 * 1024;
+pub(crate) const DIR_MAX: u64 = 1024 * 1024;
 const NAME_MAX: usize = 200;
 
 /// The fields brisk reads from a `PARAM.SFO`.
@@ -130,26 +130,29 @@ fn read_at(f: &mut File, at: u64, len: u64) -> Option<Vec<u8>> {
 
 /// Where a file or directory of the image starts (bytes) and how long it is.
 #[derive(Clone, Copy)]
-struct Extent {
-    at: u64,
-    len: u64,
+pub(crate) struct Extent {
+    pub at: u64,
+    pub len: u64,
 }
 
 /// The extent a directory record points to.
-fn extent(rec: &[u8]) -> Option<Extent> {
+pub(crate) fn extent(rec: &[u8]) -> Option<Extent> {
     Some(Extent {
         at: u64::try_from(u32_at(rec, 2)?).ok()?.checked_mul(SECTOR)?,
         len: u64::try_from(u32_at(rec, 10)?).ok()?,
     })
 }
 
-/// The entry `name` in the directory at `dir`. Records never cross a sector; a zero length byte
-/// means the rest of the sector is empty.
 fn entry(f: &mut File, dir: Extent, name: &str) -> Option<Extent> {
     if dir.len > DIR_MAX {
         return None;
     }
-    let b = read_at(f, dir.at, dir.len)?;
+    lookup(&read_at(f, dir.at, dir.len)?, name)
+}
+
+/// The entry `name` in the ISO9660 directory `b`. Records never cross a sector; a zero length byte
+/// means the rest of the sector is empty.
+pub(crate) fn lookup(b: &[u8], name: &str) -> Option<Extent> {
     let sector = usize::try_from(SECTOR).ok()?;
     let mut at = 0;
     while at < b.len() {

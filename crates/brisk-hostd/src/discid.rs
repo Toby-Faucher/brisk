@@ -22,6 +22,7 @@ pub enum System {
     GBC,
     GBA,
     NDS,
+    PS2,
     PS3,
     Unknown,
 }
@@ -33,6 +34,7 @@ pub enum Container {
     Wbfs,
     Wia,
     Rvz,
+    Chd,
     /// A bare cartridge dump.
     Rom,
     /// A game folder (PS3).
@@ -162,6 +164,25 @@ fn ps3(t: crate::ps3::Title, container: Container) -> Identity {
     }
 }
 
+/// A PS2 disc carries only its serial; the first letters of it say the region.
+fn ps2(serial: String, container: Container) -> Identity {
+    let region = match serial.get(..4) {
+        Some("SLUS" | "SCUS") => Region::Usa,
+        Some("SLES" | "SCES") => Region::Pal,
+        Some("SLPS" | "SLPM" | "SCPS") => Region::Japan,
+        Some("SLKA" | "SCKA") => Region::Korea,
+        _ => Region::Other,
+    };
+    Identity {
+        system: System::PS2,
+        game_id: Some(serial),
+        title: None,
+        region: Some(region),
+        container,
+        hash: None,
+    }
+}
+
 /// Opens a regular file for reading. A FIFO or device is refused before the open, and the open
 /// itself cannot block (O_NONBLOCK; the handle is checked again in case the path was swapped).
 pub(crate) fn open_regular(path: &Path) -> Result<File, Error> {
@@ -226,6 +247,13 @@ pub(crate) fn identify_as(path: &Path, ext: Option<&str>) -> Result<Identity, Er
         && let Some(t) = crate::ps3::iso_title(&mut f)
     {
         return Ok(ps3(t, Container::Iso));
+    }
+    if matches!(ext.as_str(), "iso" | "bin" | "chd") {
+        let chd = ext == "chd";
+        if let Some(serial) = crate::ps2::disc_serial(f.try_clone()?, chd) {
+            let container = if chd { Container::Chd } else { Container::Iso };
+            return Ok(ps2(serial, container));
+        }
     }
     f.seek(SeekFrom::Start(u64::try_from(head.len()).unwrap_or(0)))?;
     cartridge(&mut f, &head, len, &ext)

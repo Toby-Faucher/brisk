@@ -220,9 +220,20 @@ pub(super) async fn game_saves(
             .to_string();
         (serial, s.cfg.rpcs3_dir.clone())
     });
-    let user_dir = match (&melon, &ps3) {
-        (Some(_), _) => "melonDS save folder",
-        (_, Some(_)) => "RPCS3 config folder",
+    let ps2 = rec.filter(|r| r.emulator == "pcsx2").map(|r| {
+        let serial = std::iter::once(&r.id)
+            .chain(&r.aliases)
+            .filter_map(|i| i.emu_parts())
+            .map(|(_, tail)| tail)
+            .find(|t| crate::ps2::is_serial(t))
+            .unwrap_or_default()
+            .to_string();
+        (serial, s.cfg.pcsx2_dir.clone())
+    });
+    let user_dir = match (&melon, &ps3, &ps2) {
+        (Some(_), ..) => "melonDS save folder",
+        (_, Some(_), _) => "RPCS3 config folder",
+        (.., Some(_)) => "PCSX2 config folder",
         _ => "Dolphin user folder",
     };
     let (disc, system) = (
@@ -230,9 +241,10 @@ pub(super) async fn game_saves(
         g.system.clone().unwrap_or_default(),
     );
     let dir = s.cfg.dolphin_user_dir.clone();
-    let found = tokio::task::spawn_blocking(move || match (melon, ps3) {
-        (Some((rom, cfg)), _) => crate::saves::list_melonds(&rom, &cfg),
-        (_, Some((serial, cfg))) => crate::saves::list_ps3(&cfg, &serial),
+    let found = tokio::task::spawn_blocking(move || match (melon, ps3, ps2) {
+        (Some((rom, cfg)), ..) => crate::saves::list_melonds(&rom, &cfg),
+        (_, Some((serial, cfg)), _) => crate::saves::list_ps3(&cfg, &serial),
+        (.., Some((serial, cfg))) => crate::saves::list_ps2(&cfg, &serial),
         _ => disc.map_or(Some(vec![]), |d| crate::saves::list(&dir, &d, &system)),
     })
     .await;
@@ -381,6 +393,14 @@ pub(super) struct GameReq {
     force: bool,
 }
 
+/// Why this game cannot start yet (`Controls::blocked`), checked off the async threads.
+pub(super) async fn blocked(s: &Arc<AppState>, id: &crate::game::GameId) -> Option<String> {
+    let (s, emu) = (s.clone(), id.emu_parts()?.0.to_string());
+    tokio::task::spawn_blocking(move || s.controls.blocked(&emu))
+        .await
+        .ok()?
+}
+
 /// Starts or installs a known game through its source, detached: 204 once it runs, 400, or 500
 /// if it could not start. Install is 400 for a game whose source has nothing to install.
 pub(super) async fn game_cmd(s: Arc<AppState>, b: &[u8], install: bool) -> Response {
@@ -393,6 +413,9 @@ pub(super) async fn game_cmd(s: Arc<AppState>, b: &[u8], install: bool) -> Respo
     };
     if install && !g.caps.install {
         return err(StatusCode::BAD_REQUEST, "nothing to install for this game");
+    }
+    if !install && let Some(why) = blocked(&s, &g.id).await {
+        return err(StatusCode::CONFLICT, &why);
     }
     let s2 = s.clone();
     let (id, refused_id) = (g.id.clone(), g.id);
@@ -409,10 +432,18 @@ pub(super) async fn game_cmd(s: Arc<AppState>, b: &[u8], install: bool) -> Respo
     .await;
     match (ok, g.source) {
         (Ok(true), _) => StatusCode::NO_CONTENT.into_response(),
-        (_, crate::game::Source::Emu) if g.emulator.as_deref() != Some("rpcs3") => err(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "the emulator didn't start (is the game file there?)",
-        ),
+        (_, crate::game::Source::Emu)
+            if !g
+                .emulator
+                .as_deref()
+                .and_then(crate::registry::get)
+                .is_some_and(|e| e.single) =>
+        {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the emulator didn't start (is the game file there?)",
+            )
+        }
         (_, crate::game::Source::Emu) => err(
             StatusCode::INTERNAL_SERVER_ERROR,
             &crate::source::of(&refused_id).refused(&refused_id),

@@ -113,6 +113,7 @@ impl AppState {
                 cfg.dolphin_dir.clone(),
                 cfg.melonds_dir.clone(),
                 cfg.rpcs3_dir.clone(),
+                cfg.pcsx2_dir.clone(),
             ),
             runner: runner.clone(),
             quit: Quitter::new(runner.clone(), cfg.proc_dir.clone(), cfg.data_dir.clone()),

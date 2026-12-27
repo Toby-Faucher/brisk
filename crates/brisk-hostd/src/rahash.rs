@@ -7,7 +7,7 @@
 //! The DOL header itself is not hashed. Unlike rcheevos, a read past the end of the file is an
 //! error rather than a hash of whatever was read.
 //!
-//! Wii and Nintendo DS hashes are here too (`ra_hash_wii`, `ra_hash_nds`).
+//! Wii, Nintendo DS and PS2 hashes are here too (`ra_hash_wii`, `ra_hash_nds`, `ra_hash_ps2`).
 
 use crate::discid::{self, Error, System};
 use std::fs::File;
@@ -303,6 +303,15 @@ pub(crate) fn ra_hash_wii(path: &Path) -> Result<String, Error> {
 }
 
 const NDS_ICON: u64 = 0xA00;
+
+/// The PS2 hash (rcheevos `rc_hash_ps2`): the boot program's name, then the program (its first
+/// 64 MiB). `chd`: the file is a `.chd`, else a plain disc image.
+pub(crate) fn ra_hash_ps2(path: &Path, chd: bool) -> Result<String, Error> {
+    let mut md5 = Md5::new();
+    crate::ps2::hashed_bytes(discid::open_regular(path)?, chd, |b| md5.update(b))
+        .ok_or(Error::Invalid("no boot program brisk can read"))?;
+    Ok(md5.finish_hex())
+}
 
 /// RA hash (MD5 hex) of a Nintendo DS ROM, as rcheevos `rc_hash_nintendo_ds`
 /// (`src/hash/rc_hash_rom.c`) computes it for console 18: the 0x160-byte header, the ARM9 code,

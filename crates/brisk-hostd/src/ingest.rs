@@ -18,7 +18,8 @@ use std::rc::Rc;
 
 /// Extensions a scan or an upload looks at.
 pub(crate) const EXTS: &[&str] = &[
-    "iso", "gcm", "wbfs", "rvz", "wia", "nes", "sfc", "smc", "gb", "gbc", "gba", "nds", "md", "gen",
+    "iso", "gcm", "wbfs", "rvz", "wia", "nes", "sfc", "smc", "gb", "gbc", "gba", "nds", "md",
+    "gen", "chd", "bin",
 ];
 const MAX_DEPTH: usize = 3;
 const MAX_ENTRIES: usize = 20_000;
@@ -43,6 +44,7 @@ pub fn folder(s: System) -> &'static str {
         System::GBC => "gbc",
         System::GBA => "gba",
         System::NDS => "nds",
+        System::PS2 => "ps2",
         System::PS3 => "ps3",
         System::Unknown => "unknown",
     }
@@ -169,11 +171,16 @@ pub fn scan(root: &Path) -> Scan {
     s
 }
 
-/// The stable part of the game id. Disc games: the disc ID (PS3: the serial). Cartridges: the first 16
+/// The stable part of the game id. Disc games: the disc ID (PS2 and PS3: the serial). Cartridges: the first 16
 /// hex of discid's plain SHA-1, which is NOT the RetroAchievements hash.
 pub fn key(i: &Identity) -> Option<String> {
     match (&i.game_id, &i.hash) {
-        (Some(g), _) if matches!(i.system, System::Wii | System::GameCube | System::PS3) => {
+        (Some(g), _)
+            if matches!(
+                i.system,
+                System::Wii | System::GameCube | System::PS2 | System::PS3
+            ) =>
+        {
             Some(g.clone())
         }
         (_, Some(h)) => Some(h.chars().take(16).collect()),

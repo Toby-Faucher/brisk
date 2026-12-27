@@ -239,7 +239,8 @@ file header, never the name. Three ways in; all end in a library card:
   `POST /api/library/scan`. `BRISK_SCAN_ON_START=1` also scans when hostd starts.
 - On the machine: `brisk-hostd add <file> [--move|--copy|--link]` (no server needed).
 
-Wii, GameCube, DS and PS3 have an emulator today (PS3: see "RPCS3 (PS3) on the games VM" below). Other
+Wii, GameCube, DS, PS2 and PS3 have an emulator today (see "PCSX2 (PS2) on the games VM" and "RPCS3 (PS3) on
+the games VM" below). Other
 systems are stored in their folder but get no card yet.
 "Remove" in a game's menu forgets the card and keeps the file; a scan finds it again.
 The games VM's `~/roms` keeps working as it is. To fold it in later: `ln -s ~/roms ~/Games/wii`.
@@ -316,7 +317,7 @@ Setup, on each machine that has emulator games:
 How it runs:
 
 - A new game (scan or upload finish) is looked up once, in the background, one game at a time with a pause between calls. There is no timer and `/api/games` never starts a lookup.
-- The title comes from the game itself (the disc header, or `PARAM.SFO` on PS3), stored in the library record. Tags such as `(USA)`, a `Disc 1` suffix and a trailing `Wii` or `GameCube` are dropped before the search.
+- The title comes from the game itself (the disc header, or `PARAM.SFO` on PS3), stored in the library record. A PS2 disc has no title, so its file name is used. Tags such as `(USA)`, a `Disc 1` suffix and a trailing `Wii` or `GameCube` are dropped before the search.
 - One clear match is taken and its art is fetched. An unsure match fetches nothing: up to three candidates wait in Settings > Emulators > Dolphin > Art and details, where you pick one or press None of these. A None answer is remembered.
 - Game panel: Find art, or Choose different art, clears the match and searches again (once per 30 seconds per game).
 
@@ -418,10 +419,61 @@ PS3 games do not save on close: save in the game first.
    `AppRun.wrapped` has the game's path in its arguments. Without that, Brisk cannot tell the game is running.
 3. The pad moves the game, and Quit on the page closes it.
 
+## PCSX2 (PS2) on the games VM
+
+Brisk lists PS2 games next to the others. Play starts `pcsx2-qt -nogui -fullscreen <game>`, and the usual
+launch options go around that command.
+
+On bawn, PCSX2 2.8.2 was run without a screen, with a made-up disc and a made-up BIOS: Brisk scanned it,
+started it fullscreen (app id `pcsx2-qt`), saw it running and closed it. No real BIOS, game or pad was used,
+and nothing has run on the games VM. The rest comes from PCSX2's source (tag `v2.8.2`).
+
+Set up once, as the games user:
+
+1. Install PCSX2, the official AppImage from <https://pcsx2.net/downloads>, so that it runs as `pcsx2-qt` from
+   hostd's `PATH`. For example `sudo install -m755 pcsx2-*.AppImage /usr/local/bin/pcsx2-qt`.
+2. Dump the BIOS from your own PS2 and put the file in `~/.config/PCSX2/bios/`. Brisk never downloads or
+   links to a BIOS.
+3. Open PCSX2 once on the machine's desktop, finish its setup wizard and close it. Until then, and while there
+   is no BIOS, Play says which of the two is missing and starts nothing.
+4. Put your own disc dumps in `~/Games/ps2/`: `.iso`, `.chd`, or the `.bin` of a CD game. PCSX2 does not open
+   a `.cue`. It opens that one `.bin` only, so keep a CD game with several tracks as a `.chd`.
+5. In Brisk press "Scan games folder". The id is the disc's serial, read from `SYSTEM.CNF`. The name is the
+   file's name. The library page can upload all three kinds.
+
+**Controller.** Before a game, while port 1 has no pad binding, Brisk puts the streamed pad there
+(`deploy/pcsx2/Pad1.ini`), by position, so Cross is A. The keyboard bindings PCSX2 starts with are replaced.
+A pad mapping you made yourself is left alone. Change it in Settings > Emulators > PCSX2 > Controllers. PCSX2
+writes `PCSX2.ini` itself, so save with the game closed, or use the page's restart button.
+
+**Sticks.** PCSX2 reads the pad through SDL's gamepad layer, which centres the sticks itself. The PS3 fix
+below is not needed here. Not tried with a real pad.
+
+**Quit.** Before each game Brisk sets `ConfirmShutdown = false` in `~/.config/PCSX2/inis/PCSX2.ini`, so
+closing the window does not stop at a "Confirm Shutdown" box. The file as it was is kept once, next to it, as
+`PCSX2.ini.before-brisk-edit`. PS2 games save to the memory card: save in the game before you quit.
+
+**Limits.**
+
+- One PS2 game at a time. Play on a second one is refused while PCSX2 is open.
+- The pad is SDL's first controller. Another pad plugged into the machine could take that place.
+- The saves list shows the save states named after the game's serial, and the memory card files, which all
+  PS2 games share. It does not look inside a card, and skips folder memory cards.
+- `.cso`, `.zso`, `.gz`, `.mdf` and `.img` discs are not scanned.
+- A disc whose boot program is not named like a serial (some homebrew) is not recognised.
+- One dead zone covers both sticks, so Brisk's editor has no dead zone for PS2.
+
+**Check on the real machine** after the first game:
+
+1. `swaymsg -t get_tree` shows the game window's app id as `pcsx2-qt`.
+2. `ps -o comm,args ax | grep -i pcsx2`: a process named `pcsx2-qt` or `AppRun` has the game's path in its
+   arguments. Without that, Brisk cannot tell the game is running.
+3. The sticks rest in the centre, the pad moves the game, and Quit on the page closes it.
+
 ## RetroAchievements
-Brisk shows your RetroAchievements progress for Wii and GameCube games, read-only. Dolphin earns the
-achievements; brisk only reads them back from the public web API when you open the game (and on a Refresh,
-and every so often while the game runs). Nothing hooks into Dolphin.
+Brisk shows your RetroAchievements progress for Wii, GameCube and PS2 games, read-only. Dolphin and PCSX2
+earn the achievements; brisk only reads them back from the public web API when you open the game (and on a Refresh,
+and every so often while the game runs). Nothing hooks into either emulator.
 
 1. On retroachievements.org: make an account, then copy the Web API key from the Keys section of the
    account settings.
@@ -432,7 +484,9 @@ and every so often while the game runs). Nothing hooks into Dolphin.
    build with achievements support (GameCube since 2407-68, Wii since 2603a per
    `docs/research/emulator-metadata-and-achievements.md`) and Dual Core off. UNVERIFIED: whether the Arch
    `dolphin-emu` package is built with it.
-4. Only plain `.iso` (GameCube, Wii) and `.wbfs` (Wii) files can be hashed. An RVZ or WIA file shows
+4. For PS2, log in inside PCSX2 too (Settings, Achievements). Brisk hashes a PS2 disc's boot program, from
+   an `.iso`, `.bin` or `.chd`.
+5. For GameCube and Wii, only plain `.iso` (GameCube, Wii) and `.wbfs` (Wii) files can be hashed. An RVZ or WIA file shows
    "unsupported". Hashing reads the whole game once and is cached in `data_dir/ra/hash-cache.json`.
 
 Confirm the hash by hand: `GET /api/games/<id>/ra-hash` answers `{console, hash, container, computedAt}`.
@@ -466,6 +520,9 @@ A game only has saves when its id ends in the 6-character disc id (like `RMCE01`
 Checked against Dolphin's source: the user dir rules (`~/.dolphin-emu` if present, else XDG data home),
 `StateSaves/<GameID>.sNN`, the memory card names `GC/MemoryCard{A,B}.<region>[.<blocks>].raw`, the GCI folder
 `GC/<region>/Card A`, and the Wii save path `Wii/title/<hi>/<lo>/data` with hi `00010000` or `00010004`.
+
+For a PS2 game it lists the save states in PCSX2's `sstates/` named after the game's serial, and the card
+files in `memcards/` (`BRISK_PCSX2_DIR`; folders moved in `PCSX2.ini` are followed).
 
 For a PS3 game it lists the folders in RPCS3's `dev_hdd0/home/00000001/savedata/` that start with the game's
 serial (`BRISK_RPCS3_DIR`).

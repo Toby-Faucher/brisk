@@ -596,6 +596,41 @@ fn scan_takes_a_ps3_folder_or_image_as_one_game() {
 }
 
 #[test]
+fn scan_takes_ps2_discs_and_keeps_them_apart_from_other_consoles() {
+    use crate::ps2::fake;
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fake::iso(&r.join("ps2/A Game.iso"), "SLUS_123.45");
+    let other = fake::disc("SLES_500.00");
+    put(r, "ps2/B Game.bin", &fake::raw(&other));
+    put(
+        r,
+        "ps2/C Game.chd",
+        &fake::cd_chd(&fake::disc("SLPM_600.01")),
+    );
+    // An audio track of a CD game, a PS1 disc, and a Wii disc under the same extension.
+    put(r, "ps2/B Game (Track 2).bin", &[0; 2352 * 20]);
+    let ps1 = fake::image("BOOT = cdrom:\\SLUS_000.01;1", "SLUS_000.01", b"x");
+    put(r, "psx/old.iso", &ps1);
+    put(r, "wii/w.iso", &disc(b"RMCE01", true, "Wii Game"));
+    let s = scan(r);
+    assert_eq!((s.found.len(), s.unknown, s.broken), (4, 2, 0));
+    let got: Vec<_> = s
+        .found
+        .iter()
+        .map(|f| record(&f.path, &f.id, "scan").unwrap())
+        .map(|r| (r.id.to_string(), r.name, r.system.unwrap()))
+        .collect();
+    let want = [
+        ("emu:pcsx2:SLUS-12345", "A Game", "ps2"),
+        ("emu:pcsx2:SLES-50000", "B Game", "ps2"),
+        ("emu:pcsx2:SLPM-60001", "C Game", "ps2"),
+        ("emu:dolphin:RMCE01", "Wii Game", "wii"),
+    ];
+    assert_eq!(got, want.map(|(a, b, c)| (a.into(), b.into(), c.into())));
+}
+
+#[test]
 fn a_library_scan_also_lists_what_rpcs3_installed_once() {
     use crate::ps3::fake;
     let d = tempfile::tempdir().unwrap();

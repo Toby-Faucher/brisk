@@ -1,5 +1,5 @@
 //! Read-only list of an emulator game's saves, from Dolphin's user directory, a melonDS game's
-//! folders or RPCS3's `dev_hdd0`. Only names, sizes and times are read, never save contents; paths are relative to the user
+//! folders, RPCS3's `dev_hdd0` or PCSX2's config dir. Only names, sizes and times are read, never save contents; paths are relative to the user
 //! dir.
 //!
 //! Layout, checked against Dolphin's source (CommonPaths.h, State.cpp, UICommon.cpp, NandPaths.cpp,
@@ -26,6 +26,10 @@
 //! `dev_hdd0/home/00000001/savedata/<name>`, and a game names its folders after its serial.
 //! shortcut: saves of the first RPCS3 user only; a game that names its saves after another
 //! release's serial, or keeps them outside `savedata`, is not matched; save states are not listed.
+//!
+//! PCSX2 (checked against 2.8.2, VMManager.cpp): save states are `sstates/<serial> (<crc>).NN.p2s`
+//! and the memory cards are whole files in `memcards/`, both movable in `[Folders]`.
+//! shortcut: the games inside a card are not read, and a folder memory card is not listed.
 
 use serde::Serialize;
 use std::fs::Metadata;
@@ -39,6 +43,8 @@ const STATE_SLOTS: u32 = 10;
 const MELON_SLOTS: u32 = 8;
 /// More than any real `melonDS.toml`; the rest is not read.
 const MELON_TOML_MAX: u64 = 256 * 1024;
+/// The same for `PCSX2.ini`.
+const PCSX2_INI_MAX: u64 = 256 * 1024;
 
 /// The kind of save data.
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
@@ -297,6 +303,47 @@ pub fn list_melonds(rom: &Path, cfg: &Path) -> Option<Vec<SaveItem>> {
     Some(newest_first(out))
 }
 
+/// The save states of the PS2 game with this serial, and PCSX2's memory cards, which every PS2
+/// game shares. `None` when PCSX2's config dir does not exist. Newest first.
+pub fn list_ps2(cfg: &Path, serial: &str) -> Option<Vec<SaveItem>> {
+    plain(cfg).or_else(|| std::fs::metadata(cfg).ok())?;
+    let mut ini = String::new();
+    if let Ok(f) = crate::discid::open_regular(&cfg.join("inis/PCSX2.ini")) {
+        let _ = f.take(PCSX2_INI_MAX).read_to_string(&mut ini);
+    }
+    // A relative folder starts at the config dir.
+    let folder = |key, default| {
+        let set = crate::controls::ini_value(&ini, "[Folders]", key).filter(|v| !v.is_empty());
+        cfg.join(set.unwrap_or(default))
+    };
+    let names = |dir: &Path| -> Vec<String> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .take(MAX_WALK)
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect()
+    };
+    // `<serial> (<crc>).<slot>.p2s`; `.p2s.backup` is the state before the last save.
+    let states = folder("Savestates", "sstates");
+    let mine = format!("{serial} (");
+    let mut out: Vec<SaveItem> = names(&states)
+        .iter()
+        .filter(|n| !serial.is_empty() && n.starts_with(&mine) && n.ends_with(".p2s"))
+        .filter_map(|n| file_item(&states, &[n], Kind::State, None))
+        .collect();
+    let cards = folder("MemoryCards", "memcards");
+    let note = Some("Memory card, shared by every PS2 game");
+    out.extend(
+        names(&cards)
+            .iter()
+            .filter(|n| n.ends_with(".ps2"))
+            .filter_map(|n| file_item(&cards, &[n], Kind::MemoryCard, note)),
+    );
+    Some(newest_first(out))
+}
+
 /// The save folders of the PS3 game with this serial, under RPCS3's config dir; `None` when that
 /// dir does not exist. Newest first.
 pub fn list_ps3(cfg: &Path, serial: &str) -> Option<Vec<SaveItem>> {
@@ -367,6 +414,44 @@ mod tests {
         assert_eq!(list_ps3(&r.join("nope"), "TEST00001"), None);
         let empty = tempfile::tempdir().unwrap();
         assert!(list_ps3(empty.path(), "TEST00001").unwrap().is_empty());
+    }
+
+    #[test]
+    fn ps2_saves_are_the_states_named_after_the_serial_and_the_shared_cards() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        put(r, "sstates/TEST-00001 (4E594478).00.p2s", 10);
+        put(r, "sstates/TEST-00001 (4E594478).resume.p2s", 11);
+        put(r, "sstates/TEST-00001 (4E594478).00.p2s.backup", 1);
+        put(r, "sstates/TEST-00002 (4E594478).00.p2s", 1);
+        put(r, "memcards/Mcd001.ps2", 8);
+        put(r, "memcards/Folder.ps2/_pcsx2_superblock", 1);
+        put(r, "memcards/card.mcr", 1);
+        let got = list_ps2(r, "TEST-00001").unwrap();
+        let mut names: Vec<_> = got.iter().map(|i| (i.name.as_str(), i.kind)).collect();
+        names.sort_by_key(|n| n.0);
+        assert_eq!(
+            names,
+            [
+                ("Mcd001.ps2", Kind::MemoryCard),
+                ("TEST-00001 (4E594478).00.p2s", Kind::State),
+                ("TEST-00001 (4E594478).resume.p2s", Kind::State),
+            ]
+        );
+        // No serial: the cards only.
+        assert_eq!(list_ps2(r, "").unwrap().len(), 1);
+        // A moved folder is followed.
+        put(r, "elsewhere/TEST-00001 (4E594478).01.p2s", 2);
+        put(r, "inis/PCSX2.ini", 0);
+        fs::write(
+            r.join("inis/PCSX2.ini"),
+            "[Folders]\nSavestates = elsewhere\n",
+        )
+        .unwrap();
+        let got = list_ps2(r, "TEST-00001").unwrap();
+        assert!(got.iter().any(|i| i.name.ends_with(".01.p2s")), "{got:?}");
+        assert_eq!(got.len(), 2);
+        assert_eq!(list_ps2(&r.join("nope"), "TEST-00001"), None);
     }
 
     fn tree() -> tempfile::TempDir {
