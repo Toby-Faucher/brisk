@@ -26,8 +26,8 @@ describe('home', () => {
     const cur = ['host', 'resume', 'quick', 'recent', 'library'];
     expect(reconcileOrder([], cur)).toEqual(cur);
     expect(reconcileOrder(['recent', 'host'], cur)).toEqual(['recent', 'host', 'resume', 'quick', 'library']);
-    // removed ids (gone, agents) are dropped; duplicates count once
-    expect(reconcileOrder(['gone', 'library', 'library', 'agents', 'quick'], cur)).toEqual([
+    // unknown ids are dropped; duplicates count once
+    expect(reconcileOrder(['gone', 'library', 'library', 'also-gone', 'quick'], cur)).toEqual([
       'library',
       'quick',
       'host',
@@ -36,6 +36,17 @@ describe('home', () => {
     ]);
     expect(reconcileOrder(['a', 'b'], [])).toEqual([]);
     expect(reconcileOrder(cur.slice().reverse(), cur)).toEqual(cur.slice().reverse());
+  });
+
+  it('a layout saved with the Agents, News and Workouts cards keeps the order of the rest', () => {
+    const cur = ['host', 'resume', 'quick', 'recent', 'friends', 'library', 'machines'];
+    const saved = ['news', 'library', 'agents', 'host', 'resume', 'workouts', 'friends', 'quick', 'machines', 'recent'];
+    const got = reconcileOrder(saved, cur);
+    expect(got).toEqual(['library', 'host', 'resume', 'friends', 'quick', 'machines', 'recent']);
+    // the next drop stores only cards that exist
+    expect(orderToStore(got, saved, true)).toEqual(got);
+    // only removed cards saved: the default order
+    expect(reconcileOrder(['agents', 'news', 'workouts'], cur)).toEqual(cur);
   });
 
   it('move_item_moves_and_clamps_without_mutating', () => {

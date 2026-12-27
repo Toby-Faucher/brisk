@@ -6,7 +6,7 @@
 
   // The picker lists what is installed: a module is a folder with a module.ts, so "adding" one happens in the source tree.
   const mods = loadModules().filter((m) => m.id !== 'home');
-  const kind = (m: (typeof mods)[number]) => (m.soon ? 'Coming soon' : m.widget ? 'Card on Home' : 'Page');
+  const kind = (m: (typeof mods)[number]) => (m.widget ? 'Card on Home' : 'Page');
 
   let open = $state(false);
   let card = $state<HTMLElement | null>(null);

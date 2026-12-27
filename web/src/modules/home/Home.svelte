@@ -10,8 +10,6 @@
   import { homeOrder, refreshPrefs } from '../../state/prefs';
   import { ACCENT_HEX, settings } from '../../state/settings';
   import { loadModules } from '../../shell/registry';
-  import Card from '../../ui/Card.svelte';
-  import Icon from '../../ui/Icon.svelte';
   import Smoke from '../../ui/Smoke.svelte';
   import HostCard from './HostCard.svelte';
   import FriendsCard from './FriendsCard.svelte';
@@ -25,12 +23,11 @@
   import { reorder } from './drag';
 
   const mods = loadModules();
-  const soon = mods.filter((m) => m.soon);
   const FIXED: Record<string, [string, Component]> = { host: ['Host', HostCard], resume: ['Resume', ResumeCard], quick: ['Quick actions', QuickActions], recent: ['Recent sessions', RecentSessions], friends: ['Friends', FriendsCard] };
   let widgets: Record<string, [string, Component]> = $state({});
   // The saved order (hostd prefs) laid over the cards there are; "Add a module" always stays last.
   let saved: string[] = $state([]);
-  const ids = $derived(reconcileOrder(saved, [...Object.keys(FIXED), ...Object.keys(widgets), ...tagCardIds($notes.tags), ...soon.map((m) => m.id)]));
+  const ids = $derived(reconcileOrder(saved, [...Object.keys(FIXED), ...Object.keys(widgets), ...tagCardIds($notes.tags)]));
   const isTag = (id: string) => id.startsWith('tag-'); // fixed and module ids never do: 'tag-' is reserved for pinned tags
   const label = (id: string) => FIXED[id]?.[0] ?? (isTag(id) ? $notes.tags[id.slice(4)]?.name : undefined) ?? mods.find((m) => m.id === id)?.title ?? id;
   // Hidden (visibility, so the grid keeps its size) until the saved order and the widgets are in: a reorder or a card
@@ -92,12 +89,6 @@
         <TagCard tagId={id.slice(4)} />
       {:else if C}
         <C />
-      {:else}
-        {@const m = soon.find((m) => m.id === id)!}
-        <Card cols={2} class="soon">
-          <h4><Icon name={m.icon} color={m.color} size={16} /> {m.title} <span class="tag">soon</span></h4>
-          <div class="lab note">Coming in a later version.</div>
-        </Card>
       {/if}
     </Slot>
   {/each}
@@ -113,7 +104,6 @@
      switch, not motion: !important so the reduced-motion `animation: none !important` (base.css) does not cancel it. */
   .bento[data-hold] { visibility: hidden; animation: hold-show 0s 3s forwards !important; }
   @keyframes hold-show { to { visibility: visible; } }
-  .bento :global(.soon) { opacity: .7; }
   /* picked up (drag.ts): above the others, a little bigger, a shadow; the hover lift is off while held */
   .bento :global([data-lifted]) { z-index: 3; scale: 1.03; background: var(--panel); /* opaque: the cards below must not show through */ box-shadow: 0 18px 40px rgba(0, 0, 0, .45); border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
   .bento :global([data-landing]) { z-index: 2; background: var(--panel); }
@@ -129,6 +119,5 @@
     .bento :global(:is(.card, .ghostcard)) { grid-column: 1 / -1 !important; grid-row: auto !important; }
     .bento :global(.ghostcard) { min-height: 76px; }
   }
-  .note { margin-top: 8px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

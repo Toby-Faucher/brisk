@@ -23,7 +23,6 @@
   --c-host: #38bdf8;
   --c-set: #9da6b9;
   --c-agent: #b99cff;
-  --c-news: #fb7185;
   --c-power: #4ade80;
   --c-hist: #fb923c;
   /* the edge of a field, chip or quiet button: 3:1 on the tile, the inset and the popover */
@@ -53,8 +52,6 @@
   --bn-scrim: rgba(4, 5, 9, 0.66);
   --bn-toast-drop: rgba(0, 0, 0, 0.7);
   --bn-tip: #343a49fa;
-  --bn-soon: color-mix(in srgb, #191c24 55%, transparent);
-  --bn-soon-edge: rgba(255, 255, 255, 0.09);
   --bn-strip: color-mix(in srgb, #1d212a 92%, transparent);
   --bn-strip-shadow: 0 0 0 1px rgba(255, 255, 255, 0.09), 0 10px 26px -12px rgba(0, 0, 0, 0.8);
   color-scheme: dark;

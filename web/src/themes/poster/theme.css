@@ -138,10 +138,6 @@
   color: var(--fg);
   border-bottom-color: var(--accent);
 }
-:root[data-ui='poster'] .side .sec,
-:root[data-ui='poster'] .side .soon {
-  display: none;
-}
 
 /* host pill: right end of the bar; its menu drops down */
 :root[data-ui='poster'] .side .wrap,
@@ -795,9 +791,6 @@
 }
 :root[data-ui='poster'] .bento .ring {
   border-radius: 50%;
-}
-:root[data-ui='poster'] .bento .soon {
-  opacity: 0.55;
 }
 
 /* ---------- history, machines, settings ---------- */

@@ -262,36 +262,6 @@
   background: radial-gradient(circle, rgb(92 240 255 / 0.35), transparent 70%);
   box-shadow: 0 0 10px var(--sk-glow);
 }
-:root[data-ui='sheikah'] .side .sec {
-  margin: 14px 0 2px;
-  padding: 0 4px;
-  font: 700 12px / 1.2 var(--display);
-  letter-spacing: 0.24em;
-  color: var(--dim);
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-:root[data-ui='sheikah'] .side .sec::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(90deg, var(--line), transparent);
-}
-:root[data-ui='sheikah'] .side .soon {
-  opacity: 1;
-  color: var(--dim);
-  font-size: 16px;
-}
-:root[data-ui='sheikah'] .side .soon .tag {
-  margin-left: auto;
-  padding: 0 5px;
-  letter-spacing: 0.06em;
-}
-:root[data-ui='sheikah'] .side .soon svg {
-  border-style: dashed;
-  opacity: 0.7;
-}
 :root[data-ui='sheikah'] .side .wrap {
   margin-top: auto;
 }
@@ -741,9 +711,7 @@
     align-items: center;
     padding: 8px;
   }
-  :root[data-ui='sheikah'] .brand,
-  :root[data-ui='sheikah'] .side .sec,
-  :root[data-ui='sheikah'] .nav.soon {
+  :root[data-ui='sheikah'] .brand {
     display: none;
   }
   :root[data-ui='sheikah'] .side .nav {

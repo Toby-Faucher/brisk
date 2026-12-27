@@ -7,7 +7,7 @@ Companion material: the three mockup rounds (Claude artifacts, links at the end)
 
 Brisk today is a fast, pure-Rust way to stream a game from a Sunshine host to Chrome: a bridge on the host (`brisk-bridge`) plus a page (`web/`) that decodes video and audio and sends input. It works, and it is one unstyled page with a stats box.
 
-Toby wants Brisk to become **his whole dashboard**, "from game streaming to workouts, to an agent orchestrator, and more I haven't thought of yet". Game streaming is step one. The UI therefore has two jobs: be a beautiful, calm, quick front door to game streaming now, and be a **modular shell** that other things (agent orchestration, curated news, workouts, files, terminal, smart home, Proxmox/Dockge, Tailscale devices, Sunshine settings) can plug into later without a redesign.
+Toby wants Brisk to become **his whole dashboard**, not only a streaming page. Game streaming is step one. The UI therefore has two jobs: be a beautiful, calm, quick front door to game streaming now, and be a **modular shell** that other things (files, terminal, smart home, Proxmox/Dockge, Tailscale devices, Sunshine settings) can plug into later without a redesign. (Dropped for good on 2026-12-27: the Agents, News and Workouts modules this design first planned.)
 
 Toby is the only user. He opens it on a laptop in Chrome mostly, sometimes on a phone. Everything happens on his tailnet.
 
@@ -23,7 +23,7 @@ Goals
 Non-goals for v1
 - Guests, sharing sessions, accounts or sign-in (tailnet-only is the security model).
 - Touch/phone controls, on-screen gamepad, recording/clips, multiple simultaneous streams, mobile-first layout, Firefox/Safari, installable PWA.
-- Any module other than streaming (agents, news, workouts, files, terminal...). v1 only provides the *slots* for them.
+- Any module other than streaming (files, terminal...). v1 only provides the *slots* for them.
 - A controller (gamepad) UI beyond "it just works".
 
 Anti-goals (would make it a failure even if it technically works)
@@ -45,13 +45,13 @@ Anti-goals (would make it a failure even if it technically works)
 
 - Reference: Linear (dense but calm, dark, typographic, subtle motion, command menu), Emil Kowalski (taste in motion), Kombai-style dark card dashboards.
 - Layout: left sidebar like Linear; Home is a **bento of soft rounded cards** (one card per module), chosen from three options in round 1.
-- Corners soft and round (about 16 to 22 px on cards). Icons **filled and colored** per module (accent for Home, amber Library, blue Stream, sky Machines, grey Settings, violet Agents, rose News, green Power/Workouts). Geist for text, Geist Mono for numbers. Motion lively (springy hover lifts, sliding panels) with `prefers-reduced-motion` honored. Friendly copy. Fun UI sounds (click, connect chime), with a mute switch.
+- Corners soft and round (about 16 to 22 px on cards). Icons **filled and colored** per module (accent for Home, amber Library, blue Stream, sky Machines, grey Settings, green Power). Geist for text, Geist Mono for numbers. Motion lively (springy hover lifts, sliding panels) with `prefers-reduced-motion` honored. Friendly copy. Fun UI sounds (click, connect chime), with a mute switch.
 - Shaders (see `research/shaders/README.md`): **background smoke only**: a faint drifting-smoke background on Home in the accent color, with no pointer interaction. Cards have no shaders (plain lift and border hover only). **All shaders are off while a stream is open.** Fallback when WebGL2 or float textures are missing, or the shaders setting is off: plain CSS gradient. A water-ripple version is shelved for later. (Steer from Toby, 2026-10-25: no mouse effect, no card shaders; this supersedes the round 1b hover-shader mockup.)
 - Mockups for all of this: round 1 (shell + Home) and round 1b (bento with shader hover), round 2 (stream + library).
 
 ## 5. Screens in v1
 
-1. **Shell**: sidebar (Home, Library, Stream, Machines, Settings, then module slots, with "soon" entries greyed), a command menu (Ctrl+K: jump to any page, launch a game, switch machine, change quality, toggle stats), keyboard shortcuts, and a host pill showing the active machine's state.
+1. **Shell**: sidebar (Home, Library, Stream, Machines, Settings), a command menu (Ctrl+K: jump to any page, launch a game, switch machine, change quality, toggle stats), keyboard shortcuts, and a host pill showing the active machine's state.
 2. **Home**: bento cards: host status (online, Sunshine ready, uptime, GPU/CPU temps, network path), Resume (last game, one click), Quick actions (restart Sunshine, quality presets; Wake is a disabled "later" button), Recent sessions, Add a module. Module widgets appear here as cards.
 3. **Library (Toby picked option B, "Shelves")**: a "continue where you left off" hero, then shelves: Installed, Not installed (dimmed, with size and an Install action), plus filters (All, Installed, Not installed, Recent) and search. Clicking a game opens its detail panel (Play, Install, notes, tags); the hero keeps a Play button. Shows every game on the host, installed or not.
 4. **Stream (Toby picked option A, "Ghost bar")**: nothing on screen. Pushing the pointer to the top edge slides down a slim glass pill: host chip with latency, mute and volume, keyboard capture, clipboard / file drop (clipboard sync both ways, files to ~/Downloads/brisk; see ui-notes.md), quality (presets Fast, Balanced, Crisp, plus an Advanced panel with resolution, fps, bitrate, codec), stats toggle, fullscreen, disconnect. Stats (hidden by default) open as a floating card with graphs for delay, frame rate and bitrate. On connection drop it reconnects silently (a small toast, keys are released as the bridge already does). Esc is taken by Chrome, so pointer release is **hold Esc** with a ring and a countdown (Keyboard Lock in fullscreen), and a tap on Esc goes to the game. The bar also has an Esc button and on-screen keys.
@@ -61,7 +61,7 @@ Anti-goals (would make it a failure even if it technically works)
 ## 6. Architecture
 
 Shell and modules
-- A **module** is a folder with a manifest: `id`, title, icon, color, routes, an optional Home widget component, optional settings section, optional command-menu entries. The shell discovers modules at build time and builds the sidebar, routes, Home bento and command menu from them. Streaming, Library and Machines are the first modules; Agents/News/Workouts appear as disabled "soon" entries until they exist.
+- A **module** is a folder with a manifest: `id`, title, icon, color, routes, an optional Home widget component, optional settings section, optional command-menu entries. The shell discovers modules at build time and builds the sidebar, routes, Home bento and command menu from them. Streaming, Library and Machines are the first modules.
 - Pages are Astro routes; interactive parts are Svelte 5 islands; Bits UI provides accessible primitives (dialogs, command menu, switches, sliders, tooltips). Shared design tokens live in one CSS file.
 
 Data and backend (the one big new piece)

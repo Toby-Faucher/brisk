@@ -19,7 +19,7 @@
   import { notes, notesLoaded, refreshNotes } from '../state/notes';
   import { openEntries, surpriseEntry, tagEntries } from './menuEntries';
 
-  const mods = loadModules().filter((m) => !m.soon);
+  const mods = loadModules();
   let open = $state(false);
   let query = $state('');
   let input = $state<HTMLInputElement | null>(null);
