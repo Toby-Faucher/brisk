@@ -819,6 +819,14 @@ game keeps the screen on the machine that plays. It works the same with and with
   the Library when the host never answered. The controller belongs to the page while the card is up (`padsToPage`).
 - Sound that Chrome holds back starts with any click or key, not only the button. A controller press does not count there.
 
+## When Brisk does not answer, and small screens
+- Library, History, Machines and Home's host card read `hubDown` (state/machines.ts) and say "not answering" instead of
+  loading for ever. They fill in by themselves when it answers.
+- Dot colours: green ready, amber busy, red not reachable or Sunshine down, grey off or not known yet.
+- A machine card has one filled button: Start when it is off, Use when it is up.
+- Home is one column under 700 px, each card as tall as its content (the spans are inline styles, so `!important`).
+- History cards show the duration ("2 h 14 min", "under a minute") and `qualityShort`; the codec is in the opened session.
+
 ## Session history
 - `/history` (sidebar "History", chart icon, `--c-hist` orange): one card per stream (last 100), with game, date and
   time, length, quality ("Crisp · HEVC · 40 Mbps"; older records only have the preset), a delay sparkline and the

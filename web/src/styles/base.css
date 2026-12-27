@@ -70,9 +70,13 @@ h4 {
 .dot.busy {
   --ok: var(--warn);
 }
-.dot.down,
-.dot.off {
+.dot.down {
   --ok: var(--bad);
+  animation: none;
+}
+/* off, or not known yet: nothing is wrong, so it is grey */
+.dot.off {
+  --ok: var(--dim);
   animation: none;
 }
 @keyframes pulse {

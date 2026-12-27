@@ -35,10 +35,11 @@
   <div class="row" class:fade-in={g}>
     {#if g}<img class="cover" {@attach artSrc(g.cover)} alt="" />{:else}<div class="cover"></div>{/if}
     <div class="txt">
-      <b>{g?.name ?? DASH}</b>
-      <div class="lab">{g ? (g.running ? 'Running' : `Played ${fmtAgo(g.lastPlayed! * 1000)}`) : 'Last game is not available here'}</div>
+      <b>{g?.name ?? ($games ? 'Nothing played yet' : DASH)}</b>
+      <div class="lab">{g ? (g.running ? 'Running' : `Played ${fmtAgo(g.lastPlayed! * 1000)}`) : $games ? 'Your last game shows up here' : 'Last game is not available here'}</div>
     </div>
-    <button class="btn" disabled={!g || busy} onclick={play}><PlayIcon {busy} size={14} /> {g ? playLabel(g) : 'Play'}</button>
+    {#if $games && !g}<a class="btn" href="/library">Library</a>
+    {:else}<button class="btn" disabled={!g || busy} onclick={play}><PlayIcon {busy} size={14} /> {g ? playLabel(g) : 'Play'}</button>{/if}
   </div>
 </Card>
 
@@ -47,5 +48,5 @@
   .cover { width: 48px; height: 48px; border-radius: 12px; flex: 0 0 auto; object-fit: cover; background: linear-gradient(135deg, var(--panel2), var(--line)); }
   .txt { min-width: 0; }
   .txt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .btn { margin-left: auto; }
+  .btn { margin-left: auto; flex: 0 0 auto; }
 </style>
