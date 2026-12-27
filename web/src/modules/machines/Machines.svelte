@@ -273,7 +273,8 @@
   /* the whole hub card is the target: pointer, a little brighter on hover; the real controls keep their own cursor */
   .hub :global(.card) { cursor: pointer; }
   .hub :global(.card:hover) { background: color-mix(in srgb, var(--panel) 90%, #fff 4%); }
-  .hub :global(.card:has(.fill:focus-visible)) { outline: 2px solid var(--fg); outline-offset: -4px; }
+  /* outside the card: inside, the coloured header covered its top half */
+  .hub :global(.card:has(.fill:focus-visible)), :global([data-pad]) .hub :global(.card:has(.fill:focus)) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .hub :global(.card button) { cursor: pointer; }
   .hub :global(.card .grip) { cursor: grab; }
   /* visually hidden but focusable and real */

@@ -447,10 +447,9 @@ All need the usual auth. The games, info, achievements and news routes also take
   not shown when every game is on the same system.
 - Wide screens (Bento): a page with `data-wide` in it may be up to 2560 px wide, with side margins that grow to 80 px. Covers keep
   their size, so a shelf shows about 15 at 2560 instead of 8. The hero art stays 1400 px wide at the right.
-- Arrow keys and controllers (`nav.ts`): arrows move by screen position between the search, chips, hero buttons and cards. Down from a
-  search goes to its first result, Enter in the search opens it, and a game's panel opens with Play focused. On a controller the
-  d-pad or left stick moves (a held direction repeats), A presses, B is Escape; this also works inside dialogs. The pad is read
-  every 33 ms, only while one is connected and the page has the keyboard; without one there is no timer.
+- Arrow keys (`libraryKeys` in `shell/pageNav.ts`): they move by screen position between the search, chips, hero buttons and cards. Down
+  from a search goes to its first result, Enter in the search opens it, and a game's panel opens with Play focused.
+- Left and right shoulder on a controller go from shelf to shelf (the hero is the first stop), to the first card in view.
 - Brisk not answering at all: `hubDown` (`state/machines.ts`) makes the Library say so instead of showing the loading page, and the
   games fill in once it answers.
 - Pickers: `ui/Dropdown.svelte` (Bits Select, rounded menu, accent ring on the highlighted item) for the Library sort and
@@ -729,7 +728,7 @@ game keeps the screen on the machine that plays. It works the same with and with
   the mouse back and lets go of every held key. Closing it takes the mouse again if the stream had it. After Esc, and
   without Keyboard Lock, the next click does that: Chrome does not count Esc as a gesture.
 - Opened with Ctrl+Alt+B or the bar, the menu is for keyboard and mouse and a controller still plays the game. Opened with
-  a controller (Back + Start for the on-screen keys, then Menu) the controller moves in the menu instead (`padnav.ts`):
+  a controller (Back + Start for the on-screen keys, then Menu) the controller moves in the menu instead (`lib/padnav.ts`):
   d-pad or left stick, A presses, B goes back, left and right on the volume. It starts on "Back to stream". The game sees
   every pad at rest until the button that closed the menu is up again. Back + Start closes the menu too.
 - The same works in the Quit question the menu asks, and on the cards of the Stream page (nothing is streaming, could not start, lost the
@@ -756,6 +755,22 @@ game keeps the screen on the machine that plays. It works the same with and with
 - The check for the first picture is one boolean per frame. Nothing here is drawn or animated once there is a picture.
 - Tests: `feel.browser.test.ts`, `padnav.test.ts`, "picture is true" in `session.test.ts`.
 - [U] With a real stream: how long Sunshine takes to the first picture, and Pointer Lock going over in a real Chrome window.
+
+## Controller on the pages
+- `lib/padnav.ts` is the one place that reads a pad to move the focus: what is pressed, what counts as a press, the next control by its
+  place on screen, and `padNav` for one card (the stream's menu, its cards, the quit question). `shell/pageNav.ts` uses it for the
+  pages. The Shell starts that on every page except `/stream`, where the pad is the game's.
+- D-pad or left stick moves (a held direction repeats), A presses, B is Escape. With nothing to close, B goes from the page to the navigation
+  and back to the same control. In one History session B goes back to the list. Down from the last row reaches the dock too (left, in a style with a sidebar).
+- A dropdown or the machine menu gets the arrow keys, Enter and Escape while it is open.
+- The pads are read every 33 ms, only while one is connected and the page has the keyboard. Without one there is no timer.
+  What is already held when a page opens does nothing until it is let go.
+- Not reached: the drag handles, and a shelf's own buttons (Show all, the two arrows) and a card's Quit, which sit between the cards.
+- Settings: the Controller and Emulators tabs read the pad themselves (`data-own-pad`), so the page leaves it alone there and a
+  controller skips those two tabs. From the navigation it opens Settings on General.
+- Not done: loading a game's store details when a card gets the focus. It would be a request per card passed on the way.
+- Tests: `padnav.test.ts`, `pageNav.browser.test.ts`, "on a wide screen" in `Library.browser.test.ts`.
+- [U] With a real controller: how the repeat and the stick's threshold feel.
 
 ## Quit game
 - UI: a Quit button on the Library hero and on cards of running games, per game under "Running apps" on Machines,
