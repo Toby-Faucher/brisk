@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import type { Game } from '../../state/api';
 import Shelf from './Shelf.svelte';
 import { testGame } from '../../test/game';
+import { until } from '../../test/frames';
 
 const g = (appid: number, name: string, cover = ''): Game => testGame({ appid, name, playtimeMin: 100, cover });
 const art = (w: number, h: number) => {
@@ -31,7 +32,9 @@ describe('Shelf', () => {
       const shown = list.concat(grid ? [g(6, 'Six'), g(7, 'Seven')] : []);
       await render(Shelf, { props: { title: 'Backlog', games: shown, onpick: vi.fn() } });
       if (grid) await page.getByRole('button', { name: 'Show all' }).click();
-      await expect.poll(() => document.querySelectorAll('.cover img').length).toBe(3); // the broken one fell back
+      const pictures = () => document.querySelectorAll('.cover img').length;
+      await until(() => pictures() === 3); // the broken one fell back: drawn first (lazy), then refused
+      expect(pictures()).toBe(3);
       await expect.poll(() => new Set(sizes()).size, { timeout: 2000 }).toBe(1);
       const [w, h] = sizes()[0].split('x').map(Number);
       expect(Math.abs(h / w - 1.5)).toBeLessThan(0.02);

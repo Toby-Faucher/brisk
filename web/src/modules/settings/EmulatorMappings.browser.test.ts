@@ -4,6 +4,7 @@ import { render } from 'vitest-browser-svelte';
 import classic from '../../../../crates/brisk-hostd/tests/fixtures/controls/v2-classic-get.json';
 import gc from '../../../../crates/brisk-hostd/tests/fixtures/controls/v2-gamecube-get.json';
 import { api, ApiError, type ControllerType, type ControlsData } from '../../state/api';
+import { frames, until } from '../../test/frames';
 import EmulatorMappings from './EmulatorMappings.svelte';
 import PadDiagram from './PadDiagram.svelte';
 import { padView } from './controllertest';
@@ -16,7 +17,7 @@ let over: Partial<Record<ControllerType, Partial<ControlsData>>>;
 let pad: { connected: boolean; down: Record<number, number>; axes: number[] };
 const press = (...idx: number[]) => (pad.down = Object.fromEntries(idx.map((i) => [i, 1])));
 const release = () => (pad.down = {});
-const wait = (ms = 70) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const status = () => document.querySelector('[role="status"].status')?.textContent?.trim() ?? '';
 const bnd = (name: string) => document.querySelector(`[data-pad="${name}"] .bnd`)?.textContent;
 const padEl = (name: string) => document.querySelector<SVGElement>(`[data-pad="${name}"]`)!;
@@ -57,7 +58,7 @@ const open = async (o: Partial<ControlsData> = {}) => {
 const listen = async (name: string) => {
   await userEvent.click(change(name));
   await expect.element(page.getByRole('button', { name: new RegExp(`^${name}, listening`) })).toBeInTheDocument();
-  await wait(); // a frame or two: the baseline
+  await frames(); // the pad loop takes what is held now as its baseline
 };
 
 describe('EmulatorMappings: drawing and list', () => {
@@ -177,7 +178,8 @@ describe('EmulatorMappings: two ways, one mapping', () => {
     await expect.element(page.getByText('Press a button on your pad')).toBeInTheDocument();
     await expect.poll(status).toBe('Listening for A. Press a button on your pad.');
     press(0); // Xbox A
-    await expect.poll(() => chipOf('a')).toBe('A');
+    await until(() => chipOf('a') === 'A');
+    expect(chipOf('a')).toBe('A');
     release();
     await expect.poll(() => vi.mocked(api.putEmulatorControls).mock.calls.length).toBe(1);
     expect(putBody()[1].bindings).toMatchObject({ a: 'A', b: 'B' });
@@ -191,12 +193,13 @@ describe('EmulatorMappings: two ways, one mapping', () => {
     await open({ bindings: { ...classic.bindings, zl: null as never }, custom: { ...classic.custom, zl: true } });
     press(3); // Y held
     await userEvent.click(change('A'));
-    await wait(100);
+    await frames();
     expect(chipOf('a')).toBe('Press a button on your pad');
     release();
-    await wait();
+    await frames();
     press(4); // LB, free because zl is custom
-    await expect.poll(() => chipOf('a')).toBe('LB');
+    await until(() => chipOf('a') === 'LB');
+    expect(chipOf('a')).toBe('LB');
     await expect.poll(status).toContain('A is now on LB.');
   });
 
@@ -236,7 +239,7 @@ describe('EmulatorMappings: two ways, one mapping', () => {
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     await expect.element(change('A')).toBeInTheDocument();
     press(0);
-    await wait(80);
+    await frames();
     expect(api.putEmulatorControls).not.toHaveBeenCalled();
   });
 
@@ -263,7 +266,8 @@ describe('EmulatorMappings: two ways, one mapping', () => {
     await expect.element(page.getByRole('button', { name: 'D-pad, custom. Press Enter to change.' })).toBeInTheDocument();
     await listen('D-pad');
     press(14);
-    await expect.poll(() => chipOf('dp')).toBe('D-pad');
+    await until(() => chipOf('dp') === 'D-pad');
+    expect(chipOf('dp')).toBe('D-pad');
     await expect.poll(() => vi.mocked(api.putEmulatorControls).mock.calls.length).toBe(1);
   });
 
@@ -460,7 +464,8 @@ describe('EmulatorMappings: states', () => {
   it('a pressed physical button lights its drawn twin', async () => {
     await open();
     press(4);
-    await expect.poll(() => padEl('LB').classList.contains('on')).toBe(true);
+    await until(() => padEl('LB').classList.contains('on'));
+    expect(padEl('LB').classList.contains('on')).toBe(true);
   });
 });
 
