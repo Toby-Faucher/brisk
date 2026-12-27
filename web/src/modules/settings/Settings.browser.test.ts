@@ -14,9 +14,9 @@ describe('Match my display', () => {
     const h = Math.round((screen.height * devicePixelRatio) / 2) * 2;
     const note = page.getByTestId('match-note');
     const text = () => note.element().textContent ?? '';
-    await expect.poll(text).toContain(`New streams run at ${w}×${h} (this display), Balanced at about`);
+    await expect.poll(text).toContain(`New streams run at ${w}×${h} (this display), Automatic at up to`);
     await userEvent.click(box);
-    await expect.poll(text).toContain('New streams run at 1920×1080, Balanced at 20 Mbps.');
+    await expect.poll(text).toContain('New streams run at 1920×1080, Automatic at up to 20 Mbps.');
     expect(JSON.parse(localStorage.getItem('brisk.settings') ?? '{}').matchDisplay).toBe(false);
     localStorage.removeItem('brisk.settings');
   });

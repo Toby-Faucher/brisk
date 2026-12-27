@@ -723,6 +723,10 @@ async fn preset_maps_to_flags() {
             "--width 1920 --height 1080 --fps 60 --bitrate-kbps 10000",
         ),
         (
+            r#"{"preset":"auto"}"#,
+            "--width 1920 --height 1080 --fps 60 --bitrate-kbps 20000 --auto-bitrate",
+        ),
+        (
             r#"{"preset":"balanced"}"#,
             "--width 1920 --height 1080 --fps 60 --bitrate-kbps 20000",
         ),

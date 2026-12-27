@@ -54,7 +54,29 @@ enum Cmd {
 #[derive(Clone)]
 pub struct ControlHandle(mpsc::Sender<Cmd>);
 
+/// Counts what a [`ControlHandle::for_test`] handle was asked.
+#[doc(hidden)]
+pub struct TestCmds(mpsc::Receiver<Cmd>);
+
+impl TestCmds {
+    /// An IDR was asked for since the last call.
+    pub fn idr(&mut self) -> bool {
+        let mut idr = false;
+        while let Ok(c) = self.0.try_recv() {
+            idr |= matches!(c, Cmd::Idr);
+        }
+        idr
+    }
+}
+
 impl ControlHandle {
+    /// A handle without a control session behind it, for tests of its users.
+    #[doc(hidden)]
+    pub fn for_test() -> (Self, TestCmds) {
+        let (tx, rx) = mpsc::channel(64);
+        (Self(tx), TestCmds(rx))
+    }
+
     async fn send(&self, c: Cmd) -> crate::Result<()> {
         use mpsc::error::SendTimeoutError;
         match self.0.send_timeout(c, CMD_WAIT).await {

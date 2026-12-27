@@ -5,7 +5,7 @@
 //! running as our own uid (`SO_PEERCRED`) whose first frame carries our session's connect data.
 
 use brisk_proto::sdp::Codec;
-use brisk_proto::tap::{HEADER_LEN, MAX_PAYLOAD, TapError, TapHeader, parse_tap};
+use brisk_proto::tap::{HEADER_LEN, MAX_PAYLOAD, TapError, TapHeader, bitrate_msg, parse_tap};
 use bytes::{Bytes, BytesMut};
 use socket2::{Domain, SockAddr, Socket, Type};
 use std::ffi::OsString;
@@ -169,6 +169,7 @@ pub struct TapFrame {
 pub struct TapConn {
     fd: AsyncFd<Socket>,
     rec: Option<Record>,
+    live_bitrate: bool,
 }
 
 /// Raw messages written as fixtures, scrubbed of the session's secrets.
@@ -184,7 +185,24 @@ impl TapConn {
         Ok(TapConn {
             fd: async_fd(s)?,
             rec: None,
+            live_bitrate: false,
         })
+    }
+
+    /// Whether this Sunshine can change its bitrate while it streams (known from the first frame
+    /// received on).
+    pub fn live_bitrate(&self) -> bool {
+        self.live_bitrate
+    }
+
+    /// Asks Sunshine to encode at `permille` thousandths of the session's bitrate; it starts a new
+    /// encoder, so a key frame follows. Never waits.
+    pub fn set_bitrate(&self, permille: u32) -> io::Result<()> {
+        use rustix::net::SendFlags;
+        // NOSIGNAL: Sunshine may have closed the socket already.
+        let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
+        rustix::net::send(self.fd.get_ref(), &bitrate_msg(permille), flags)?;
+        Ok(())
     }
 
     /// Writes the next `frames` messages, as received and scrubbed of `secrets`, to
@@ -253,6 +271,7 @@ impl TapConn {
         let m = m.freeze();
         let (h, p) = parse_tap(&m)?;
         let start = m.len() - p.len();
+        self.live_bitrate = h.live_bitrate();
         Ok(TapFrame {
             idx: h.frame_index,
             idr: h.idr(),

@@ -1,6 +1,6 @@
 <script lang="ts">
   // "Streamed 12 times · 14 h · last 3 d ago · usually Crisp", plus a one-click suggestion for a cheaper preset.
-  import { api, type Game, type Preset, type SessionRec } from '../../state/api';
+  import { api, PRESET_NAME, type Game, type Preset, type SessionRec } from '../../state/api';
   import { gameKey, pick, without } from '../../state/gameId';
   import { homeOrder, prefs, refreshPrefs } from '../../state/prefs';
   import { toast } from '../../shell/Toasts.svelte';
@@ -10,7 +10,6 @@
   let { game }: { game: Game } = $props();
   const key = $derived(gameKey(game));
 
-  const NAME: Record<Preset, string> = { fast: 'Fast', balanced: 'Balanced', crisp: 'Crisp', custom: 'Custom' };
 
   // Loaded once when the panel opens; nothing shows while loading or on error. hostd sends at most the last 100 sessions.
   let sessions = $state<SessionRec[]>([]);
@@ -42,9 +41,9 @@
       }
       const saved = await api.putPrefs(id, { preset, codec: pick($prefs, id)?.codec ?? 'h264' });
       prefs.update((m) => ({ ...without(m, id), [id]: saved }));
-      toast(`Saved ${NAME[preset]} for this game`);
+      toast(`Saved ${PRESET_NAME[preset]} for this game`);
     } catch {
-      toast(`Could not save ${NAME[preset]}`, { error: true });
+      toast(`Could not save ${PRESET_NAME[preset]}`, { error: true });
     } finally {
       saving = false;
     }
@@ -53,11 +52,11 @@
 
 {#if h.count > 0}
   <section class="sec" aria-label="Stream history">
-    <p class="lab">Streamed {h.count} {h.count === 1 ? 'time' : 'times'} · {dur} · last {fmtAgo(h.last)}{h.usualPreset ? ` · usually ${NAME[h.usualPreset]}` : ''}</p>
+    <p class="lab">Streamed {h.count} {h.count === 1 ? 'time' : 'times'} · {dur} · last {fmtAgo(h.last)}{h.usualPreset ? ` · usually ${PRESET_NAME[h.usualPreset]}` : ''}</p>
     {#if shown}
       <p class="sug">
-        Streaming was rough in {trouble.bad} of the last {trouble.of} sessions (dropped frames or a failed check). Try {NAME[shown]}?
-        <button class="btn ghost" aria-disabled={saving} onclick={() => use(shown)}>Use {NAME[shown]}</button>
+        Streaming was rough in {trouble.bad} of the last {trouble.of} sessions (dropped frames or a failed check). Try {PRESET_NAME[shown]}?
+        <button class="btn ghost" aria-disabled={saving} onclick={() => use(shown)}>Use {PRESET_NAME[shown]}</button>
       </p>
     {/if}
   </section>

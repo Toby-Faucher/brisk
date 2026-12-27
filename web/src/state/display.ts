@@ -1,14 +1,14 @@
 // Match my display: the stream size from this screen, and the bitrate a named preset gets at that size.
 // The bitrate rule is the same as hostd's `scaled_kbps` (crates/brisk-hostd/src/stream.rs), which is
 // what the host really uses; the copy here only labels it.
-import type { Preset } from './api';
+import { PRESET_NAME, type Preset } from './api';
 
 export type Size = { width: number; height: number };
 /** The bridge's accepted side lengths. */
 export const MIN_PX = 320;
 export const MAX_PX = 3840;
 /** Named presets at 1920x1080 (hostd's numbers). */
-export const PRESET_KBPS: Record<Exclude<Preset, 'custom'>, number> = { fast: 10000, balanced: 20000, crisp: 40000 };
+export const PRESET_KBPS: Record<Exclude<Preset, 'custom'>, number> = { auto: 20000, fast: 10000, balanced: 20000, crisp: 40000 };
 const BASE_PX = 1920 * 1080;
 
 const even = (n: number) => Math.round(n / 2) * 2;
@@ -43,14 +43,13 @@ export function scaledKbps(baseKbps: number, width: number, height: number): num
 /** '2560×1440'. */
 export const sizeLabel = (s: Size) => `${s.width}×${s.height}`;
 
-const NAME: Record<Exclude<Preset, 'custom'>, string> = { fast: 'Fast', balanced: 'Balanced', crisp: 'Crisp' };
-
 /** Settings' line under Match my display: the size and bitrate new streams will use. */
 export function matchNote(preset: Preset, size: Size | null, on: boolean): string {
   const p = preset === 'custom' ? 'balanced' : preset;
   const keep = 'A game with its own Advanced quality keeps it.';
-  if (!on) return `New streams run at 1920×1080, ${NAME[p]} at ${PRESET_KBPS[p] / 1000} Mbps. ${keep}`;
+  if (!on)
+    return `New streams run at 1920×1080, ${PRESET_NAME[p]} at ${p === 'auto' ? 'up to ' : ''}${PRESET_KBPS[p] / 1000} Mbps. ${keep}`;
   if (!size) return `This browser did not report a screen size, so new streams run at 1920×1080. ${keep}`;
   const mbps = scaledKbps(PRESET_KBPS[p], size.width, size.height) / 1000;
-  return `New streams run at ${sizeLabel(size)} (this display), ${NAME[p]} at about ${mbps} Mbps. ${keep}`;
+  return `New streams run at ${sizeLabel(size)} (this display), ${PRESET_NAME[p]} at ${p === 'auto' ? 'up to' : 'about'} ${mbps} Mbps. ${keep}`;
 }

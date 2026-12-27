@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { api, type Codec, type Preset, type StreamInfo, type StreamReq } from './api';
+import { api, PRESET_NAME, type Codec, type Preset, type StreamInfo, type StreamReq } from './api';
 import { settings } from './settings';
 import { gameKey, pick, without, type GameRef } from './gameId';
 import { hevcSupported } from '../lib/video';
@@ -108,14 +108,13 @@ export function savedBody(req: StreamReq, liveCodec: Codec | null): PrefsBody {
   return b;
 }
 
-const MBPS: Record<Preset, number | undefined> = { fast: 10, balanced: 20, crisp: 40, custom: undefined };
-const NAME: Record<Preset, string> = { fast: 'Fast', balanced: 'Balanced', crisp: 'Crisp', custom: 'Custom' };
+const MBPS: Record<Preset, number | undefined> = { auto: 20, fast: 10, balanced: 20, crisp: 40, custom: undefined };
 
 /** Small label for the Library: 'Crisp', 'HEVC · 40 Mbps', 'Custom · 8 Mbps'. */
 export function prefsChip(p: GamePrefs): string {
   const mbps = (p.preset === 'custom' ? (p.bitrateKbps ?? 20000) / 1000 : MBPS[p.preset]) ?? 20;
   if (p.codec === 'hevc') return `HEVC · ${mbps} Mbps`;
-  return p.preset === 'custom' ? `Custom · ${mbps} Mbps` : NAME[p.preset];
+  return p.preset === 'custom' ? `Custom · ${mbps} Mbps` : PRESET_NAME[p.preset];
 }
 
 const SAVE_DELAY_MS = 1000;

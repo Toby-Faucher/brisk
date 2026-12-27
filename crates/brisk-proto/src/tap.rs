@@ -6,7 +6,7 @@
 //! off size field
 //! 0   4   magic 'BTAP'
 //! 4   1   version = 1
-//! 5   1   flags: b0 idr, b1 after_rfi, b2 no_capture_ts, b3 gap
+//! 5   1   flags: b0 idr, b1 after_rfi, b2 no_capture_ts, b3 gap, b4 live_bitrate
 //! 6   2   header_len (>= 44; unknown trailing header bytes are skipped)
 //! 8   4   connect_data (X-SS-Connect-Data of the session)
 //! 12  4   codec (0 H.264, 1 HEVC, 2 AV1)
@@ -33,6 +33,16 @@ pub const FLAG_AFTER_RFI: u8 = 0x02;
 pub const FLAG_NO_CAPTURE_TS: u8 = 0x04;
 /// Frames were dropped (socket full) before this one; it is the recovery IDR.
 pub const FLAG_GAP: u8 = 0x08;
+/// This Sunshine takes [`bitrate_msg`] on the same socket (patch 0003).
+pub const FLAG_LIVE_BITRATE: u8 = 0x10;
+
+/// The one message the other way, bridge to Sunshine: encode at `permille` thousandths of the
+/// bitrate the session started with. `"BRAT"`, then u32 LE; Sunshine ignores values outside 1..=1000.
+pub fn bitrate_msg(permille: u32) -> [u8; 8] {
+    let mut m = *b"BRAT\0\0\0\0";
+    m[4..].copy_from_slice(&permille.to_le_bytes());
+    m
+}
 
 /// The fixed header of one tap message, as parsed by [`parse_tap`]; the field layout is in the
 /// module docs above.
@@ -72,6 +82,10 @@ impl TapHeader {
     /// Frames were dropped before this one ([`FLAG_GAP`]).
     pub fn gap(&self) -> bool {
         self.flags & FLAG_GAP != 0
+    }
+    /// The bitrate can be changed while the session runs ([`FLAG_LIVE_BITRATE`]).
+    pub fn live_bitrate(&self) -> bool {
+        self.flags & FLAG_LIVE_BITRATE != 0
     }
 }
 

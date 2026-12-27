@@ -23,6 +23,8 @@ use tokio::sync::{oneshot, watch};
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Preset {
+    /// Balanced's bitrate, which the bridge lowers while the connection is too slow for it.
+    Auto,
     Fast,
     Balanced,
     Crisp,
@@ -108,7 +110,7 @@ impl StreamReq {
     pub fn flags(&self) -> Result<[u32; 4], String> {
         let base_kbps = match self.preset {
             Preset::Fast => 10000,
-            Preset::Balanced => 20000,
+            Preset::Auto | Preset::Balanced => 20000,
             Preset::Crisp => 40000,
             Preset::Custom => {
                 let f = [
@@ -494,6 +496,7 @@ impl Supervisor {
                 &n(h),
             ])
             .args(["--fps", &n(fps), "--bitrate-kbps", &n(kbps)])
+            .args((req.preset == Preset::Auto).then_some("--auto-bitrate"))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .kill_on_drop(true)

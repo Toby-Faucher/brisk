@@ -39,7 +39,7 @@ export const DEFAULTS: Settings = {
   mode: DEFAULT_MODE,
   sounds: true,
   shaders: true,
-  defaultPreset: 'balanced',
+  defaultPreset: 'auto',
   clipboardSync: true,
   replaySeconds: 0,
   keepAwake: true,

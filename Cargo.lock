@@ -156,6 +156,7 @@ dependencies = [
  "rustls",
  "rustls-rustcrypto",
  "sha2",
+ "socket2",
  "subtle",
  "tempfile",
  "tokio",

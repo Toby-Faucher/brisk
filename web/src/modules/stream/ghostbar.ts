@@ -1,6 +1,6 @@
 // Pure logic of the Stream page's ghost bar: when the pill shows, the hold-Esc release, and the
 // Advanced quality request.
-import type { Codec, Preset, StreamInfo, StreamReq } from '../../state/api';
+import { PRESET_NAME, type Codec, type Preset, type StreamInfo, type StreamReq } from '../../state/api';
 export const EDGE_PX = 4;
 export const HIDE_MS = 600;
 /** A touch this close to the top shows the bar. */
@@ -40,8 +40,7 @@ export function advancedReq(a: Advanced): StreamReq {
 
 /** What the bridge really runs at, from hostd's StreamInfo (an old hostd sends none of it). */
 export type Live = Pick<StreamInfo, 'width' | 'height' | 'fps' | 'bitrateKbps' | 'hostSize'>;
-const NAME: Record<Preset, string> = { fast: 'Fast', balanced: 'Balanced', crisp: 'Crisp', custom: 'Custom' };
-const MBPS: Record<Preset, number | null> = { fast: 10, balanced: 20, crisp: 40, custom: null };
+const MBPS: Record<Preset, number | null> = { auto: 20, fast: 10, balanced: 20, crisp: 40, custom: null };
 const size = (l: Live | null | undefined) => (l?.width && l?.height ? `${l.width}×${l.height}` : null);
 
 /** ' · scaled from 1920×1080' when the host's output could not take the stream's size. */
@@ -53,7 +52,7 @@ function scaled(l: Live): string {
 
 /** The quality button's tip text: 'Balanced · 2560×1440', or just the name when hostd did not say the size. */
 export function qualityName(preset: Preset | null, live: Live | null | undefined): string {
-  const name = NAME[preset ?? 'custom'];
+  const name = PRESET_NAME[preset ?? 'custom'];
   const s = size(live);
   return s ? `${name} · ${s}` : name;
 }
@@ -66,4 +65,24 @@ export function qualityLine(preset: Preset | null, codec: Codec | null, live: Li
     return `${s} · ${live.fps} fps · ${c} · ${Math.round(live.bitrateKbps / 1000)} Mbps${scaled(live)}`;
   const mbps = MBPS[preset ?? 'custom'];
   return mbps ? `1080p · 60 fps · ${c} · ${mbps} Mbps` : `custom · ${c}`;
+}
+
+/** What the bridge says about the automatic bitrate, from the frame headers (crates/brisk-bridge/src/rate.rs). */
+export type Rate = { mbps: number; full: number; why: 'full' | 'slow' | 'dropped' | 'fixed' };
+const WHY = ['full', 'slow', 'dropped', 'fixed'] as const;
+
+/** `bits`: the header's flags above the key frame bit (0: not automatic). Each step is 3/4 of the one above. */
+export function parseRate(bits: number, fullKbps: number | null | undefined): Rate | null {
+  const step = (bits & 15) - 1;
+  if (step < 0 || !fullKbps) return null;
+  const full = fullKbps / 1000;
+  return { mbps: full * 0.75 ** step, full, why: WHY[(bits >> 4) & 3] };
+}
+
+/** The stats card's line: 'Automatic · 8.4 of 20 Mbps, slow connection'. */
+export function rateLine(r: Rate): string {
+  const n = (x: number) => String(+x.toFixed(1));
+  if (r.why === 'fixed') return `Automatic · fixed at ${n(r.full)} Mbps, Sunshine needs an update`;
+  if (r.why === 'full') return `Automatic · full ${n(r.full)} Mbps`;
+  return `Automatic · ${n(r.mbps)} of ${n(r.full)} Mbps, ${r.why === 'slow' ? 'slow connection' : 'frames were dropped'}`;
 }

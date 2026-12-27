@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { api, type Preset } from '../../state/api';
+  import { api, PRESET_NAME, type Preset } from '../../state/api';
   import { settings } from '../../state/settings';
   import { toast, toastError } from '../../shell/Toasts.svelte';
   import Card from '../../ui/Card.svelte';
   import Icon from '../../ui/Icon.svelte';
 
-  const presets: Preset[] = ['fast', 'balanced', 'crisp'];
+  const presets: Preset[] = ['auto', 'fast', 'balanced', 'crisp'];
   let restarting = $state(false);
 
   async function restart() {
@@ -26,7 +26,7 @@
     <h4><Icon name="bolt" color="var(--c-power)" size={16} /> Quick actions</h4>
     <div class="chips" role="radiogroup" aria-label="Default quality">
       {#each presets as p}
-        <button class="chip" role="radio" aria-checked={$settings.defaultPreset === p} onclick={() => ($settings.defaultPreset = p)}>{p[0].toUpperCase() + p.slice(1)}</button>
+        <button class="chip" role="radio" aria-checked={$settings.defaultPreset === p} onclick={() => ($settings.defaultPreset = p)}>{PRESET_NAME[p]}</button>
       {/each}
     </div>
   </div>

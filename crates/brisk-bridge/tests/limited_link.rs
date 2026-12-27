@@ -1,0 +1,422 @@
+//! Fixed against automatic bitrate over a link that gets cut and comes back: the real `forward`
+//! loop, real QUIC and a real tap socket. Synthetic: the encoder (frames of the right size, no
+//! video), the browser (a quinn client with the page's key-frame rule) and the link (a UDP relay on
+//! loopback with a speed, a delay, a queue and random loss).
+//!
+//! `short` runs in the normal test list. The full measurement takes 110 s (all cases at once):
+//!
+//!     cargo test --release -p brisk-bridge --test limited_link -- --ignored --nocapture
+
+mod common;
+
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+use std::os::fd::AsFd;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use brisk_bridge::rate::RateControl;
+use brisk_bridge::session::{AudioRx, FLAG_IDR, HEADER_LEN, MSG_WANT_KEY, Report, forward};
+use brisk_client::control::{ControlHandle, TestCmds};
+use brisk_client::tap::TapListener;
+use brisk_proto::sdp::Codec;
+use brisk_proto::tap::FLAG_LIVE_BITRATE;
+use common::*;
+use socket2::{Domain, SockAddr, Socket, Type};
+use tokio::net::UdpSocket;
+use tokio::time::{Instant, sleep, sleep_until};
+use web_transport_proto::ConnectResponse;
+
+const CONNECT_DATA: u32 = 77;
+const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 60);
+
+#[derive(Clone, Copy)]
+struct Case {
+    name: &'static str,
+    /// The encoder's full video bitrate.
+    kbps: u64,
+    auto: bool,
+    /// The Sunshine side takes bitrate messages.
+    live: bool,
+    link_kbps: u64,
+    cut_kbps: u64,
+    /// One way.
+    delay: Duration,
+    /// Per 1000 packets, each way.
+    loss: u64,
+    good_s: u64,
+    cut_s: u64,
+    after_s: u64,
+}
+
+/// What the "page" saw.
+#[derive(Default)]
+struct Seen {
+    /// (when the frame was complete, its index, bytes, header flags) of every frame it can decode.
+    shown: Vec<(Instant, u32, usize, u8)>,
+}
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+}
+
+/// Longest the relay's queue may take to drain: a home router's worth.
+const QUEUE: Duration = Duration::from_millis(200);
+
+/// A relay in front of `server`: to the client through a queue at `kbps`, back only delayed.
+async fn relay(server: SocketAddr, kbps: Arc<AtomicU64>, delay: Duration, loss: u64) -> SocketAddr {
+    let front = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let back = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    back.connect(server).await.unwrap();
+    let addr = front.local_addr().unwrap();
+    let client = Arc::new(Mutex::new(None::<SocketAddr>));
+    let pump = |down: bool| {
+        let (front, back, client, kbps) =
+            (front.clone(), back.clone(), client.clone(), kbps.clone());
+        async move {
+            let mut rng = Rng(0x9e37_79b9 + u64::from(down));
+            let mut q: VecDeque<(Instant, Vec<u8>)> = VecDeque::new();
+            let mut free = Instant::now();
+            let mut b = vec![0u8; 65536];
+            loop {
+                let due = q.front().map(|p| p.0);
+                let n = tokio::select! {
+                    n = async {
+                        if down {
+                            back.recv(&mut b).await
+                        } else {
+                            let (n, from) = front.recv_from(&mut b).await?;
+                            *client.lock().unwrap() = Some(from);
+                            Ok(n)
+                        }
+                    } => n.unwrap_or(0),
+                    () = sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {
+                        while q.front().is_some_and(|p| p.0 <= Instant::now()) {
+                            let p = q.pop_front().unwrap().1;
+                            let to = *client.lock().unwrap();
+                            let _ = match (down, to) {
+                                (true, Some(to)) => front.send_to(&p, to).await,
+                                _ => back.send(&p).await,
+                            };
+                        }
+                        continue;
+                    }
+                };
+                let now = Instant::now();
+                if n == 0 || rng.next(1000) < loss {
+                    continue;
+                }
+                let mut out = now;
+                if down {
+                    if free.saturating_duration_since(now) > QUEUE {
+                        continue; // full
+                    }
+                    let us = (n as u64 + 28) * 8000 / kbps.load(Ordering::Relaxed);
+                    free = free.max(now) + Duration::from_micros(us);
+                    out = free;
+                }
+                q.push_back((out + delay, b[..n].to_vec()));
+            }
+        }
+    };
+    tokio::spawn(pump(true));
+    tokio::spawn(pump(false));
+    addr
+}
+
+/// The patched Sunshine's side of the tap: 60 frames a second at the bitrate, a key frame of three
+/// times the size when asked, and for a bitrate change a pause (the new encoder) and a key frame.
+async fn encoder(path: std::path::PathBuf, c: Case, mut idr: TestCmds) {
+    let s = Socket::new(Domain::UNIX, Type::SEQPACKET, None).unwrap();
+    s.connect(&SockAddr::unix(path).unwrap()).unwrap();
+    s.set_nonblocking(true).unwrap();
+    s.set_send_buffer_size(4 << 20).unwrap();
+    let mut rng = Rng(42);
+    let (mut permille, mut key) = (1000, true);
+    let mut next = Instant::now();
+    for idx in 1u64.. {
+        next += FRAME;
+        sleep_until(next).await;
+        let mut m = [0u8; 8];
+        while c.live
+            && rustix::net::recv(s.as_fd(), &mut m, rustix::net::RecvFlags::DONTWAIT).is_ok()
+            && m[..4] == *b"BRAT"
+        {
+            permille = u64::from(u32::from_le_bytes(m[4..].try_into().unwrap()));
+            sleep(Duration::from_millis(30)).await;
+            next = Instant::now();
+            key = true;
+        }
+        key |= idr.idr();
+        let mut n = c.kbps * permille / 8 / 60 * (80 + rng.next(41)) / 100;
+        if key {
+            n *= 3;
+        }
+        let now = brisk_client::tap::monotonic_ns();
+        let mut b = Vec::with_capacity(44 + n as usize);
+        b.extend_from_slice(b"BTAP\x01");
+        b.push(u8::from(key) | if c.live { FLAG_LIVE_BITRATE } else { 0 });
+        b.extend_from_slice(&44u16.to_le_bytes());
+        b.extend_from_slice(&CONNECT_DATA.to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&idx.to_le_bytes());
+        b.extend_from_slice(&now.to_le_bytes());
+        b.extend_from_slice(&now.to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.resize(44 + n as usize, 0x55);
+        // As the patch: a full socket drops the frame, and only a key frame may follow.
+        match s.send(&b) {
+            Ok(_) => key = false,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => key = true,
+            Err(_) => return,
+        }
+    }
+}
+
+/// The page: reads every stream, shows a frame when it follows the last one or is a key frame, and
+/// asks for a key frame (at most every 100 ms) while it cannot.
+async fn page(c: quinn::Connection, seen: Arc<Mutex<Seen>>) {
+    let state = Arc::new(Mutex::new((0u32, true, None::<Instant>)));
+    while let Ok(mut s) = c.accept_uni().await {
+        let (c, seen, state) = (c.clone(), seen.clone(), state.clone());
+        tokio::spawn(async move {
+            let Ok(b) = s.read_to_end(8 << 20).await else {
+                return;
+            };
+            let Some(b) = b.get(3..).filter(|b| b.len() > HEADER_LEN) else {
+                return; // the HTTP/3 control stream
+            };
+            let idx = u32::from_le_bytes(b[..4].try_into().unwrap());
+            let ask = {
+                let (last, need, asked) = &mut *state.lock().unwrap();
+                if idx <= *last {
+                    return;
+                }
+                if b[4] & FLAG_IDR != 0 || (!*need && idx == *last + 1) {
+                    (*last, *need) = (idx, false);
+                    let mut s = seen.lock().unwrap();
+                    s.shown.push((Instant::now(), idx, b.len(), b[4]));
+                    false
+                } else {
+                    *need = true;
+                    let due = asked.is_none_or(|t| t.elapsed() >= Duration::from_millis(100));
+                    if due {
+                        *asked = Some(Instant::now());
+                    }
+                    due
+                }
+            };
+            if ask && let Ok(mut u) = c.open_uni().await {
+                let _ = u.write_all(&[0x40, 0x54, 0, MSG_WANT_KEY]).await;
+                let _ = u.finish();
+            }
+        });
+    }
+}
+
+struct Outcome {
+    /// Frames of each phase (good, cut, after) that were never shown.
+    missed: [u64; 3],
+    freeze_ms: [u64; 3],
+    /// From the cut until the last gap over 100 ms in it.
+    settle_ms: u64,
+    /// From the link's return until the full bitrate; None: never.
+    climb_s: Option<f64>,
+    /// Bitrate shown over the last 10 s of the cut.
+    cut_mbps: f64,
+    /// Lowest step reached.
+    low: u8,
+    /// Smallest frame shown, against the average one at the full bitrate. The encoder's own spread
+    /// ends at 0.8, so less means it took a lower bitrate.
+    smallest: f64,
+}
+
+async fn run(c: Case) -> Outcome {
+    let (ep, dir) = server();
+    let kbps = Arc::new(AtomicU64::new(c.link_kbps));
+    let addr = relay(ep.local_addr().unwrap(), kbps.clone(), c.delay, c.loss).await;
+    let sock = dir.path().join("tap/tap.sock");
+    let listener = TapListener::bind(&sock).unwrap();
+    let (ctl, idr) = ControlHandle::for_test();
+    let enc = tokio::spawn(encoder(sock, c, idr));
+    let mut tap = listener.accept(CONNECT_DATA, Codec::H264).await.unwrap();
+
+    let bridge = tokio::spawn(async move {
+        let (_atx, mut audio) = tokio::sync::mpsc::channel(1);
+        let mut arx = AudioRx::new(0, [0; 16], 0);
+        let input = Arc::default();
+        let mut r = Report::default();
+        let rate = c.auto.then(|| RateControl::new(60));
+        let e = forward(
+            &mut tap, &ep, TOKEN, &ctl, &mut audio, &mut arx, &input, rate, &mut r,
+        )
+        .await;
+        println!("bridge ended: {:?}", e.err());
+    });
+    let (_cep, conn) = connect(addr).await;
+    let conn = conn.unwrap();
+    let (_s, mut rx) = send_connect(&conn, &format!("/{TOKEN}")).await;
+    ConnectResponse::read(&mut rx).await.unwrap();
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    tokio::spawn(page(conn.clone(), seen.clone()));
+
+    sleep(Duration::from_secs(1)).await; // the start is not measured
+    let t0 = Instant::now();
+    sleep(Duration::from_secs(c.good_s)).await;
+    let t1 = Instant::now();
+    kbps.store(c.cut_kbps, Ordering::Relaxed);
+    sleep(Duration::from_secs(c.cut_s)).await;
+    let t2 = Instant::now();
+    kbps.store(c.link_kbps, Ordering::Relaxed);
+    sleep(Duration::from_secs(c.after_s)).await;
+    let t3 = Instant::now();
+    enc.abort();
+    bridge.abort();
+
+    let seen = seen.lock().unwrap();
+    let mut o = Outcome {
+        missed: [0; 3],
+        freeze_ms: [0; 3],
+        settle_ms: 0,
+        climb_s: None,
+        cut_mbps: 0.0,
+        low: 0,
+        smallest: 0.0,
+    };
+    let gap = |a: Instant, b: Instant| b.saturating_duration_since(a).as_millis() as u64;
+    for (p, (from, to)) in [(t0, t1), (t1, t2), (t2, t3)].into_iter().enumerate() {
+        let v: Vec<_> = (seen.shown.iter())
+            .filter(|f| f.0 >= from && f.0 < to)
+            .collect();
+        let mut at = from;
+        for w in v.windows(2) {
+            o.missed[p] += u64::from(w[1].1 - w[0].1 - 1);
+        }
+        for t in v.iter().map(|f| f.0).chain([to]) {
+            o.freeze_ms[p] = o.freeze_ms[p].max(gap(at, t));
+            if p == 1 && gap(at, t) > 100 {
+                o.settle_ms = gap(t1, t);
+            }
+            at = t;
+        }
+    }
+    let last = t2 - Duration::from_secs(c.cut_s.min(10));
+    let bytes: usize = (seen.shown.iter())
+        .filter(|f| f.0 >= last && f.0 < t2)
+        .map(|f| f.2)
+        .sum();
+    o.cut_mbps = bytes as f64 * 8.0 / (t2 - last).as_secs_f64() / 1e6;
+    let rung = |f: &(Instant, u32, usize, u8)| ((f.3 >> 1) & 15).saturating_sub(1);
+    o.low = seen.shown.iter().map(rung).max().unwrap_or(0);
+    let least = seen.shown.iter().map(|f| f.2 - HEADER_LEN).min();
+    o.smallest = least.unwrap_or(0) as f64 / (c.kbps * 1000 / 8 / 60) as f64;
+    // Every step change, from the headers (what the page can show).
+    let mut steps = vec![];
+    for f in seen.shown.iter().filter(|f| f.0 >= t0) {
+        if steps.last().is_none_or(|s: &(f64, u8)| s.1 != rung(f)) {
+            steps.push(((f.0 - t1.min(f.0)).as_secs_f64(), rung(f)));
+        }
+    }
+    let low_after = (seen.shown.iter()).rfind(|f| f.0 >= t2 && rung(f) > 0);
+    o.climb_s = match low_after {
+        None => Some(0.0),
+        Some(f) if seen.shown.last().is_some_and(|l| rung(l) == 0) => {
+            Some((f.0 - t2).as_secs_f64())
+        }
+        _ => None,
+    };
+    let steps: Vec<_> = steps
+        .iter()
+        .map(|s| format!("{:.1}s:{}", s.0, s.1))
+        .collect();
+    println!(
+        "{:<22} missed {:?} freeze_ms {:?} settle_ms {} climb_s {:?} cut_mbps {:.1} lowest step {}  steps after the cut: {}",
+        c.name,
+        o.missed,
+        o.freeze_ms,
+        o.settle_ms,
+        o.climb_s,
+        o.cut_mbps,
+        o.low,
+        steps.join(" ")
+    );
+    o
+}
+
+/// "20 Mbps" is 16 Mbps of video: Sunshine keeps a fifth back.
+const BASE: Case = Case {
+    name: "",
+    kbps: 16_000,
+    auto: true,
+    live: true,
+    link_kbps: 50_000,
+    cut_kbps: 8000,
+    delay: Duration::from_millis(5),
+    loss: 0,
+    good_s: 10,
+    cut_s: 30,
+    after_s: 68,
+};
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn short() {
+    let c = Case {
+        name: "short",
+        good_s: 2,
+        cut_s: 4,
+        after_s: 1,
+        ..BASE
+    };
+    let fixed = Case {
+        name: "short, old Sunshine",
+        live: false,
+        ..c
+    };
+    let (a, b) = tokio::join!(run(c), run(fixed));
+    // No speeds here: a machine short of CPU is a slow link too, and must not fail this.
+    assert!(a.low >= 1, "the cut lowered the bitrate");
+    assert_eq!(b.low, 0, "without the Sunshine patch it stays");
+    assert!(a.smallest < 0.75, "the encoder followed: {}", a.smallest);
+    assert!(
+        b.smallest > 0.75,
+        "the encoder was left alone: {}",
+        b.smallest
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+#[ignore = "110 s measurement; prints a table"]
+async fn measure() {
+    let fixed = |c: Case, name| Case {
+        name,
+        auto: false,
+        ..c
+    };
+    let auto = |c: Case, name| Case { name, ..c };
+    let far = Case {
+        delay: Duration::from_millis(60),
+        ..BASE
+    };
+    let lossy = Case { loss: 10, ..BASE };
+    let steady = Case {
+        cut_kbps: BASE.link_kbps,
+        ..BASE
+    };
+    tokio::join!(
+        run(fixed(BASE, "5 ms, fixed")),
+        run(auto(BASE, "5 ms, automatic")),
+        run(fixed(far, "60 ms, fixed")),
+        run(auto(far, "60 ms, automatic")),
+        run(fixed(lossy, "1% loss, fixed")),
+        run(auto(lossy, "1% loss, automatic")),
+        run(fixed(steady, "no cut, fixed")),
+        run(auto(steady, "no cut, automatic")),
+    );
+}

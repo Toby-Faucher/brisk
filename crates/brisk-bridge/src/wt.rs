@@ -341,6 +341,11 @@ impl Session {
         self.conn.closed().await
     }
 
+    /// The shortest round trip measured on the current path.
+    pub fn min_rtt(&self) -> Duration {
+        self.conn.stats().path.min_rtt
+    }
+
     /// The client's address.
     pub fn remote(&self) -> SocketAddr {
         self.conn.remote_address()

@@ -10,7 +10,9 @@ async function setup(hub: { notes?: unknown; prefs?: unknown } = {}) {
   vi.stubGlobal('sessionStorage', { getItem: () => null, setItem() {} });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem() {} });
   vi.stubGlobal('location', { href: 'http://localhost/' });
-  const f = vi.fn(async (url: string) => {
+  let refused: (body: { preset?: string } | undefined) => boolean = () => false;
+  const f = vi.fn(async (url: string, init?: RequestInit) => {
+    if (refused(init?.body ? JSON.parse(init.body as string) : undefined)) return new Response('{}', { status: 400 });
     if (url === '/api/m/oldbox/games') return ok(oldFx);
     if (url === '/api/m/newbox/games') return ok(newFx);
     if (url === '/api/notes') return ok(hub.notes ?? { tags: {}, games: {} });
@@ -23,7 +25,10 @@ async function setup(hub: { notes?: unknown; prefs?: unknown } = {}) {
     const [url, init] = f.mock.calls.at(-1) as unknown as [string, RequestInit | undefined];
     return { url, method: init?.method, body: init?.body ? JSON.parse(init.body as string) : undefined };
   };
-  return { api: a.api, setRoute: a.setRoute, f, last };
+  const refuse = (r: typeof refused) => {
+    refused = r;
+  };
+  return { api: a.api, setRoute: a.setRoute, f, last, refuse };
 }
 
 beforeEach(() => vi.useRealTimers());
@@ -111,6 +116,15 @@ describe('a hub with one old and one new machine', () => {
     await t.api.games();
     await t.api.startStream({ preset: 'fast', game: 'steam:620' });
     expect(t.last().body).toEqual({ preset: 'fast', appid: 620 });
+  });
+
+  it('a hostd from before Automatic gets Balanced instead', async () => {
+    const t = await setup();
+    t.setRoute('newbox');
+    await t.api.games();
+    t.refuse((b) => b?.preset === 'auto');
+    await t.api.startStream({ preset: 'auto', game: '620' });
+    expect(t.last().body).toEqual({ preset: 'balanced', id: 'steam:620' });
   });
 
   it('an unknown machine gets numbers for Steam, which every hostd accepts', async () => {

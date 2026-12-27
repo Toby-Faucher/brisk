@@ -1,0 +1,101 @@
+diff --git a/src/globals.h b/src/globals.h
+index 2c7ee9b..56a969e 100644
+--- a/src/globals.h
++++ b/src/globals.h
+@@ -56,6 +56,7 @@ namespace mail {
+   // Local mail
+   MAIL(touch_port);  ///< Touch port.
+   MAIL(idr);  ///< IDR.
++  MAIL(brisk_bitrate);  ///< Brisk: new encoder bitrate, in thousandths of the one the session started with.
+   MAIL(invalidate_ref_frames);  ///< Invalidate ref frames.
+   MAIL(gamepad_feedback);  ///< Gamepad feedback.
+   MAIL(hdr);  ///< HDR.
+diff --git a/src/stream.cpp b/src/stream.cpp
+index 28f8145..80887a3 100644
+--- a/src/stream.cpp
++++ b/src/stream.cpp
+@@ -527,6 +527,7 @@ namespace stream {
+       std::unique_ptr<platf::deinit_t> qos;  ///< Lifetime guard for video-socket QoS configuration.
+ 
+       int tap_fd = -1;  ///< Brisk tap SEQPACKET socket, or -1 for normal RTP.
++      safe::mail_raw_t::event_t<int> tap_bitrate_events;  ///< Bitrate changes the bridge asked for (mail::brisk_bitrate).
+       bool tap_need_idr = false;  ///< Skip non-IDR frames until the next IDR (set after a drop).
+       uint32_t tap_dropped = 0;  ///< Frames dropped by the tap.
+     } video;  ///< Video worker thread state for the active stream.
+@@ -1560,6 +1561,14 @@ namespace stream {
+    */
+   static void brisk_tap_send(session_t *session, video::packet_raw_t &packet, std::string_view payload) {
+     auto &v = session->video;
++    // The bridge's only message: "BRAT" + u32 LE, the wanted bitrate in thousandths of the session's own.
++    uint8_t m[8];
++    while (recv(v.tap_fd, m, sizeof(m), MSG_DONTWAIT) == sizeof(m)) {
++      uint32_t permille = m[4] | m[5] << 8 | m[6] << 16 | (uint32_t) m[7] << 24;
++      if (!memcmp(m, "BRAT", 4) && permille >= 1 && permille <= 1000) {
++        v.tap_bitrate_events->raise((int) permille);
++      }
++    }
+     if (v.tap_need_idr && !packet.is_idr()) {
+       v.tap_dropped++;
+       return;
+@@ -1573,7 +1582,7 @@ namespace stream {
+     auto ns = [](std::chrono::steady_clock::time_point t) {
+       return (uint64_t) std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+     };
+-    put(5, packet.is_idr() | packet.after_ref_frame_invalidation << 1 | !packet.frame_timestamp << 2 | v.tap_need_idr << 3, 1);
++    put(5, packet.is_idr() | packet.after_ref_frame_invalidation << 1 | !packet.frame_timestamp << 2 | v.tap_need_idr << 3 | 1 << 4, 1);  // b4: BRAT works
+     put(6, 44, 2);
+     put(8, session->control.connect_data, 4);
+     put(12, session->config.monitor.videoFormat, 4);
+@@ -2424,6 +2433,7 @@ namespace stream {
+       };
+ 
+       session->video.idr_events = mail->event<bool>(mail::idr);
++      session->video.tap_bitrate_events = mail->event<int>(mail::brisk_bitrate);
+       session->video.invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
+       session->video.lowseq = 0;
+       session->video.ping_payload = launch_session.av_ping_payload;
+diff --git a/src/video.cpp b/src/video.cpp
+index 843a19a..865d3ac 100644
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -2439,6 +2439,7 @@ namespace video {
+     auto packets = mail::man->queue<packet_t>(mail::video_packets);
+     auto idr_events = mail->event<bool>(mail::idr);
+     auto invalidate_ref_frames_events = mail->event<std::pair<int64_t, int64_t>>(mail::invalidate_ref_frames);
++    auto bitrate_events = mail->event<int>(mail::brisk_bitrate);
+ 
+     {
+       // Load a dummy image into the AVFrame to ensure we have something to encode
+@@ -2452,6 +2453,12 @@ namespace video {
+     }
+ 
+     while (true) {
++      // capture_async opens a new encoder at the new bitrate. Only once the next captured picture
++      // waits, so the new encoder never sends the blank image it was loaded with.
++      if (bitrate_events->peek() && images->view(max_frametime)) {
++        break;
++      }
++
+       bool requested_idr_frame = false;
+ 
+       while (invalidate_ref_frames_events->peek()) {
+@@ -2897,6 +2904,8 @@ namespace video {
+     }
+ 
+     int frame_nr = 1;
++    const auto full_bitrate = config.bitrate;
++    auto bitrate_events = mail->event<int>(mail::brisk_bitrate);
+ 
+     auto touch_port_event = mail->event<input::touch_port_t>(mail::touch_port);
+     auto hdr_event = mail->event<hdr_info_t>(mail::hdr);
+@@ -2921,6 +2930,10 @@ namespace video {
+         display = ref->display_wp->lock();
+       }
+ 
++      if (auto permille = bitrate_events->try_pop()) {
++        config.bitrate = std::max<int>(1, (int64_t) full_bitrate * *permille / 1000);
++      }
++
+       auto &encoder = *chosen_encoder;
+ 
+       auto encode_device = make_encode_device(*display, encoder, config);

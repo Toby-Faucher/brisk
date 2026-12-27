@@ -1001,6 +1001,20 @@ start the game on the host). Entry builders: `shell/menuEntries.ts`. Library rea
 panel once the list is known (an unknown appid is ignored) and is removed with `history.replaceState`, so a reload does
 not reopen it.
 
+## Automatic quality
+- A fifth choice next to Fast, Balanced, Crisp and Advanced, and the default in a browser without saved settings.
+  On a good connection it is Balanced: same size, frame rate and bitrate. A saved default or per-game choice stays.
+- When frames start to queue on the connection the bridge lowers the bitrate at once, as far as the measured speed asks.
+  It goes back up one step at a time, after at least 5 quiet seconds each. Steps are 3/4 of the one above, nine in all, down
+  to a tenth. A step up that does not hold doubles the next wait (2 minutes at most). Only the bitrate moves; size and
+  frame rate stay. The rules and every number: crates/brisk-bridge/src/rate.rs.
+- It needs the Sunshine patch 0003. Without it the bitrate stays at Balanced's, and the stats card says so.
+- The state travels in spare bits of each frame's flags byte (`rate_flags` in session.rs, `parseRate` in ghostbar.ts), so
+  an older page ignores it. The stats card shows "Automatic · 8.4 of 20 Mbps, slow connection" under the graphs.
+- A hostd from before this answers 400 to `auto`; the page then asks for Balanced (`startStream` in api.ts).
+- The fixed presets do none of this.
+- Measure it: `cargo test --release -p brisk-bridge --test limited_link -- --ignored --nocapture` (110 s, no root).
+
 ## Match my display
 - Settings, Streaming, under Default quality: a checkbox, on by default (`matchDisplay` in `brisk.settings`). It is a
   switch, not a fourth chip, because size and bitrate are separate choices: Fast, Balanced and Crisp still pick how
