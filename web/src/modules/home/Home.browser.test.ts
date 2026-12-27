@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
+import { settings } from '../../state/settings';
 import Home from './Home.svelte';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -20,6 +21,8 @@ describe('Home', () => {
         return new Response('{}', { status: 404 });
       }),
     );
+    // Without a GPU the background shader holds the main thread for seconds on a busy machine; this test is not about it.
+    settings.update((s) => ({ ...s, shaders: false }));
     await render(Home);
 
     const kept = ['library', 'host', 'resume', 'friends', 'quick', 'machines', 'recent'];
