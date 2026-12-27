@@ -94,6 +94,11 @@ pub(super) fn total_size(entries: &[Entry]) -> u64 {
     files.map(|e| e.stamp.size).sum()
 }
 
+/// True when there is a file among `entries`. Folders alone are nothing worth a backup.
+pub(super) fn any_file(entries: &[Entry]) -> bool {
+    entries.iter().any(|e| !e.is_dir)
+}
+
 /// A file in a backup.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Saved {
@@ -159,6 +164,11 @@ impl Manifest {
                 .collect(),
             files,
         })
+    }
+
+    /// Holds folders only. Brisk made such backups once.
+    pub(super) fn is_empty(&self) -> bool {
+        self.files.is_empty()
     }
 
     /// The same files with the same contents.

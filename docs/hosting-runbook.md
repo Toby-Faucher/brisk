@@ -516,7 +516,11 @@ Everything else (the unit, its enable/start, builds, Sunshine restarts) is toby'
 `.gci` files of a GCI folder that start with the game's code. It also says how the backups stand (next section).
 It is read-only: no download, no delete, no file contents. The folder is `BRISK_DOLPHIN_USER_DIR` (see `docs/env.md`).
 Symlinks are skipped. The list is capped (100 items; a Wii save folder is counted, 2000 entries at most).
-A game only has saves when its id ends in the 6-character disc id (like `RMCE01`); other ids list nothing.
+The disc id (like `RMCE01`), or the serial of a PS2 or PS3 game, is read from the game file each time the page opens, so
+a game whose library id is made from its name works too. If the file is gone, an id or alias that holds the code is
+used. With neither, the answer has `codeMissing: true` and the page says the saves could not be found. A DS game needs no
+code: its saves are named after the ROM file. Dolphin files in GCZ, CISO or WAD form and PS2 files in CSO form cannot be
+read.
 
 Checked against Dolphin's source: the user dir rules (`~/.dolphin-emu` if present, else XDG data home),
 `StateSaves/<GameID>.sNN`, the memory card names `GC/MemoryCard{A,B}.<region>[.<blocks>].raw`, the GCI folder
@@ -555,9 +559,11 @@ What a backup holds:
 
 Limits:
 
-- No new backup when the saves are the same as in the newest one.
-- 10 backups a game, 5 GiB for all games together. The oldest go first. The newest one of each game always stays; when
+- No new backup when the saves are the same as in the newest one, or when there are only empty folders.
+- 10 backups a game, 5 GiB for all games together. The oldest go first. The newest one of each game with files in it always stays; when
   only those are left and there is still no room, the new backup is skipped and the page says so.
+- Backups that hold only empty folders (made before this rule) are not shown on the page. They go when the limits say so.
+- When the game's code cannot be read, hostd tries again every 10 minutes and the page says the saves were not found.
 - A backup is skipped when the disk would have less than 2 GiB free after it. hostd tries again every 10 minutes.
 - To keep one for good, rename it (`before-the-boss.tar.gz`). hostd then no longer counts or deletes it.
 - The backups are on the same disk as the saves. They help against a broken or overwritten save, not a dead disk.

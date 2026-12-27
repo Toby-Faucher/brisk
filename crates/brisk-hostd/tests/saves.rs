@@ -10,7 +10,8 @@ const LIB: &str = r#"{"v":1,"games":[
  {"id":"emu:dolphin:rmce01","emulator":"dolphin","system":"wii","file":"/x/a.iso","name":"Wii game"},
  {"id":"emu:dolphin:gale01","emulator":"dolphin","system":"gamecube","file":"/x/b.iso","name":"GC game"},
  {"id":"emu:dolphin:no-header","emulator":"dolphin","system":"wii","file":"/x/c.iso","name":"Slug id"},
- {"id":"emu:dolphin:nosystem","emulator":"dolphin","file":"/x/d.iso","name":"No system"}]}"#;
+ {"id":"emu:dolphin:nosystem","emulator":"dolphin","file":"/x/d.iso","name":"No system"},
+ {"id":"emu:dolphin:othersystem","emulator":"dolphin","system":"nes","file":"/x/e.nes","name":"Other"}]}"#;
 
 fn setup_dir(with: bool) -> Steam {
     let mut s = steam("http://127.0.0.1:1", "http://127.0.0.1:1", None);
@@ -65,15 +66,20 @@ async fn saves_route_edges() {
         (st, v["available"].clone(), v["items"].clone()),
         (StatusCode::OK, false.into(), serde_json::json!([]))
     );
-    // a slug id has no disc id: nothing to look for, still a 200
+    assert_eq!(v["codeMissing"], false);
+    // a slug id and no game file to read the code from: a 200 that says so
     let s = setup_dir(true);
     let (st, v) = get_json(&s.cfg, "/api/games/emu:dolphin:no-header/saves").await;
     assert_eq!(
         (st, v["items"].as_array().unwrap().len()),
         (StatusCode::OK, 0)
     );
-    // no system: no saves cap, 404; unknown game 404; no secret 403
-    for u in ["emu:dolphin:nosystem", "emu:dolphin:nope", "steam:620"] {
+    assert_eq!(v["codeMissing"], true);
+    // no system and no file: the same
+    let (st, v) = get_json(&s.cfg, "/api/games/emu:dolphin:nosystem/saves").await;
+    assert_eq!((st, &v["codeMissing"]), (StatusCode::OK, &true.into()));
+    // another system: no saves cap, 404; unknown game 404; no secret 403
+    for u in ["emu:dolphin:othersystem", "emu:dolphin:nope", "steam:620"] {
         let (st, _) = get_json(&s.cfg, &format!("/api/games/{u}/saves")).await;
         assert_eq!(st, StatusCode::NOT_FOUND, "{u}");
     }
@@ -117,7 +123,8 @@ async fn no_store_and_caps_by_system() {
     };
     assert_eq!(saves("emu:dolphin:rmce01"), true);
     assert_eq!(saves("emu:dolphin:gale01"), true);
-    assert_eq!(saves("emu:dolphin:nosystem"), false);
+    assert_eq!(saves("emu:dolphin:nosystem"), true);
+    assert_eq!(saves("emu:dolphin:othersystem"), false);
 }
 
 #[tokio::test]
@@ -136,6 +143,29 @@ async fn saves_route_finds_the_disc_id_in_an_alias() {
             .any(|i| i["kind"] == "state"),
         "{v}"
     );
+}
+
+#[tokio::test]
+async fn saves_route_reads_the_code_from_the_game_file() {
+    let s = setup_dir(true);
+    let iso = s._t.path().join("mario.iso");
+    let mut head = vec![0u8; 0x60];
+    head[..6].copy_from_slice(b"RMCE01");
+    head[0x18..0x1C].copy_from_slice(&[0x5D, 0x1C, 0x9E, 0xA3]);
+    std::fs::write(&iso, head).unwrap();
+    let lib = serde_json::json!({"v": 1, "games": [{"id": "emu:dolphin:mario-kart-wii",
+        "emulator": "dolphin", "system": "wii", "file": iso, "name": "Mario Kart Wii"}]});
+    std::fs::write(s.cfg.data_dir.join("library.json"), lib.to_string()).unwrap();
+    let url = "/api/games/emu:dolphin:mario-kart-wii/saves";
+    let (_, v) = get_json(&s.cfg, url).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 2, "{v}");
+    assert_eq!(v["codeMissing"], false);
+    // a save folder with nothing in it is no save
+    let u = &s.cfg.dolphin_user_dir;
+    std::fs::remove_file(u.join("Wii/title/00010000/524d4345/data/a")).unwrap();
+    std::fs::remove_file(u.join("StateSaves/RMCE01.s03")).unwrap();
+    let (_, v) = get_json(&s.cfg, url).await;
+    assert_eq!(v["items"], serde_json::json!([]));
 }
 
 #[tokio::test]

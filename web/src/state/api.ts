@@ -144,9 +144,16 @@ export type SaveItem = {
   files?: number;
   note?: string;
 };
-/** Copies hostd keeps of an emulator game's saves. `shared`: the newest holds a memory card, so other games' saves too. */
+/** Copies with a file in them that hostd keeps of an emulator game's saves. `shared`: the newest holds a memory card, so other games' saves too. */
 export type SaveBackups = { count: number; bytes: number; last: number | null /* unix s */; shared: boolean; problem: string | null };
-export type GameSaves = { available: boolean; userDir: string; items: SaveItem[]; backups?: SaveBackups /* absent on an older hostd */ };
+/** `codeMissing`: the game's code could not be read from its file, so saves named after it are not in `items`. */
+export type GameSaves = {
+  available: boolean;
+  userDir: string;
+  items: SaveItem[];
+  backups?: SaveBackups /* absent on an older hostd */;
+  codeMissing?: boolean;
+};
 export type HostInfo = {
   name: string;
   sunshine: 'ready' | 'busy' | 'down';

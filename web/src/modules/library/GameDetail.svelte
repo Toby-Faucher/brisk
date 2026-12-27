@@ -4,7 +4,7 @@
   // and saves, achievements, news, stream history). Under 760 px it is one scrolling column.
   import { Dialog } from 'bits-ui';
   import { api, type Game, type GameInfo, type Achievements, type RaAnswer, type News, type GameLocal, type GameSaves } from '../../state/api';
-  import { backupLines, savesLine, saveRow } from './library';
+  import { backupLines, noSavesLine, savesLine, saveRow } from './library';
   import { gameCaps, gameKey } from '../../state/gameId';
   import { raView, TITLE_NOTE, VIEW_ONLY_NOTE, startPoll, REFRESH_COOLDOWN_MS } from '../../state/ra';
   import { toast, toastError } from '../../shell/Toasts.svelte';
@@ -329,7 +329,7 @@
                 {/each}
               </ul>
             {:else}
-              <p class="lab">Save states and saves show up here after you play.</p>
+              <p class="lab">{noSavesLine(emuSaves)}</p>
             {/if}
             {#if backup.length}<p class="lab backup">{#each backup as line (line)}<span>{line}</span>{/each}</p>{/if}
           </section>

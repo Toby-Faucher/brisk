@@ -963,6 +963,20 @@ describe('GameDetail with the Quit confirm', () => {
       await expect.element(page.getByText('Save states and saves show up here after you play.')).toBeInTheDocument();
     });
 
+    it('says there is nothing to back up yet, or that the saves could not be found', async () => {
+      vi.spyOn(api, 'gameInfo').mockResolvedValue(none);
+      const backups = { count: 0, bytes: 0, last: null, shared: false, problem: null };
+      const empty = { available: true, userDir: 'Dolphin user folder', items: [], backups };
+      const s = vi.spyOn(api, 'gameSaves').mockResolvedValue(empty);
+      const first = await render(GameDetail, { props: props(wii) });
+      await expect.element(page.getByText(/There is nothing to back up yet/)).toBeInTheDocument();
+      expect(page.getByText(/Last backup/).elements()).toHaveLength(0);
+      await first.unmount();
+      s.mockResolvedValue({ ...empty, codeMissing: true });
+      await render(GameDetail, { props: props(wii) });
+      await expect.element(page.getByText(/could not find this game's saves/)).toBeInTheDocument();
+    });
+
     it('an old hostd (no caps) and a Steam game never call the route', async () => {
       const s = vi.spyOn(api, 'gameSaves');
       await render(GameDetail, { props: props({ ...wii, caps: undefined, id: undefined }) });

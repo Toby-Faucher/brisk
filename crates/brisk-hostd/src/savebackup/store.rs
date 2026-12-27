@@ -31,6 +31,8 @@ pub(super) enum Fail {
     /// Over the total limit even after deleting everything that may go.
     Full,
     TooManyFiles,
+    /// The game's code could not be read, so its saves were not found.
+    NoCode,
     Io(std::io::Error),
 }
 
@@ -50,16 +52,18 @@ impl std::fmt::Display for Fail {
             Fail::LowDisk => f.write_str("the disk is almost full"),
             Fail::Full => f.write_str("the backup folder is at its size limit"),
             Fail::TooManyFiles => f.write_str("too many files or folders inside folders"),
+            Fail::NoCode => f.write_str("the game's code could not be read from its file"),
             Fail::Io(e) => e.fmt(f),
         }
     }
 }
 
 impl Fail {
-    /// What the game's page says; `None` when it is simply tried again.
+    /// What the game's page says; `None` when it is simply tried again, or when the list of saves
+    /// says it already (`NoCode`).
     fn message(&self) -> Option<&'static str> {
         match self {
-            Fail::Changed => None,
+            Fail::Changed | Fail::NoCode => None,
             Fail::LowDisk => Some("A new backup was skipped: the disk is almost full."),
             Fail::Full => Some("A new backup was skipped: the backup folder is at its size limit."),
             Fail::TooManyFiles => {
@@ -78,7 +82,7 @@ pub(super) enum Made {
     Unchanged,
 }
 
-/// What a game's page shows about its backups.
+/// What a game's page shows about its backups. Ones without a file in them are not counted.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -98,6 +102,8 @@ struct Backup {
     folder: String,
     made: u64,
     size: u64,
+    /// No file in it. One that cannot be read counts as a real backup.
+    empty: bool,
 }
 
 impl Backup {
@@ -164,21 +170,29 @@ fn make_dir(p: &Path) -> std::io::Result<()> {
 }
 
 /// The backups to delete so that `all` fits `limits`: past `keep` in one game, then the oldest of
-/// all. A game's newest is never among them, so it can be impossible (`Full`).
+/// all. A game's newest with files in it is never among them (its newest, when none has any), so it
+/// can be impossible (`Full`).
 fn surplus(mut all: Vec<Backup>, limits: &Limits) -> Result<Vec<Backup>, Fail> {
     all.sort_by_key(|b| std::cmp::Reverse(b.made));
+    let mut stays: HashMap<String, u64> = HashMap::new();
+    // Real ones first; the sort keeps each half newest first.
+    let (none, real): (Vec<_>, Vec<_>) = all.iter().partition(|b| b.empty);
+    for b in real.into_iter().chain(none) {
+        stays.entry(b.folder.clone()).or_insert(b.made);
+    }
     let mut per_game: HashMap<String, usize> = HashMap::new();
     let mut total = 0u64;
     let (mut gone, mut spare) = (vec![], vec![]);
     for b in all {
         let n = per_game.entry(b.folder.clone()).or_default();
         *n += 1;
-        if *n > limits.keep.max(1) {
+        let stays = stays.get(&b.folder) == Some(&b.made);
+        if *n > limits.keep && !stays {
             gone.push(b);
             continue;
         }
         total = total.saturating_add(b.size);
-        if *n > 1 {
+        if !stays {
             spare.push(b);
         }
     }
@@ -224,8 +238,10 @@ impl Backups {
             .iter()
             .filter_map(|n| {
                 let made = made_at(n)?;
-                let m = std::fs::symlink_metadata(dir.join(n)).ok()?;
+                let at = dir.join(n);
+                let m = std::fs::symlink_metadata(&at).ok()?;
                 m.is_file().then(|| Backup {
+                    empty: Manifest::read(&at).is_some_and(|m| m.is_empty()),
                     folder: folder.to_string(),
                     made,
                     size: m.len(),
@@ -252,7 +268,8 @@ impl Backups {
 
     /// What the page of game `id` shows. Blocking.
     pub fn status(&self, id: &str) -> Status {
-        let all = self.of_folder(&folder_of(id));
+        let mut all = self.of_folder(&folder_of(id));
+        all.retain(|b| !b.empty);
         let newest = all.first();
         Status {
             count: all.len(),
@@ -317,7 +334,8 @@ impl Backups {
         };
         let m = Manifest::of(label, made, items, entries)?;
         let last = mine
-            .first()
+            .iter()
+            .find(|b| !b.empty)
             .and_then(|b| Manifest::read(&b.path(&self.root)));
         if last.is_some_and(|l| l.same_files(&m)) {
             return Ok(Made::Unchanged);
@@ -345,6 +363,7 @@ impl Backups {
             folder,
             made,
             size: tmp.as_file().metadata()?.len(),
+            empty: m.is_empty(),
         };
         let others = self.folders().into_iter().flat_map(|f| self.of_folder(&f));
         let gone = surplus(others.chain([new.clone()]).collect(), &self.limits)?;
@@ -372,6 +391,7 @@ mod tests {
             folder: folder.into(),
             made,
             size,
+            empty: false,
         }
     }
 
@@ -421,6 +441,27 @@ mod tests {
         assert_eq!(made(surplus(all.clone(), &l(10, 30))), [1, 3, 5]);
         assert!(matches!(surplus(all.clone(), &l(10, 29)), Err(Fail::Full)));
         assert_eq!(made(surplus(all, &l(0, 60))), [1, 3, 5]);
+    }
+
+    #[test]
+    fn surplus_spares_the_newest_real_backup_behind_empty_ones() {
+        let none = |made| Backup {
+            empty: true,
+            ..b("a", made, 1)
+        };
+        let all = vec![b("a", 1, 10), b("a", 2, 10), none(3), none(4), none(5)];
+        let made = |keep, total| {
+            let gone = surplus(all.clone(), &Limits { keep, total }).unwrap();
+            let mut v: Vec<_> = gone.iter().map(|b| b.made).collect();
+            v.sort_unstable();
+            v
+        };
+        assert_eq!(made(10, 100), [0; 0]);
+        assert_eq!(made(2, 100), [1, 3]);
+        assert_eq!(made(10, 10), [1, 3, 4, 5]);
+        // A game with nothing but empty ones keeps its newest.
+        let gone = surplus(vec![none(3), none(4)], &Limits { keep: 1, total: 9 }).unwrap();
+        assert_eq!(gone, [none(3)]);
     }
 
     struct Bed {
@@ -504,6 +545,41 @@ mod tests {
         let s = bed.b.status("emu:melonds:x");
         assert_eq!((s.count, s.last, s.shared), (2, Some(4000), false));
         assert!(s.bytes > 0);
+    }
+
+    #[test]
+    fn backups_of_an_empty_folder_are_neither_shown_nor_compared_with() {
+        let bed = Bed::new();
+        let id = "emu:melonds:x";
+        let empty = |made| {
+            // as an older brisk made them
+            let at = bed.t.path().join("empty");
+            std::fs::create_dir_all(&at).unwrap();
+            let item = SaveItem {
+                kind: crate::saves::Kind::NandSave,
+                name: "data".into(),
+                path: "data".into(),
+                at,
+                size: 0,
+                modified: None,
+                files: Some(0),
+                note: None,
+            };
+            let items = [item];
+            let entries = archive::scan(&items).unwrap();
+            bed.b
+                .make(&bed.rec("x"), &items, &entries, made, &|| true)
+                .unwrap()
+        };
+        empty(1000);
+        assert_eq!(bed.b.status(id), Status::default());
+        bed.save("x", b"one");
+        assert_eq!(bed.make("x", 2000).unwrap(), Made::New);
+        empty(3000);
+        let s = bed.b.status(id);
+        assert_eq!((s.count, s.last), (1, Some(2000)));
+        assert_eq!(bed.make("x", 4000).unwrap(), Made::Unchanged);
+        assert_eq!(bed.times("x"), [3000, 2000, 1000], "all still there");
     }
 
     #[test]

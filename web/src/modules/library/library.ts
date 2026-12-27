@@ -167,15 +167,24 @@ export function wheelToX(dx: number, dy: number, scrollLeft: number, clientWidth
   return dy;
 }
 
+/** What the Saves section says in place of an empty list. */
+export function noSavesLine({ backups: b, codeMissing }: GameSaves): string {
+  if (codeMissing)
+    return `Brisk could not find this game's saves, because it can't read the game's code from its file.${b?.last ? '' : ' Nothing is backed up.'}`;
+  if (b?.last) return 'This game has no saves right now.';
+  return `${b ? 'There is nothing to back up yet. ' : ''}Save states and saves show up here after you play.`;
+}
+
 /**
  * What the Saves section says about backups, one line each: when the last one was made, that it covers more than this
  * game, and why the latest try failed. Empty when there is nothing to back up, or on an older hostd. `now` is unix ms.
  */
-export function backupLines({ items, backups: b }: GameSaves, now = Date.now()): string[] {
+export function backupLines({ items, backups: b, codeMissing }: GameSaves, now = Date.now()): string[] {
   if (!b) return [];
   const lines: string[] = [];
   if (b.last !== null) lines.push(`Last backup ${fmtAgo(b.last * 1000, now)}. ${b.count} kept, ${fmtBytes(b.bytes)}.`);
   else if (items.length && !b.problem) lines.push('No backup yet. Brisk makes one after you close the game.');
+  if (codeMissing && items.length) lines.push("Save states are missing here, because Brisk can't read the game's code from its file.");
   if (b.shared) lines.push("Backups include the whole memory card, so they hold other games' saves too.");
   if (b.problem) lines.push(b.problem);
   return lines;

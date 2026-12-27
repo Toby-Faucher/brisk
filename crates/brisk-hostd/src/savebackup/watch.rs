@@ -88,8 +88,11 @@ impl Watcher {
                 }
                 Err(Fail::Changed) => {}
                 Err(e) => {
-                    tracing::warn!("no save backup for {id}: {e}");
-                    self.failed.insert(id.to_string(), now);
+                    let again = self.failed.insert(id.to_string(), now).is_some();
+                    // It rarely changes, so not a line every ten minutes.
+                    if !(again && matches!(e, Fail::NoCode)) {
+                        tracing::warn!("no save backup for {id}: {e}");
+                    }
                 }
             }
         }
@@ -104,12 +107,16 @@ impl Watcher {
             self.seen.remove(id);
             return None;
         }
-        let items = saves::find(&self.cfg, r).unwrap_or_default();
+        let found = saves::find(&self.cfg, r);
+        let items = found.items.unwrap_or_default();
+        if items.is_empty() && found.code_missing {
+            return Some(Err(Fail::NoCode)); // the disk with the games may be back later
+        }
         let entries = match archive::scan(&items) {
             Ok(e) => e,
             Err(e) => return Some(Err(e)),
         };
-        if entries.is_empty() {
+        if !archive::any_file(&entries) {
             return Some(Ok(Made::Unchanged)); // nothing saved, nothing to lose
         }
         if self.seen.get(id) != Some(&entries) {
@@ -170,7 +177,7 @@ mod tests {
                 emulator: emulator.into(),
                 system: Some(system.into()),
                 file,
-                name: tail.into(),
+                name: format!("The game {tail}"),
                 added_at: None,
                 source: "manual".into(),
                 legacy_id: None,
@@ -397,6 +404,94 @@ mod tests {
         bed.put(".config/PCSX2/sstates/TEST-00002 (4E594478).00.p2s", b"no");
         let pairs: Vec<_> = mine.iter().zip(&at).map(|(a, b)| (*a, &**b)).collect();
         round_trip(&bed, &id, ".config/PCSX2", &pairs, true);
+    }
+
+    /// Ids made from a game's name: the code is only in the game file.
+    #[test]
+    fn games_with_a_name_for_an_id_are_backed_up() {
+        let mut bed = Bed::new();
+        let games = bed.t.path().join("home/Games");
+        let (dolphin, pcsx2) = (".local/share/dolphin-emu", ".config/PCSX2");
+        let ps3 = "dev_hdd0/home/00000001/savedata/TEST00001-AUTO/DATA.BIN";
+        for (emulator, system, file, folder, save) in [
+            (
+                "dolphin",
+                "wii",
+                "a.iso",
+                dolphin,
+                "Wii/title/00010000/52545354/data/save.bin", // RTST
+            ),
+            (
+                "dolphin",
+                "gamecube",
+                "b.iso",
+                dolphin,
+                "GC/USA/Card A/01-GTSE.gci",
+            ),
+            (
+                "pcsx2",
+                "ps2",
+                "c.iso",
+                pcsx2,
+                "sstates/TEST-00001 (4E594478).00.p2s",
+            ),
+            ("rpcs3", "ps3", "d.iso", ".config/rpcs3", ps3),
+        ] {
+            let id = bed.game(emulator, system, &format!("my-{system}-game"), file);
+            let at = games.join(file);
+            match system {
+                "wii" => crate::discid::fake::iso(&at, b"RTST01", true),
+                "gamecube" => crate::discid::fake::iso(&at, b"GTSE01", false),
+                "ps2" => crate::ps2::fake::iso(&at, "TEST_000.01"),
+                _ => crate::ps3::fake::iso(&at, "TEST00001", "Made up"),
+            }
+            let src = format!("{folder}/{save}");
+            bed.put(&src, b"GTSE01 and the rest of a save");
+            round_trip(&bed, &id, folder, &[(save, &src)], false);
+        }
+    }
+
+    #[test]
+    fn a_save_folder_without_a_file_is_not_backed_up() {
+        let mut bed = Bed::new();
+        let id = bed.game("dolphin", "wii", "RMCE01", "wii/a.iso");
+        let data = ".local/share/dolphin-emu/Wii/title/00010000/524d4345/data";
+        let dir = bed.t.path().join("home").join(data);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", dir.join("link")).unwrap();
+        bed.played(&id, 1000);
+        let mut w = bed.watcher();
+        for i in 0..3 {
+            w.step(1015 + i * 15);
+        }
+        assert!(bed.backups(&id).is_empty());
+        assert_eq!(w.backups.status(&id), Default::default());
+        // the next session leaves one
+        bed.put(&format!("{data}/sub/save.bin"), b"1");
+        bed.played(&id, 2000);
+        w.step(2015);
+        w.step(2030);
+        assert_eq!(bed.backups(&id).len(), 1);
+    }
+
+    #[test]
+    fn a_game_whose_code_cannot_be_read_is_tried_again() {
+        let mut bed = Bed::new();
+        let id = bed.game("dolphin", "wii", "my-game", "wii/a.iso"); // not a disc
+        bed.put(
+            ".local/share/dolphin-emu/StateSaves/RTST01.s01",
+            b"a save state",
+        );
+        bed.played(&id, 1000);
+        let mut w = bed.watcher();
+        w.step(1015);
+        w.step(1030);
+        assert!(bed.backups(&id).is_empty());
+        let file = bed.t.path().join("home/Games/wii/a.iso");
+        crate::discid::fake::iso(&file, b"RTST01", true);
+        w.step(1015 + RETRY_S);
+        w.step(1030 + RETRY_S);
+        assert_eq!(bed.backups(&id).len(), 1);
     }
 
     #[test]
