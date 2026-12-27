@@ -6,14 +6,15 @@
 // 100 ms while anything is off neutral and every 250 ms idle. When the stream is backed up,
 // stick-only frames are skipped (the next poll sends the newest); button changes never are. The bridge drops repeats and keeps every button change; the resend also keeps its 1 s
 // held-input watchdog quiet. The Gamepad API only updates for a focused page, so pads are polled
-// (4 ms timer, rAF as a backup) only while the document is focused and visible; leaving releases
+// (4 ms timer, rAF as a backup) only while the document is focused and visible; with no pad attached only
+// every IDLE_POLL_MS, and `gamepadconnected` starts the fast polling at once. Leaving releases
 // every pad (neutral, still attached). pagehide, a pad's disconnect and the transport closing
 // detach it (neutral, then removal: Sunshine frees its virtual pad).
 //
 // No deadzone here: Sunshine passes values straight to its virtual pad (virtualhid_input.cpp
 // normalize_axis), like a real pad, and games apply their own.
 import { listener } from './listen';
-import { FOCUS_GRACE_MS, SecondWindow } from './second';
+import { FOCUS_GRACE_MS, SecondWindow, type SecondWin } from './second';
 
 export const KIND_GAMEPAD = 0x15;
 export const KIND_GAMEPAD_GONE = 0x16;
@@ -21,6 +22,7 @@ export const KIND_GAMEPAD_GONE = 0x16;
 export const KIND_RUMBLE = 0x20;
 export const MAX_PADS = 4;
 export const POLL_MS = 4;
+export const IDLE_POLL_MS = 250;
 export const ACTIVE_RESEND_MS = 100;
 export const IDLE_RESEND_MS = 250;
 /// One effect's length; a rumble still on is replayed every RUMBLE_REFRESH_MS, so a lost page
@@ -150,6 +152,11 @@ export class GamepadSender {
     private getGamepads: () => readonly (PadLike | null)[],
     private onpads: (p: PadInfo[]) => void = () => {},
   ) {}
+
+  /// A pad is attached.
+  get attached() {
+    return this.slots.some((s) => s);
+  }
 
   /// Reads every pad and sends what changed or is due again.
   poll() {
@@ -310,23 +317,44 @@ export function attachGamepads(
     // With two windows a moment without focus is a click from one to the other: a held stick stays held.
     return seen === now || (!!second.now && now - seen < FOCUS_GRACE_MS);
   };
-  const tick = () => (focused() && !held() ? s.poll() : s.release());
   // Chrome clamps timers in a hidden tab, but nothing is polled there anyway.
-  const timer = setInterval(tick, POLL_MS);
+  let every = POLL_MS;
+  let timer = setInterval(tick, every);
+  let timer2: { win: SecondWin; id: number } | null = null; // the second window's
   let frame = 0;
-  const loop = () => {
-    tick();
+  function tick() {
+    if (focused() && !held()) s.poll();
+    else s.release();
+    const want = s.attached ? POLL_MS : IDLE_POLL_MS;
+    if (want === every) return;
+    every = want;
+    clearInterval(timer);
+    timer = setInterval(tick, every);
+    if (timer2) {
+      timer2.win.clearInterval(timer2.id);
+      timer2.id = timer2.win.setInterval(tick, every);
+    }
+    caf(frame);
+    if (s.attached) frame = raf(loop);
+  }
+  function loop() {
     frame = raf(loop);
-  };
+    tick();
+  }
   frame = raf(loop);
   const gone = new AbortController();
   const on = listener(gone.signal);
+  on(win, 'gamepadconnected', tick);
   const away = () => (second.now ? tick() : s.release());
   on(win, 'blur', away);
   on(doc, 'visibilitychange', () => doc.visibilityState === 'hidden' && away());
   second.each(gone.signal, (two, closed2) => {
-    const t = two.win.setInterval(tick, POLL_MS); // the page's own timers are slow while it is covered
-    closed2.addEventListener('abort', () => two.win.clearInterval(t));
+    const t = (timer2 = { win: two.win, id: two.win.setInterval(tick, every) }); // the page's own timers are slow while it is covered
+    listener(closed2)(two.win, 'gamepadconnected', tick);
+    closed2.addEventListener('abort', () => {
+      two.win.clearInterval(t.id);
+      if (timer2 === t) timer2 = null;
+    });
   });
   on(win, 'pagehide', () => s.detachAll());
   on(win, 'gamepaddisconnected', (e) => s.disconnected(e.gamepad.index));
