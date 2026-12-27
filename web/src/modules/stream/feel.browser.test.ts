@@ -7,7 +7,7 @@ import { navigate } from 'astro:transitions/client';
 import { api, type StreamInfo } from '../../state/api';
 import { testGame } from '../../test/game';
 import QuitDialog, { askQuit } from '../../shell/QuitDialog.svelte';
-import { PAD } from './osk';
+import { PAD } from '../../lib/padnav';
 import Stream from './Stream.svelte';
 
 const fake = vi.hoisted(() => ({ first: [] as (() => void)[] }));

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import KeysPanel from './KeysPanel.svelte';
-import { PAD, type PadView } from './osk';
+import { PAD, type PadView } from '../../lib/padnav';
 
 /** One fake controller whose buttons the test presses; the panel polls it every frame. */
 function fakePad() {

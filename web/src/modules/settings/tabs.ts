@@ -2,6 +2,8 @@ import { emulatorOf, sectionOf } from './emulators/registry';
 
 export const TABS = ['general', 'streaming', 'controller', 'emulators', 'launch', 'about'] as const;
 export type Tab = (typeof TABS)[number];
+/** The tabs that read the controller themselves; the page's own controller navigation stays out of them (shell/pageNav.ts). */
+export const PADS: readonly Tab[] = ['controller', 'emulators'];
 export const TAB_KEY = 'brisk.settingsTab';
 
 const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);

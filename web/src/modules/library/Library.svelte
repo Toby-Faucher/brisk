@@ -18,7 +18,7 @@
   import GameDetail from './GameDetail.svelte';
   import Hero from './Hero.svelte';
   import Shelf from './Shelf.svelte';
-  import { libraryNav } from './nav';
+  import { libraryKeys } from '../../shell/pageNav';
   import { placeFor, savePlace, type Place, type ShelfPlace } from './place';
   import { almostDone, backlog, filterBySystem, filterByTag, filterGames, pickRandom, searchGames, shelves, SMART_TAGS, sortGames, systemsIn, type Filter, type Sort } from './library';
 
@@ -181,7 +181,7 @@
     const offNotes = watchNotes();
     const offRemap = watchRemap();
     document.addEventListener('astro:before-swap', leave);
-    const offNav = libraryNav();
+    const offNav = libraryKeys();
     return () => (offNav(), document.removeEventListener('astro:before-swap', leave), offGames(), offPrefs(), offNotes(), offRemap());
   });
 

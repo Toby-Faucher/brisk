@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CODE_TO_VK } from '../../lib/input';
-import { CHORD_MS, COMMON, FULL, PAD, padActions, padChord, snap, step, stickyKeys, type PadView } from './osk';
+import { PAD, type PadView } from '../../lib/padnav';
+import { CHORD_MS, COMMON, FULL, padChord, step, stickyKeys } from './osk';
 
 const pad = (pressed: number[], axes: number[] = [0, 0, 0, 0]): PadView => ({
   buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i) })),
@@ -72,23 +73,6 @@ describe('step', () => {
     expect(step(rows, [2, 11], 'down')).toEqual([3, 1]);
     expect(step(rows, [3, 1], 'down')).toEqual([0, 1]);
     expect(step(rows, [0, 3], 'up')).toEqual([3, 1]);
-  });
-});
-
-describe('pad navigation', () => {
-  it('reads A, B and a direction from the d-pad or the left stick', () => {
-    expect(snap(pad([PAD.A, PAD.UP]))).toEqual({ a: true, b: false, dir: 'up' });
-    expect(snap(pad([], [0.9, 0]))).toEqual({ a: false, b: false, dir: 'right' });
-    expect(snap(pad([], [0.3, -0.3]))).toEqual({ a: false, b: false, dir: null });
-    expect(snap({ buttons: [], axes: [] })).toEqual({ a: false, b: false, dir: null });
-  });
-  it('acts on edges only: a held direction moves once', () => {
-    const rest = { a: false, b: false, dir: null };
-    expect(padActions(rest, { a: false, b: false, dir: 'left' })).toEqual([{ type: 'move', dir: 'left' }]);
-    expect(padActions({ a: false, b: false, dir: 'left' }, { a: false, b: false, dir: 'left' })).toEqual([]);
-    expect(padActions(rest, { a: true, b: false, dir: null })).toEqual([{ type: 'press' }]);
-    expect(padActions({ a: true, b: false, dir: null }, rest)).toEqual([{ type: 'release' }]);
-    expect(padActions(rest, { a: false, b: true, dir: null })).toEqual([{ type: 'close' }]);
   });
 });
 

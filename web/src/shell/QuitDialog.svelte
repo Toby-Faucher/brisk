@@ -16,7 +16,7 @@
   let byPad = false;
 
   /** Opens the confirm; focus returns to what had it when the confirm closes. `pad`: asked from the stream's menu with a
-   *  controller, which then answers here. (The Library moves its own controller focus in dialogs, library/nav.ts.) */
+   *  controller, which then answers here. (The other pages move their controller focus in dialogs themselves, pageNav.ts.) */
   export function askQuit(g: Game, force = false, pad = false) {
     byPad = pad;
     back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -26,7 +26,7 @@
 
 <script lang="ts">
   import { Dialog } from 'bits-ui';
-  import { padNav } from '../modules/stream/padnav';
+  import { padNav } from '../lib/padnav';
   const ask = flow.ask;
   // the text stays while the dialog plays its exit (ask is already null then)
   let last = $state($ask);

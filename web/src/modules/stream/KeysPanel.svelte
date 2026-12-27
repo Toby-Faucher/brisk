@@ -48,13 +48,14 @@
 
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { COMMON, FULL, MOD_BITS, padActions, snap, step, stickyKeys, type Key, type PadSnap, type PadView, type Send } from './osk';
+  import { livePads, merged, padActions } from '../../lib/padnav';
+  import { COMMON, FULL, MOD_BITS, step, stickyKeys, type Key, type Send } from './osk';
 
   let {
     send,
     onclose,
     onmenu,
-    pads = () => (typeof navigator !== 'undefined' && navigator.getGamepads ? navigator.getGamepads() : []),
+    pads = livePads,
   }: {
     /** One key to the host (`KeyboardEvent.code`, down or up, modifier bits). */
     send: Send;
@@ -62,7 +63,7 @@
     /** Open the stream's menu instead; `pad`: with a controller. */
     onmenu?: (pad: boolean) => void;
     /** The pads to read for navigation (tests pass fakes). */
-    pads?: () => readonly (PadView | null)[];
+    pads?: typeof livePads;
   } = $props();
 
   let more = $state(false);
@@ -87,15 +88,10 @@
 
   onMount(() => {
     focusAt();
-    let prev: PadSnap = { a: false, b: false, dir: null };
     let raf = 0;
-    const merged = (): PadSnap => {
-      const all = (pads() ?? []).filter((p): p is PadView => !!p).map(snap);
-      return { a: all.some((s) => s.a), b: all.some((s) => s.b), dir: all.find((s) => s.dir)?.dir ?? null };
-    };
-    prev = merged(); // the chord that opened the panel is still held: no edges from it
+    let prev = merged(pads()); // the chord that opened the panel is still held: no edges from it
     const loop = () => {
-      const cur = merged();
+      const cur = merged(pads());
       for (const a of padActions(prev, cur)) {
         if (a.type === 'move') {
           const g = grid();

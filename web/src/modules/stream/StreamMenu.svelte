@@ -6,7 +6,7 @@
   import Icon from '../../ui/Icon.svelte';
   import { steamAsks } from './launch';
   import { menuGames, names, toQuit } from './menu';
-  import { padNav } from './padnav';
+  import { padNav } from '../../lib/padnav';
 
   let {
     open = $bindable(false),

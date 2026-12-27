@@ -8,6 +8,7 @@ import Library from './Library.svelte';
 import Toasts from '../../shell/Toasts.svelte';
 import { testGame } from '../../test/game';
 import { until } from '../../test/frames';
+import ShellHarness from '../../test/ShellHarness.svelte';
 
 const g = (appid: number, name: string, o: Partial<Game> = {}): Game => testGame({ appid, name, playtimeMin: 100, ...o });
 const list = [
@@ -339,7 +340,7 @@ describe('Library on a wide screen', () => {
     ]);
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     try {
-      await render(Library);
+      await render(ShellHarness, { props: { path: '/library', page: Library } }); // the Shell reads the controller
       const focus = () => document.activeElement?.querySelector('.name')?.textContent ?? document.activeElement?.getAttribute('aria-label');
       const cards = () => document.querySelectorAll('[data-shelf="Installed"] .g').length;
       await until(() => cards() > 15); // the shelf measures itself on a frame, then mounts what fits
@@ -359,9 +360,10 @@ describe('Library on a wide screen', () => {
         await new Promise(requestAnimationFrame); // the shelf scrolls and mounts the next cards
       }
       await press(14, () => expect.poll(focus).toBe('Game 38'));
+      const above = document.activeElement!.getBoundingClientRect().left;
       await press(13, () => expect.poll(focus).toMatch(/^Game [4-7]\d$/)); // straight down: a card of Not installed
       const { left, right } = document.activeElement!.getBoundingClientRect();
-      expect(left).toBeGreaterThan(1280); // the one below, not the shelf's first
+      expect(Math.abs(left - above)).toBeLessThan(138); // the one below, not the shelf's first
       expect(right).toBeLessThanOrEqual(2560);
     } finally {
       await page.viewport(1280, 800);

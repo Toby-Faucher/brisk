@@ -1,6 +1,8 @@
-// On-screen keys for the Stream page: the key rows, sticky modifiers, controller navigation and
+// On-screen keys for the Stream page: the key rows, sticky modifiers, moving between the keys and
 // the controller chord that opens them. Pure logic; KeysPanel.svelte draws it. Keys go to the host
 // by `KeyboardEvent.code`, like physical keys (lib/input.ts CODE_TO_VK).
+
+import { PAD, type Dir, type PadView } from '../../lib/padnav';
 
 export type Key = { code: string; label: string; w?: number };
 
@@ -72,8 +74,6 @@ export function stickyKeys(send: Send) {
   };
 }
 
-export type Dir = 'up' | 'down' | 'left' | 'right';
-
 /** Moves `at` (row, column) on `rows` (each entry a row length); the column is clamped to the new row. */
 export function step(rows: number[], [r, c]: [number, number], d: Dir): [number, number] {
   if (d === 'left' || d === 'right') {
@@ -82,42 +82,6 @@ export function step(rows: number[], [r, c]: [number, number], d: Dir): [number,
   }
   const nr = (r + (d === 'down' ? 1 : rows.length - 1)) % rows.length;
   return [nr, Math.min(c, rows[nr] - 1)];
-}
-
-/** The pad buttons the panel uses (standard mapping). */
-export const PAD = { A: 0, B: 1, BACK: 8, START: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
-const STICK = 0.6;
-
-export type PadView = { buttons: readonly { pressed: boolean }[]; axes: readonly number[] };
-export type PadSnap = { a: boolean; b: boolean; dir: Dir | null };
-
-/** What one pad says to the panel right now: A, B and a direction (d-pad or left stick). */
-export function snap(p: PadView): PadSnap {
-  const on = (i: number) => !!p.buttons[i]?.pressed;
-  const [x = 0, y = 0] = p.axes;
-  const dir: Dir | null =
-    on(PAD.UP) || y < -STICK
-      ? 'up'
-      : on(PAD.DOWN) || y > STICK
-        ? 'down'
-        : on(PAD.LEFT) || x < -STICK
-          ? 'left'
-          : on(PAD.RIGHT) || x > STICK
-            ? 'right'
-            : null;
-  return { a: on(PAD.A), b: on(PAD.B), dir };
-}
-
-export type PadAction = { type: 'move'; dir: Dir } | { type: 'press' } | { type: 'release' } | { type: 'close' };
-
-/** The actions between two snapshots: only edges count, so a held direction moves once. */
-export function padActions(prev: PadSnap, cur: PadSnap): PadAction[] {
-  const out: PadAction[] = [];
-  if (cur.dir && cur.dir !== prev.dir) out.push({ type: 'move', dir: cur.dir });
-  if (cur.a && !prev.a) out.push({ type: 'press' });
-  if (!cur.a && prev.a) out.push({ type: 'release' });
-  if (cur.b && !prev.b) out.push({ type: 'close' });
-  return out;
 }
 
 export const CHORD_MS = 600;
