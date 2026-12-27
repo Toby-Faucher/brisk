@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advancedReq, edgeReveal, holdEsc, qualityLine, qualityName } from './ghostbar';
+import { advancedReq, edgeReveal, holdEsc, parseRate, qualityLine, qualityName, rateLine } from './ghostbar';
 
 describe('edgeReveal', () => {
   it('reveals_at_top_edge', () => {
@@ -80,5 +80,19 @@ describe('quality label', () => {
     expect(qualityName(null, {})).toBe('Custom');
     expect(qualityLine('crisp', 'h264', { width: null, height: null })).toBe('1080p · 60 fps · H.264 · 40 Mbps');
     expect(qualityLine('custom', 'h264', undefined)).toBe('custom · H.264');
+  });
+});
+
+describe('automatic bitrate', () => {
+  const line = (step: number, why: number) => rateLine(parseRate((step + 1) | (why << 4), 20000)!);
+  it('says the bitrate now and why it dropped', () => {
+    expect(line(0, 0)).toBe('Automatic · full 20 Mbps');
+    expect(line(3, 1)).toBe('Automatic · 8.4 of 20 Mbps, slow connection');
+    expect(line(8, 2)).toBe('Automatic · 2 of 20 Mbps, frames were dropped');
+    expect(line(0, 3)).toBe('Automatic · fixed at 20 Mbps, Sunshine needs an update');
+  });
+  it('is nothing for a fixed preset or an old bridge', () => {
+    expect(parseRate(0, 20000)).toBeNull();
+    expect(parseRate(1, null)).toBeNull();
   });
 });

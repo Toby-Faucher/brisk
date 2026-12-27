@@ -22,6 +22,8 @@ export interface FrameHeader {
   idr: boolean;
   captureNs: bigint;
   bridgeNs: bigint;
+  /// The automatic bitrate's state (bits 1-6 of the flags); 0 with a fixed one.
+  rate: number;
 }
 
 export function parseHeader(b: Uint8Array): FrameHeader {
@@ -32,6 +34,7 @@ export function parseHeader(b: Uint8Array): FrameHeader {
     idr: (v.getUint8(4) & FLAG_IDR) !== 0,
     captureNs: v.getBigUint64(5, true),
     bridgeNs: v.getBigUint64(13, true),
+    rate: v.getUint8(4) >> 1,
   };
 }
 
@@ -196,6 +199,8 @@ export interface VideoStats {
   keyRequests: number;
   decodeQueueSize: number;
   lastError: string | null;
+  /// `FrameHeader.rate` of the last frame.
+  rate?: number;
   /// Windows of the last 600 frames, ms.
   bridgeCaptureMs: Window;
   decodeMs: Window;
@@ -361,6 +366,7 @@ export function startVideo(
   const onFrame = (b: Uint8Array, arrival: number) => {
     const h = parseHeader(b);
     stats.framesReceived++;
+    stats.rate = h.rate;
     stats.bytesReceived += b.length;
     stats.lastBytes = b.length - HEADER_LEN;
     if (stats.lastBytes < 300) {

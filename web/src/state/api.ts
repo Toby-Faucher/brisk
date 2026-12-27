@@ -154,7 +154,15 @@ export type HostInfo = {
   path: 'direct' | 'relay' | null;
   relay: string | null;
 };
-export type Preset = 'fast' | 'balanced' | 'crisp' | 'custom';
+export type Preset = 'auto' | 'fast' | 'balanced' | 'crisp' | 'custom';
+/** What the user reads for each preset. `auto` is Balanced's bitrate, lowered while the connection is too slow for it. */
+export const PRESET_NAME: Record<Preset, string> = {
+  auto: 'Automatic',
+  fast: 'Fast',
+  balanced: 'Balanced',
+  crisp: 'Crisp',
+  custom: 'Custom',
+};
 export type Codec = 'h264' | 'hevc';
 /** `codec` defaults to h264 on hostd. */
 export type StreamReq = {
@@ -622,7 +630,14 @@ export const api = {
   stream: () => call<StreamInfo>('GET', '/api/stream'),
   startStream: (req: StreamReq) => {
     const { game, ...rest } = req;
-    return call<StreamInfo>('POST', '/api/stream', game === undefined ? rest : { ...rest, ...nameGame(game) }, SLOW);
+    const send = (r: Omit<StreamReq, 'game'>) =>
+      call<StreamInfo>('POST', '/api/stream', game === undefined ? r : { ...r, ...nameGame(game) }, SLOW);
+    if (rest.preset !== 'auto') return send(rest);
+    // A hostd from before Automatic refuses the name: the same bitrate, fixed.
+    return send(rest).catch((e) => {
+      if (e instanceof ApiError && e.status === 400) return send({ ...rest, preset: 'balanced' });
+      throw e;
+    });
   },
   stopStream: () => call<StreamInfo>('DELETE', '/api/stream', undefined, SLOW),
   /** The Big Picture toggle, and how the game on a desktop stream is doing. */

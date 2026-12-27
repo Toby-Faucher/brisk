@@ -1,5 +1,5 @@
 // View model of the History page: pure formatting, no fetching.
-import type { SeriesPoint, SessionRec, SessionStats } from '../../state/api';
+import { PRESET_NAME, type SeriesPoint, type SessionRec, type SessionStats } from '../../state/api';
 import { DASH } from '../../ui/format';
 import { fold } from '../library/library';
 
@@ -32,11 +32,9 @@ export function fmtClock(s: number): string {
   return h ? `${h}:${p2(m)}:${p2(t % 60)}` : `${m}:${p2(t % 60)}`;
 }
 
-const PRESET = { fast: 'Fast', balanced: 'Balanced', crisp: 'Crisp', custom: 'Custom' } as const;
-
 /** `Crisp · HEVC · 40 Mbps`; codec and bitrate only when the record has them. */
 export function qualityLabel(r: SessionRec): string {
-  const parts: string[] = [PRESET[r.preset] ?? r.preset];
+  const parts: string[] = [PRESET_NAME[r.preset] ?? r.preset];
   if (r.codec) parts.push(r.codec === 'hevc' ? 'HEVC' : 'H.264');
   if (r.bitrateKbps) parts.push(`${+(r.bitrateKbps / 1000).toFixed(1)} Mbps`);
   return parts.join(' · ');

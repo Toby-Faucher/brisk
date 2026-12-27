@@ -113,9 +113,11 @@ describe('parseHeader', () => {
     v.setBigUint64(5, 123456789012345n, true);
     v.setBigUint64(13, 123456795012345n, true);
     const h = parseHeader(b);
-    expect(h).toEqual({ idx: 0xfffffffe, idr: true, captureNs: 123456789012345n, bridgeNs: 123456795012345n });
+    expect(h).toEqual({ idx: 0xfffffffe, idr: true, captureNs: 123456789012345n, bridgeNs: 123456795012345n, rate: 0 });
     b[4] = 2;
     expect(parseHeader(b).idr).toBe(false);
+    b[4] = 1 | (5 << 1) | (2 << 5); // the automatic bitrate's bits leave the key frame flag alone
+    expect(parseHeader(b)).toMatchObject({ idr: true, rate: 5 | (2 << 4) });
   });
   it('rejects a short frame', () => {
     expect(() => parseHeader(new Uint8Array(20))).toThrow();

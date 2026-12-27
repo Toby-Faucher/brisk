@@ -29,8 +29,10 @@ web-transport-proto = "0.6"
 
 [dev-dependencies]
 proptest.workspace = true
-# Paused clock for the held-key watchdog tests.
-tokio = { workspace = true, features = ["test-util"] }
+rustix = { workspace = true, features = ["net"] }
+socket2 = { version = "0.6", features = ["all"] }
+# Paused clock for the held-key watchdog tests; threads for the limited link measurement.
+tokio = { workspace = true, features = ["test-util", "rt-multi-thread"] }
 tempfile.workspace = true
 url = "2"
 

@@ -146,7 +146,7 @@ async fn a_frame_read_to_the_end_is_acked() {
         u.read_to_end(1 << 20).await.unwrap().len()
     };
     let f = frame(1000);
-    let (sent, n) = tokio::join!(send_frame_stream(&s, &f, &mut cancel), reader);
+    let (sent, n) = tokio::join!(send_frame_stream(&s, &f, 0, &mut cancel), reader);
     assert_eq!(n, 3 + 21 + 1000); // 0x40 0x54 + session id 0, header, payload
     assert!(sent.acked && sent.bridge_ns.is_some());
 }
@@ -163,7 +163,7 @@ async fn stop_sending_is_not_an_ack() {
     };
     let f = frame(4 << 20);
     let sent = tokio::select! {
-        s = send_frame_stream(&s, &f, &mut cancel) => s,
+        s = send_frame_stream(&s, &f, 0, &mut cancel) => s,
         _ = reader => unreachable!(),
     };
     assert!(!sent.acked, "the browser stopped the stream");
@@ -181,7 +181,7 @@ async fn a_cancelled_frame_is_reset_and_not_acked() {
         u.read_to_end(8 << 20).await
     };
     let f = frame(4 << 20);
-    let (sent, read) = tokio::join!(send_frame_stream(&s, &f, &mut cancel), reader);
+    let (sent, read) = tokio::join!(send_frame_stream(&s, &f, 0, &mut cancel), reader);
     assert!(!sent.acked);
     assert!(
         matches!(

@@ -125,3 +125,12 @@ fn recorded_tap_frames_parse() {
     }
     assert!(idr >= 1, "no IDR among the recorded frames");
 }
+
+#[test]
+fn live_bitrate_message_and_flag() {
+    assert_eq!(&bitrate_msg(750), b"BRAT\xee\x02\0\0");
+    assert_eq!(
+        FLAG_LIVE_BITRATE & (FLAG_IDR | FLAG_AFTER_RFI | FLAG_NO_CAPTURE_TS | FLAG_GAP),
+        0
+    );
+}

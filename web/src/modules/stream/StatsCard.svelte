@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DASH } from '../../ui/format';
+  import { rateLine } from './ghostbar';
   import type { StatsView } from './session';
 
   let { stats, path }: { stats: StatsView; path: string | null } = $props();
@@ -38,6 +39,7 @@
       </svg>
     </div>
   {/each}
+  {#if stats.rate}<p class="meta">{rateLine(stats.rate)}</p>{/if}
   {#if stats.width}
     <p class="meta mono">{stats.width}×{stats.height} · {stats.codec ?? DASH} · {stats.hw === 'prefer-hardware' ? 'hw decode' : 'sw decode'}</p>
   {/if}

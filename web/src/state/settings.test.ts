@@ -14,7 +14,7 @@ async function fresh() {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('settings', () => {
-  it('defaults_are_mint_balanced', async () => {
+  it('defaults_are_mint_automatic', async () => {
     vi.stubGlobal('localStorage', memStorage());
     expect(get(await fresh())).toEqual({
       accent: 'mint',
@@ -22,7 +22,7 @@ describe('settings', () => {
       mode: 'light',
       sounds: true,
       shaders: true,
-      defaultPreset: 'balanced',
+      defaultPreset: 'auto',
       clipboardSync: true,
       replaySeconds: 0,
       keepAwake: true,

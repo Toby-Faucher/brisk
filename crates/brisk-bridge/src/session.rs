@@ -25,6 +25,7 @@ use brisk_proto::sdp::SS_ENC_AUDIO;
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::rate::{RateControl, Why};
 use crate::{input, mic, wt};
 
 /// More unacknowledged frame streams than this means the browser is behind.
@@ -74,9 +75,11 @@ impl std::ops::AddAssign for PacerStats {
 }
 
 /// The browser-leg drop policy for one viewer. It starts waiting for a key frame (the decoder
-/// needs one after `configure`). Holds at most `MAX_BEHIND + 1` frame indices.
+/// needs one after `configure`). Holds at most `MAX_BEHIND + 1` frame indices (plus the path's own).
 pub struct Pacer {
     in_flight: VecDeque<u64>,
+    /// Frames allowed in flight on top of [`MAX_BEHIND`]: 0 unless the bitrate is automatic.
+    path_frames: usize,
     want_key: bool,
     last_idr_ns: Option<u64>,
     idr_gap_ns: u64,
@@ -98,6 +101,7 @@ impl Pacer {
     pub fn new() -> Self {
         Self {
             in_flight: VecDeque::with_capacity(MAX_BEHIND + 1),
+            path_frames: 0,
             want_key: true,
             last_idr_ns: None,
             idr_gap_ns: IDR_EVERY_NS,
@@ -107,10 +111,15 @@ impl Pacer {
         }
     }
 
+    /// Allows `n` more frames in flight: those a long path holds without any being late.
+    pub fn set_path_frames(&mut self, n: usize) {
+        self.path_frames = n;
+    }
+
     /// Decides what to do with frame `idx` arriving at `now_ns`.
     pub fn on_frame(&mut self, idx: u64, idr: bool, now_ns: u64) -> Decision {
         let mut d = Decision::default();
-        if self.in_flight.len() > MAX_BEHIND {
+        if self.in_flight.len() > MAX_BEHIND + self.path_frames {
             d.reset = self.in_flight.drain(..).collect();
             self.stats.reset += d.reset.len() as u64;
             self.want_key = true;
@@ -229,6 +238,11 @@ impl Hist {
 
 /// Header flag: the frame is an IDR (an EncodedVideoChunk of type "key").
 pub const FLAG_IDR: u8 = 1;
+/// Header flag bits 1 to 4: the automatic bitrate's step plus one (see [`RateControl::rung`]);
+/// 0 when the bitrate is not automatic. Bits 5 and 6: the [`Why`].
+pub fn rate_flags(rung: u8, why: Why) -> u8 {
+    (rung + 1) << 1 | (why as u8) << 5
+}
 /// `frame_idx u32, flags u8, capture_ns u64, bridge_ns u64`, little-endian, then Annex B.
 pub const HEADER_LEN: usize = 21;
 /// Browser message (a one-byte uni stream): "my decoder needs a key frame".
@@ -573,7 +587,8 @@ enum Ev {
 /// Forwards tap frames and the audio datagrams from `audio` (raw, from the RTP socket) to the
 /// newest viewer until the tap or the control session fails; never returns `Ok`. A new viewer
 /// replaces the old one (a reloaded tab). Each viewer's input streams feed `input` (sent to the
-/// host by [`input::send_loop`], which runs beside this).
+/// host by [`input::send_loop`], which runs beside this). `rate` lowers the bitrate when the link
+/// is too slow for it; without it, or on a Sunshine that cannot, the bitrate stays as it was asked.
 #[expect(clippy::too_many_arguments)]
 pub async fn forward(
     tap: &mut TapConn,
@@ -583,6 +598,7 @@ pub async fn forward(
     audio: &mut mpsc::Receiver<Bytes>,
     arx: &mut AudioRx,
     input: &Arc<input::Shared>,
+    mut rate: Option<RateControl>,
     r: &mut Report,
 ) -> brisk_client::Result<()> {
     let acceptor = wt::Acceptor::new(token, HANDSHAKE_WAIT);
@@ -634,6 +650,9 @@ pub async fn forward(
                 let s = Arc::new(s);
                 tokio::spawn(input::serve(s.clone(), input.clone()));
                 tokio::spawn(mic::serve(s.clone()));
+                if let Some(rc) = rate.as_mut() {
+                    rc.new_path(s.min_rtt().as_nanos() as u64, monotonic_ns());
+                }
                 viewer = Some(Viewer {
                     id: r.viewers,
                     s,
@@ -649,7 +668,27 @@ pub async fn forward(
                     r.tap_capture.add(f.tap_ns.saturating_sub(f.capture_ns));
                 }
                 let Some(v) = viewer.as_mut() else { continue };
-                let d = v.pacer.on_frame(f.idx, f.idr, monotonic_ns());
+                let now = monotonic_ns();
+                let mut flags = if f.idr { FLAG_IDR } else { 0 };
+                if let Some(rc) = rate.as_mut() {
+                    v.pacer.set_path_frames(rc.path_frames());
+                    if !tap.live_bitrate() {
+                        flags |= rate_flags(0, Why::Fixed);
+                    } else {
+                        if let Some(permille) = rc.tick(now) {
+                            // A lost message only leaves the bitrate where it is.
+                            match tap.set_bitrate(permille) {
+                                Ok(()) => println!("bitrate\t{permille}/1000 {:?}", rc.why()),
+                                Err(e) => tracing::warn!("bitrate {permille}/1000: {e}"),
+                            }
+                        }
+                        flags |= rate_flags(rc.rung(), rc.why());
+                    }
+                }
+                let d = v.pacer.on_frame(f.idx, f.idr, now);
+                if let Some(rc) = rate.as_mut().filter(|_| !d.reset.is_empty()) {
+                    rc.on_give_up(now);
+                }
                 for i in d.reset {
                     v.cancels.remove(&i);
                 }
@@ -659,7 +698,14 @@ pub async fn forward(
                 if d.send {
                     let (cancel_tx, cancel) = oneshot::channel();
                     v.cancels.insert(f.idx, cancel_tx);
-                    tokio::spawn(send_frame(v.s.clone(), v.id, f, done_tx.clone(), cancel));
+                    tokio::spawn(send_frame(
+                        v.s.clone(),
+                        v.id,
+                        f,
+                        flags,
+                        done_tx.clone(),
+                        cancel,
+                    ));
                 }
             }
             Ev::Done(d) => {
@@ -671,6 +717,9 @@ pub async fn forward(
                 }
                 if let Some(v) = viewer.as_mut().filter(|v| v.id == d.viewer) {
                     v.pacer.on_done(d.idx, d.acked);
+                    if let (Some(rc), Some(b), true) = (rate.as_mut(), d.bridge_ns, d.acked) {
+                        rc.on_acked(b, monotonic_ns());
+                    }
                     v.cancels.remove(&d.idx);
                 }
             }
@@ -738,10 +787,11 @@ pub struct Sent {
     pub acked: bool,
 }
 
-/// One frame on one uni stream; reset if `cancel` fires (or its sender is dropped) first.
+/// One frame on one uni stream, `flags` in its header; reset if `cancel` fires (or its sender is dropped) first.
 pub async fn send_frame_stream(
     s: &wt::Session,
     f: &TapFrame,
+    flags: u8,
     cancel: &mut oneshot::Receiver<()>,
 ) -> Sent {
     let mut sent = Sent {
@@ -755,7 +805,6 @@ pub async fn send_frame_stream(
     if let Some(mut st) = opened {
         let now = monotonic_ns();
         sent.bridge_ns = Some(now);
-        let flags = if f.idr { FLAG_IDR } else { 0 };
         let h = frame_header(f.idx, flags, f.capture_ns, now);
         let written = tokio::select! {
             w = write_frame(&mut st, &h, f.annexb.clone()) => Some(w.is_some()),
@@ -775,10 +824,11 @@ async fn send_frame(
     s: Arc<wt::Session>,
     viewer: u32,
     f: TapFrame,
+    flags: u8,
     done: mpsc::UnboundedSender<Done>,
     mut cancel: oneshot::Receiver<()>,
 ) {
-    let sent = send_frame_stream(&s, &f, &mut cancel).await;
+    let sent = send_frame_stream(&s, &f, flags, &mut cancel).await;
     let _ = done.send(Done {
         viewer,
         idx: f.idx,
@@ -805,6 +855,19 @@ async fn write_frame(st: &mut quinn::SendStream, h: &[u8], annexb: Bytes) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rate_flags_fill_bits_1_to_6_only() {
+        assert_eq!(
+            rate_flags(0, Why::Full),
+            0b000_0010,
+            "step 0 differs from no automatic bitrate"
+        );
+        assert_eq!(rate_flags(8, Why::Fixed), 0b111_0010);
+        for rung in 0..crate::rate::RUNGS {
+            assert_eq!(rate_flags(rung, Why::Fixed) & (FLAG_IDR | 0x80), 0);
+        }
+    }
 
     #[test]
     fn header_layout_is_little_endian_21_bytes() {

@@ -5,7 +5,7 @@
   import { games, refreshGames } from '../state/games';
   import { gameKey } from '../state/gameId';
   import { host } from '../state/host';
-  import { api, type Preset } from '../state/api';
+  import { api, PRESET_NAME, type Preset } from '../state/api';
   import { emitCommand, machineEntries } from '../state/commands';
   import { hub, machines, selected, selectMachine, powerMachine } from '../state/machines';
   import { readyFirst } from '../modules/machines/machines';
@@ -24,7 +24,7 @@
   let query = $state('');
 
   const go = (path: string) => void navigate(path);
-  const presets: Preset[] = ['fast', 'balanced', 'crisp'];
+  const presets: Preset[] = ['auto', 'fast', 'balanced', 'crisp'];
 
   const items = $derived.by<CommandItem[]>(() => [
     ...mods.flatMap((m) => m.routes.map((r) => ({ id: `route:${r.path}`, label: r.title, hint: 'Go to', icon: m.icon, run: () => go(r.path) }))),
@@ -44,7 +44,7 @@
         })
       : []),
     { id: 'cmd:machine', label: 'Switch machine', hint: $host?.name ?? 'host', icon: 'host', run: () => go('/machines') },
-    ...presets.map((p) => ({ id: `cmd:preset:${p}`, label: `Quality: ${p}`, icon: 'stream', run: () => { if (!emitCommand({ type: 'preset', preset: p })) toast(`Default quality: ${p}`); } })),
+    ...presets.map((p) => ({ id: `cmd:preset:${p}`, label: `Quality: ${PRESET_NAME[p].toLowerCase()}`, icon: 'stream', run: () => { if (!emitCommand({ type: 'preset', preset: p })) toast(`Default quality: ${PRESET_NAME[p].toLowerCase()}`); } })),
     { id: 'cmd:stats', label: 'Toggle stats', hint: 'Stream', icon: 'bolt', run: () => emitCommand({ type: 'stats' }) },
     ...mods.flatMap((m) => m.commands?.() ?? []),
   ]);

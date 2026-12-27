@@ -5,7 +5,7 @@
   import { Tabs } from 'bits-ui';
   import { MODES, UI_THEMES } from '../../themes/registry';
   import { ACCENT_HEX, DEFAULTS, REPLAY_SECONDS, settings, type Accent, type ReplaySeconds, type Settings } from '../../state/settings';
-  import type { Preset } from '../../state/api';
+  import { PRESET_NAME, type Preset } from '../../state/api';
   import { host } from '../../state/host';
   import { api } from '../../state/api';
   import { homeOrder } from '../../state/prefs';
@@ -22,7 +22,7 @@
   import NotesBackup from './NotesBackup.svelte';
   import { TABS, TAB_KEY, emulatorHash, emulatorRoute, hashFor, initialTab, parseHash, redirectOf, subOf, type Tab } from './tabs';
 
-  const PRESETS: Exclude<Preset, 'custom'>[] = ['fast', 'balanced', 'crisp'];
+  const PRESETS: Exclude<Preset, 'custom'>[] = ['auto', 'fast', 'balanced', 'crisp'];
   const set = (p: Partial<Settings>) => settings.update((s) => ({ ...s, ...p }));
   const ACCENTS = Object.keys(ACCENT_HEX) as Accent[];
   function arrow(e: KeyboardEvent) {
@@ -165,7 +165,7 @@
           <h4>Default quality</h4>
           <div class="row chips" role="group" aria-label="Default quality" bind:this={quality}>
             {#each PRESETS as p (p)}
-              <button class="fchip" aria-pressed={$settings.defaultPreset === p} onclick={() => glideSwap(quality, '[aria-pressed="true"]', () => set({ defaultPreset: p }))}>{p}</button>
+              <button class="fchip" aria-pressed={$settings.defaultPreset === p} onclick={() => glideSwap(quality, '[aria-pressed="true"]', () => set({ defaultPreset: p }))}>{PRESET_NAME[p]}</button>
             {/each}
           </div>
           <label class="opt"><span>Match my display <small class="lab">stream at this screen's size, not 1080p</small></span><input type="checkbox" checked={$settings.matchDisplay} onchange={(e) => set({ matchDisplay: e.currentTarget.checked })} /></label>

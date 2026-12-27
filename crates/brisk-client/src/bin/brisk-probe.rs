@@ -17,6 +17,8 @@
 //!       $XDG_RUNTIME_DIR/brisk/tap.sock; a brisk-patched Sunshine sends the video there (tap gate:
 //!       contiguous idx, IDR answered, 0 RTP video datagrams), otherwise RTP is used as without
 //!       --tap. With --record-samples DIR the first 60 tap messages go to DIR/tap/.
+//!     --bitrate-steps (stream --tap): a quarter of the run each at the full bitrate, half, a quarter
+//!       and the full one again, changed live; prints the measured rate, the key frame, the longest gap.
 //!     --input-demo (control, stream): at N/4 (control) or N/6 (stream) send a harmless input
 //!       sequence: mouse +5/-5 px, Shift down/up, gamepad 0 neutral attach/detach. No clicks.
 //! Identity lives in `<config>/identity/` (default `$XDG_CONFIG_HOME/brisk` or `~/.config/brisk`).
@@ -37,7 +39,7 @@ use brisk_proto::sdp::{Codec, SS_ENC_AUDIO, StreamConfig};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: brisk-probe [--record DIR] [--config DIR] (pair --host HOST [--pin NNNN] | apps --host HOST | launch --host HOST --app ID [--take-over] | control --host HOST --app ID [--secs N] [--input-demo] [--take-over] | stream --host HOST --app ID [--secs N] [--record-samples DIR] [--input-demo] [--tap] [--take-over] | cancel --host HOST)";
+const USAGE: &str = "usage: brisk-probe [--record DIR] [--config DIR] (pair --host HOST [--pin NNNN] | apps --host HOST | launch --host HOST --app ID [--take-over] | control --host HOST --app ID [--secs N] [--input-demo] [--take-over] | stream --host HOST --app ID [--secs N] [--record-samples DIR] [--input-demo] [--tap [--bitrate-steps]] [--take-over] | cancel --host HOST)";
 
 struct Args {
     cmd: String,
@@ -47,6 +49,7 @@ struct Args {
     take_over: bool,
     input_demo: bool,
     tap: bool,
+    bitrate_steps: bool,
     secs: u64,
     record: Option<PathBuf>,
     samples: Option<PathBuf>,
@@ -69,6 +72,7 @@ fn parse_args() -> Result<Args, String> {
     let mut take_over = false;
     let mut input_demo = false;
     let mut tap = false;
+    let mut bitrate_steps = false;
     let mut secs = None;
     let mut samples = None;
     let mut it = std::env::args().skip(1);
@@ -81,6 +85,7 @@ fn parse_args() -> Result<Args, String> {
             "--take-over" => take_over = true,
             "--input-demo" => input_demo = true,
             "--tap" => tap = true,
+            "--bitrate-steps" => bitrate_steps = true,
             "--secs" => secs = Some(val()?.parse().map_err(|_| "--secs must be a number")?),
             "--record-samples" => samples = Some(PathBuf::from(val()?)),
             "--record" => record = Some(PathBuf::from(val()?)),
@@ -102,6 +107,9 @@ fn parse_args() -> Result<Args, String> {
     }
     if tap && cmd.as_deref() != Some("stream") {
         return Err("--tap is only for stream".into());
+    }
+    if bitrate_steps && !tap {
+        return Err("--bitrate-steps needs --tap".into());
     }
     if tap && input_demo {
         return Err("--tap and --input-demo do not combine (yet)".into());
@@ -128,6 +136,7 @@ fn parse_args() -> Result<Args, String> {
         take_over,
         input_demo,
         tap,
+        bitrate_steps,
         secs,
         record,
         samples,
@@ -199,6 +208,7 @@ async fn run(a: Args) -> brisk_client::Result<()> {
                     .app
                     .ok_or(Error::Setup("need --app ID (see `apps`)".into()))?;
                 let (host, secs, cmd, demo) = (a.host.clone(), a.secs, a.cmd.clone(), a.input_demo);
+                let steps = a.bitrate_steps;
                 let samples = a.samples.clone();
                 let during = |p: StreamPorts, mut stop: Stop| async move {
                     let work = async {
@@ -211,8 +221,16 @@ async fn run(a: Args) -> brisk_client::Result<()> {
                                 let id = u32::from_le_bytes(id);
                                 Some(match listener {
                                     Some(l) => {
-                                        match stream_tap(&host, &p, id, secs, samples.as_deref(), l)
-                                            .await?
+                                        match stream_tap(
+                                            &host,
+                                            &p,
+                                            id,
+                                            secs,
+                                            samples.as_deref(),
+                                            l,
+                                            steps,
+                                        )
+                                        .await?
                                         {
                                             Outcome::Tap(s) => s.control,
                                             Outcome::Rtp(s) => s.control,

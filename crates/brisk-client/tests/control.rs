@@ -502,6 +502,7 @@ async fn stream_tap_receives_frames_from_the_tap() {
         Duration::from_secs(3),
         Some(&rec),
         &l,
+        false,
     )
     .await
     .unwrap();
@@ -552,6 +553,7 @@ async fn stream_tap_falls_back_to_rtp() {
         Duration::from_secs(2),
         None,
         &l,
+        false,
     )
     .await
     .unwrap();

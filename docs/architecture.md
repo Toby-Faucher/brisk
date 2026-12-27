@@ -21,7 +21,7 @@ Every env var: [env.md](env.md).
 - **brisk-bridge** is started by hostd for each stream (at most one at a time). It runs a Sunshine session
   through `brisk-client`, takes the encoded frames from the tap socket, and sends video and audio to the
   browser over WebTransport (QUIC). Input and rumble go the other way.
-- **Sunshine**, with the patches in `patches/sunshine/`: the tap, and a fix for keys that stay down. A session that asks for the tap sends its
+- **Sunshine**, with the patches in `patches/sunshine/`: the tap, and a fix for keys that stay down, and a bitrate that can change during a session. A session that asks for the tap sends its
   encoded frames to the bridge's unix socket instead of RTP with FEC and AES.
 - **brisk-probe** (in `brisk-client`) drives Sunshine by hand: pairing, a test stream, fixtures.
 - **Web UI** (`web/`): Astro + Svelte 5, built to `web/dist` and served by hostd (or compiled into it with
@@ -33,7 +33,7 @@ Every env var: [env.md](env.md).
 |---|---|
 | `brisk-proto` | Sans-IO protocol, no sockets or clocks. `http` (GameStream XML), `pair`, `rtsp`, `sdp`, `enet`, `control` (control-stream messages), `rtp` (video reassembly), `fec` (Reed-Solomon), `audio`, `input`, `tap` (tap framing), `scrub` (blanks secrets in fixtures). |
 | `brisk-client` | The IO around it. `identity` (client cert and pinned server cert), `session` (HTTP(S) to Sunshine), `rtsp` (handshake driver), `control` (ENet session), `stream` (A/V receive), `tap` (the socket listener), `recorder` (fixtures), `bin/brisk-probe.rs`. |
-| `brisk-bridge` | `main.rs` (arguments, one session, the exit report), `wt` (WebTransport over HTTP/3 on quinn), `quic_crypto` (pure-Rust QUIC crypto), `session` (frame pacing, drops, latency counters), `input` (browser input to Sunshine, rumble back). |
+| `brisk-bridge` | `main.rs` (arguments, one session, the exit report), `wt` (WebTransport over HTTP/3 on quinn), `quic_crypto` (pure-Rust QUIC crypto), `session` (frame pacing, drops, latency counters), `rate` (automatic bitrate), `input` (browser input to Sunshine, rumble back). |
 | `brisk-hostd` | See below. |
 
 `brisk-hostd` modules, by job:

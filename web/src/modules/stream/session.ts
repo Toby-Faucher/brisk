@@ -6,6 +6,7 @@ import { writable } from 'svelte/store';
 import type { StreamInfo, StreamReq } from '../../state/api';
 import { MSG_REFRESH_KEY, type FrameHeader, type VideoStats } from '../../lib/video';
 import type { AudioHeader } from '../../lib/audio';
+import { parseRate, type Rate } from './ghostbar';
 import { Replay, type Snapshot } from './replay';
 import type { PadInfo } from '../../lib/gamepad';
 
@@ -26,6 +27,8 @@ export type StatsView = {
   height: number;
   codec: string | null;
   hw: string | null;
+  /** The automatic bitrate now, or null with a fixed preset. */
+  rate: Rate | null;
 };
 
 type Transport = {
@@ -360,13 +363,14 @@ export class StreamSession {
         height: s.height,
         codec: s.codec,
         hw: s.hardwareAcceleration,
+        rate: parseRate(s.rate ?? 0, this.info?.bitrateKbps),
       }));
     }, SAMPLE_MS);
   }
 }
 
 function empty(): StatsView {
-  return { delay: [], fps: [], bitrate: [], rttMs: null, width: 0, height: 0, codec: null, hw: null };
+  return { delay: [], fps: [], bitrate: [], rttMs: null, width: 0, height: 0, codec: null, hw: null, rate: null };
 }
 
 const push = (a: number[], x: number) => (a.length >= POINTS ? [...a.slice(1), x] : [...a, x]);

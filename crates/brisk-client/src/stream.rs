@@ -563,6 +563,7 @@ const TAP_SAMPLES: u32 = 60;
 /// video ping decides the mode, a tap connection on `tap` with our connect data (tap mode: frames
 /// from the tap, IDR requests through a [`crate::control::ControlHandle`], the [`TapSummary`]
 /// gate) or an RTP video datagram (stock Sunshine or a failed tap connect: the [`stream`] path).
+/// `bitrate`: in tap mode, also change the bitrate live and print what that did.
 pub async fn stream_tap(
     host: &str,
     p: &StreamPorts,
@@ -570,8 +571,10 @@ pub async fn stream_tap(
     secs: Duration,
     record: Option<&Path>,
     tap: &TapListener,
+    bitrate: bool,
 ) -> crate::Result<Outcome> {
-    run(host, p, connect_id, secs, record, false, Some(tap)).await
+    let tap = Some((tap, bitrate));
+    run(host, p, connect_id, secs, record, false, tap).await
 }
 
 /// `Some` when a tap connection arrived before any RTP video datagram (the bridge runs its own
@@ -613,6 +616,66 @@ pub async fn race(
     }
 }
 
+/// Changes the bitrate live and prints what each one did (`brisk-probe stream --tap --bitrate-steps`):
+/// a quarter of the run each at the full one, half, a quarter, and the full one again.
+struct BitrateSteps {
+    left: std::vec::IntoIter<u32>,
+    len: Duration,
+    now: u32,
+    since: Instant,
+    bytes: usize,
+    /// Until the change arrived (its key frame); then `since` restarts.
+    waiting: bool,
+    last: Instant,
+    longest: Duration,
+}
+
+impl BitrateSteps {
+    fn new(start: Instant, secs: Duration) -> Self {
+        Self {
+            left: vec![500, 250, 1000].into_iter(),
+            len: secs / 4,
+            now: 1000,
+            since: start,
+            bytes: 0,
+            waiting: false,
+            last: start,
+            longest: Duration::ZERO,
+        }
+    }
+
+    fn on_frame(&mut self, conn: &TapConn, f: &crate::tap::TapFrame, now: Instant) {
+        self.longest = self.longest.max(now - self.last);
+        self.last = now;
+        self.bytes += f.annexb.len();
+        if self.waiting && f.idr {
+            println!(
+                "bitrate {}/1000: key frame of {} kB after {} ms, longest gap {} ms",
+                self.now,
+                f.annexb.len() / 1000,
+                (now - self.since).as_millis(),
+                self.longest.as_millis()
+            );
+            (self.waiting, self.since, self.bytes) = (false, now, 0);
+        }
+        if now - self.since < self.len {
+            return;
+        }
+        let mbps = self.bytes as f64 * 8.0 / (now - self.since).as_secs_f64() / 1e6;
+        println!("bitrate {}/1000: {mbps:.2} Mbit/s", self.now);
+        let Some(next) = self.left.next() else {
+            self.len = Duration::MAX;
+            return;
+        };
+        match conn.set_bitrate(next) {
+            Ok(()) if conn.live_bitrate() => {}
+            r => println!("this Sunshine has no live bitrate (patch 0003): {r:?}"),
+        }
+        (self.now, self.since, self.waiting) = (next, now, true);
+        self.longest = Duration::ZERO;
+    }
+}
+
 /// Tap frames into `t` until `start + secs`, the control session running alongside; IDR
 /// requests at 1/3 and 2/3 go through a handle, as the bridge will send them.
 async fn tap_loop(
@@ -621,6 +684,7 @@ async fn tap_loop(
     t: &mut TapRx,
     start: Instant,
     secs: Duration,
+    mut steps: Option<BitrateSteps>,
 ) -> crate::Result<()> {
     let h = c.handle();
     let mut idr_at = (1..3u32).map(|k| start + secs * k / 3).peekable();
@@ -632,7 +696,11 @@ async fn tap_loop(
         tokio::select! {
             r = &mut run => return r,
             f = conn.recv() => {
-                t.on_frame(&f?, monotonic_ns());
+                let f = f?;
+                t.on_frame(&f, monotonic_ns());
+                if let Some(s) = &mut steps {
+                    s.on_frame(conn, &f, Instant::now());
+                }
                 if idr_at.next_if(|&at| Instant::now() >= at).is_some() {
                     h.request_idr().await?;
                     t.idr_requested(monotonic_ns());
@@ -649,7 +717,7 @@ async fn run(
     secs: Duration,
     record: Option<&Path>,
     input_demo: bool,
-    tap: Option<&TapListener>,
+    tap: Option<(&TapListener, bool)>,
 ) -> crate::Result<Outcome> {
     let (rikey, rikeyid) = (p.key.rikey, p.key.rikeyid);
     // shortcut: tap mode records tap frames only, also after an RTP fallback (the RTP sample
@@ -672,7 +740,7 @@ async fn run(
         let r = async {
             let conn = match tap {
                 // brisk-probe streams H.264 only.
-                Some(l) => race(&mut c, l, cd, Codec::H264, &mut rx).await?,
+                Some((l, _)) => race(&mut c, l, cd, Codec::H264, &mut rx).await?,
                 None => None,
             };
             if let Some(mut conn) = conn {
@@ -681,7 +749,10 @@ async fn run(
                 if let Some(d) = record {
                     conn.record(&d.join("tap"), TAP_SAMPLES, vec![rikey.to_vec()])?;
                 }
-                tap_loop(&mut c, &mut conn, &mut trx, start, secs).await?;
+                let steps = tap
+                    .is_some_and(|t| t.1)
+                    .then(|| BitrateSteps::new(start, secs));
+                tap_loop(&mut c, &mut conn, &mut trx, start, secs, steps).await?;
             } else {
                 if tap.is_some() {
                     println!("tap\tRTP video arrived first: falling back to RTP");

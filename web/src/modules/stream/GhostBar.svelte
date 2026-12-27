@@ -91,6 +91,7 @@
   } = $props();
 
   const PRESETS: { id: Preset; label: string }[] = [
+    { id: 'auto', label: 'Automatic' },
     { id: 'fast', label: 'Fast' },
     { id: 'balanced', label: 'Balanced' },
     { id: 'crisp', label: 'Crisp' },

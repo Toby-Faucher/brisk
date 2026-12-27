@@ -16,6 +16,12 @@ loses nothing. Upstream removed the thread (libvirtualhid issue 197, pull reques
 Drop this patch when the pin moves to a Sunshine with that fix. `tools/key-race/run.sh <Sunshine checkout>`
 shows the bug on a tree without the patch and passes on one with it.
 
+`0003-live-bitrate.patch` (`src/globals.h`, `src/stream.cpp`, `src/video.cpp`, about 25 lines, on top of 0001) lets
+the bridge change the encoder's bitrate while a session runs. FFmpeg reads the VAAPI bitrate only when it opens the
+encoder, so Sunshine opens a new one. That is the path it already takes when the display changes: the session,
+the capture and the frame numbers go on, and the first frame of the new encoder is a key frame.
+`brisk-probe stream --tap --bitrate-steps` tries it on a real host and prints what each change did.
+
 ## Apply
 
 The patch path is relative to the brisk checkout, not to the Sunshine tree, so set `BRISK_REPO` first.
@@ -44,6 +50,15 @@ Sunshine's GPL-3.0. The rest of brisk is MIT. The bridge does not link Sunshine:
   count it; non-IDR frames are skipped until an IDR passes. Any other error (EPIPE): `session::stop`.
 - `session::join` calls `shutdown(SHUT_RDWR)` on the socket (bridge sees EOF); the fd is closed in `~session_t`, so the shared broadcast thread never sees a closed or reused fd.
 - Linux-only (AF_UNIX SOCK_SEQPACKET, MSG_NOSIGNAL).
+
+## Behaviour (live bitrate)
+
+- Header flag b4 says this Sunshine takes bitrate messages. The bridge sends none without it.
+- The message goes from the bridge to Sunshine on the tap socket: `"BRAT"`, then a u32 LE, the wanted bitrate in
+  thousandths of the one the session started with. Only 1 to 1000 count, so it can never go over what was asked for.
+- Sunshine reads it before each frame it sends, never waiting. The newest message wins.
+- The encoder is replaced once the next captured picture waits. A new encoder is loaded with a blank image, which must
+  never be sent. On a still screen the change waits for the next picture.
 
 ## [U] list (from the design note, still unverified)
 

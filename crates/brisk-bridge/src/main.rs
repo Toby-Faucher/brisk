@@ -3,13 +3,15 @@
 //!
 //!   brisk-bridge --host HOST (--app ID | --app-name TITLE) --listen IP:PORT --cert PEM --key PEM
 //!                [--config DIR] [--secs N] [--page URL] [--take-over]
-//!                [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--codec h264|hevc]
+//!                [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--auto-bitrate] [--codec h264|hevc]
 //!
 //! --app-name looks the id up in Sunshine's app list by title, ignoring case; without such an app
 //! the bridge prints `noapp` and the title, and exits.
 //!
 //! Stream settings, with defaults: --width and --height 320..=3840 (1920x1080), --fps 24..=144
 //! (60), --bitrate-kbps 1000..=150000 (20000), --codec h264 or hevc (h264).
+//! --auto-bitrate lowers the bitrate while the link is too slow for it (see `rate.rs`); needs the
+//! patched Sunshine's live bitrate, and keeps --bitrate-kbps without it.
 //!
 //! --listen must be a Tailscale or loopback IP (not 0.0.0.0). --cert/--key: an ECDSA P-256
 //! certificate valid for at most 14 days (Chrome's rule for `serverCertificateHashes`; see
@@ -19,6 +21,7 @@
 
 #![forbid(unsafe_code)]
 
+use brisk_bridge::rate::RateControl;
 use brisk_bridge::session::{AudioRx, Report, forward};
 use brisk_bridge::{input, wt};
 use brisk_client::control::ControlSession;
@@ -43,7 +46,7 @@ use std::time::{Duration, Instant};
 /// Audio datagrams waiting for the forward loop (64 = 160 ms of packets plus parity).
 const AUDIO_QUEUE: usize = 64;
 
-const USAGE: &str = "usage: brisk-bridge --host HOST (--app ID | --app-name TITLE) --listen IP:PORT --cert PEM --key PEM [--config DIR] [--secs N] [--page URL] [--take-over] [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--codec h264|hevc]";
+const USAGE: &str = "usage: brisk-bridge --host HOST (--app ID | --app-name TITLE) --listen IP:PORT --cert PEM --key PEM [--config DIR] [--secs N] [--page URL] [--take-over] [--width N] [--height N] [--fps N] [--bitrate-kbps N] [--auto-bitrate] [--codec h264|hevc]";
 
 /// Which Sunshine app to stream.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,6 +69,7 @@ struct Args {
     height: u16,
     fps: u16,
     bitrate_kbps: u32,
+    auto_bitrate: bool,
     codec: Codec,
 }
 
@@ -78,6 +82,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Args, String> {
         (None, None, None, None, None, None, None);
     let mut page = "http://localhost:8443/".to_owned();
     let mut take_over = false;
+    let mut auto_bitrate = false;
     let (mut width, mut height, mut fps, mut bitrate_kbps) = (1920, 1080, 60, 20000);
     let mut codec = Codec::H264;
     let mut it = args;
@@ -101,6 +106,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Args, String> {
             "--height" => height = ranged(&a, val()?, 320, 3840)? as u16,
             "--fps" => fps = ranged(&a, val()?, 24, 144)? as u16,
             "--bitrate-kbps" => bitrate_kbps = ranged(&a, val()?, 1000, 150000)?,
+            "--auto-bitrate" => auto_bitrate = true,
             "--codec" => {
                 codec = match val()?.as_str() {
                     "h264" => Codec::H264,
@@ -128,6 +134,7 @@ fn parse_from(args: impl Iterator<Item = String>) -> Result<Args, String> {
         height,
         fps,
         bitrate_kbps,
+        auto_bitrate,
         codec,
     })
 }
@@ -269,9 +276,10 @@ async fn run(a: Args) -> brisk_client::Result<()> {
             };
             let run = c.run_until_with(deadline, &mut sink);
             let mut arx = AudioRx::new(p.enc_flags, p.key.rikey, p.key.rikeyid);
+            let rate = a.auto_bitrate.then(|| RateControl::new(cfg.fps));
             let r = tokio::select! {
                 r = run => r,
-                r = forward(&mut tap, ep, token, &h, &mut arx_q, &mut arx, &inp, rep) => r,
+                r = forward(&mut tap, ep, token, &h, &mut arx_q, &mut arx, &inp, rate, rep) => r,
                 r = input::send_loop(&inp, |ev| h.send_input(ev)) => r,
                 _ = stop.requested() => {
                     stopping(&stop);
@@ -400,6 +408,12 @@ mod tests {
         assert!(parse(&["--fps", "500"]).is_err());
         assert!(parse(&["--bitrate-kbps", "999"]).is_err());
         assert!(parse(&["--width", "abc"]).is_err());
+    }
+
+    #[test]
+    fn auto_bitrate_is_off_unless_asked() {
+        assert!(!parse(&[]).unwrap().auto_bitrate);
+        assert!(parse(&["--auto-bitrate"]).unwrap().auto_bitrate);
     }
 
     #[test]
