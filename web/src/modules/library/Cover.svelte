@@ -21,7 +21,7 @@
   const badge = $derived(game.emulator ? (SYSTEMS[game.system ?? ''] ?? SYSTEMS[game.emulator] ?? game.emulator) : game.via);
 </script>
 
-<div class="cover" class:wait={game.cover && !failed} style="background:{game.cover && !failed ? 'var(--panel2)' : badge ? `linear-gradient(160deg,hsl(${h} 45% 26%),#12151c)` : `linear-gradient(145deg,hsl(${h} 62% 48%),hsl(${(h + 50) % 360} 55% 24%))`};{style}">
+<div class="cover" class:pic={game.cover && !failed} class:wait={game.cover && !failed && !loaded} style="background:{game.cover && !failed ? 'var(--panel2)' : badge ? `linear-gradient(160deg,hsl(${h} 45% 26%),#12151c)` : `linear-gradient(145deg,hsl(${h} 62% 48%),hsl(${(h + 50) % 360} 55% 24%))`};{style}">
   {#if game.cover && !failed}
     <img {@attach artSrc(game.cover)} alt="" class:in={loaded} loading="lazy" decoding="async" onload={() => (seen.add(game.cover), (loaded = true))} onerror={() => (failed = true)} />
   {:else if badge}
@@ -36,7 +36,7 @@
   .cover { border-radius: 16px; position: relative; overflow: hidden; display: grid; place-items: center; color: #fff; aspect-ratio: 2 / 3; }
   .cover::before { content: ''; position: absolute; inset: 0; background: radial-gradient(90% 70% at 20% 10%, rgba(255, 255, 255, .28), transparent 60%); }
   /* art on its way: a quiet panel, then the picture fades in over it */
-  .cover.wait::before { display: none; }
+  .cover.pic::before { display: none; }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s var(--ease); }
   img.in { opacity: 1; }
   b { font-size: 44px; font-weight: 700; letter-spacing: -.04em; opacity: .92; text-shadow: 0 6px 24px rgba(0, 0, 0, .35); position: relative; }

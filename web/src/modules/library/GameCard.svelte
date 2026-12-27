@@ -97,7 +97,7 @@
   .g:hover .play, .g:focus-visible .play { transform: translateX(-50%); }
   /* a sibling over the cover's top right corner, since buttons cannot nest */
   .quit { position: absolute; right: 8px; top: 8px; z-index: 5; padding: 5px 8px; min-height: 24px; /* WCAG 2.2 target size */ font-size: 12px; border-radius: 9px; }
-  .off :global(.cover) { filter: saturate(.35) brightness(.7); transition: filter .3s; }
+  .off :global(.cover:not(.wait)) { filter: saturate(.35) brightness(.7); transition: filter .3s; }
   .off:hover :global(.cover), .off:focus-visible :global(.cover) { filter: saturate(.8) brightness(.9); }
   @media (prefers-reduced-motion: reduce) { .wrap:hover, .wrap:has(:focus-visible) { transform: none; } }
 </style>

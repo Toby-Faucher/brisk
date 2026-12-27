@@ -118,7 +118,7 @@
   .chev:not(.r) :global(svg) { transform: scaleX(-1); }
   .chev[aria-disabled='true'] { opacity: .35; cursor: default; }
   /* the padding is room for the lift, the focus ring and the running ring, which the scroller would clip */
-  .row { overflow-x: auto; overscroll-behavior-x: contain; padding: 8px 6px; margin: -8px -6px 0; scroll-padding-inline: 60px; }
+  .row { overflow-x: auto; overscroll-behavior-x: contain; padding: 14px 6px 8px; margin: -14px -6px 0; scroll-padding-inline: 60px; }
   .track { display: flex; gap: 14px; }
   .slot { flex: 0 0 138px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px; }
