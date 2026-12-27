@@ -364,8 +364,9 @@ Dolphin reads its config only at start. After a change, quit Dolphin and start t
 Brisk lists PS3 games next to the others. Play starts
 `rpcs3 --no-gui --fullscreen --input-config brisk <game>` on the host.
 
-This has not been run on a real machine. The command line, file formats and config names come from RPCS3's
-source (commit 127867be, 2026-12-23).
+On the games VM, RPCS3 0.0.44 starts and its firmware installs. The rest of this section (Brisk starting,
+quitting and listing a game) has not been checked there yet. The command line, file formats and config names
+come from RPCS3's source (commit 127867be, 2026-12-23).
 
 Set up once, as the games user:
 
@@ -390,6 +391,12 @@ RPCS3 > Controllers. It only affects games Brisk starts.
 RPCS3 looks for the pad only while a game boots, and the streamed pad can appear just after the stream
 connects. So Brisk waits up to 5 s for it before starting a PS3 game. With no pad at all the game starts after
 those 5 s. If a pad is connected later and does nothing, quit the game and start it again.
+
+**Sticks.** The streamed pad reports its sticks as 0 to 65535, and RPCS3 takes an axis that starts at 0 for a
+trigger, so the sticks rest off centre. `~/.config/rpcs3/evdev_positive_axis.yml` says which axes are not
+triggers. Before each PS3 game Brisk makes sure `ABS_X`, `ABS_Y`, `ABS_RX` and `ABS_RY` are `true` there,
+creating the file when there is none. It changes no other line, and never the triggers (`ABS_Z`, `ABS_RZ`).
+Setting these four by hand centred the sticks on the games VM. RPCS3 reads the file when it starts.
 
 **Quit.** Brisk sets `confirmationBoxExitGame=false` in `~/.config/rpcs3/GuiConfigs/CurrentSettings.ini`
 (only when the file says nothing about it), so closing the window does not stop at an "Exit Game?" box.

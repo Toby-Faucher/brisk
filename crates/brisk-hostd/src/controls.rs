@@ -26,6 +26,10 @@ const PS3_YML: &str = include_str!("../../../deploy/rpcs3/brisk.yml");
 const RPCS3_GUI: &str = "GuiConfigs/CurrentSettings.ini";
 const RPCS3_GUI_SECTION: &str = "[main_window]";
 const RPCS3_CONFIRM_KEY: &str = "confirmationBoxExitGame";
+/// Which pad axes that start at 0 RPCS3 reads as sticks; it takes any other such axis for a trigger.
+const RPCS3_AXES: &str = "evdev_positive_axis.yml";
+/// The streamed pad reports both sticks as 0 to 65535. `ABS_Z` and `ABS_RZ` are its triggers.
+const RPCS3_STICK_AXES: [&str; 4] = ["ABS_X", "ABS_Y", "ABS_RX", "ABS_RY"];
 const MAIN_INI: &str = "Dolphin.ini";
 const CORE: &str = "[Core]";
 const PORT_KEY: &str = "SIDevice0";
@@ -815,6 +819,40 @@ fn quiet_exit(text: &str) -> Option<String> {
     }
 }
 
+/// `text` with RPCS3 told that the four stick axes are sticks, or None when it already says so or
+/// is not the flat `AXIS: bool` map RPCS3 writes. No other line changes.
+fn centred_sticks(text: &str) -> Option<String> {
+    let mut lines = split(text);
+    let eol = eol_of(&lines);
+    let mut missing = RPCS3_STICK_AXES.to_vec();
+    let mut changed = false;
+    for l in &mut lines {
+        let t = body(l);
+        if t.trim().is_empty() || t.starts_with('#') || t.starts_with("---") {
+            continue;
+        }
+        let (key, value) = t.split_once(':').filter(|(k, _)| k.starts_with("ABS_"))?;
+        let Some(axis) = RPCS3_STICK_AXES.into_iter().find(|a| *a == key) else {
+            continue;
+        };
+        missing.retain(|a| *a != axis);
+        let value = value.split('#').next().unwrap_or_default().trim();
+        if !value.eq_ignore_ascii_case("true") {
+            let end = l[t.len()..].to_string();
+            *l = format!("{axis}: true{end}");
+            changed = true;
+        }
+    }
+    let mut new = lines.concat();
+    if !missing.is_empty() && !new.is_empty() && !new.ends_with('\n') {
+        new.push_str(eol);
+    }
+    for axis in &missing {
+        new.push_str(&format!("{axis}: true{eol}"));
+    }
+    (changed || !missing.is_empty()).then_some(new)
+}
+
 /// melonDS drops a config it cannot parse and later saves its defaults over it. So a DS write goes
 /// ahead only when the joystick table is one plain `[Instance0.Joystick]` block of `key = value`
 /// lines with bare keys, or is absent and not set up in another form (dotted keys or an inline
@@ -879,11 +917,11 @@ impl Controls {
     }
 
     /// The file to read and replace: a symlinked config resolves to its target. `melonDS.toml` is
-    /// the only file in melonDS's dir, two names are RPCS3's, and every other name is Dolphin's.
+    /// the only file in melonDS's dir, three names are RPCS3's, and every other name is Dolphin's.
     fn path(&self, file: &str) -> PathBuf {
         let dir = if file == Kind::Ds.file() {
             &self.melonds
-        } else if file == Kind::Ps3.file() || file == RPCS3_GUI {
+        } else if [Kind::Ps3.file(), RPCS3_GUI, RPCS3_AXES].contains(&file) {
             &self.rpcs3
         } else {
             &self.dir
@@ -895,7 +933,8 @@ impl Controls {
     /// Gets an emulator ready for its first game. For melonDS and RPCS3 it writes the known-good
     /// pad file when there is none (their own first configs leave the streamed pad unmapped). For
     /// RPCS3 it also switches off the question it asks when its window is closed, so Quit works,
-    /// unless its settings already say something about that. Only logs errors.
+    /// unless its settings already say something about that, and has it read the pad's sticks as
+    /// sticks, which is checked before every game. Only logs errors.
     pub fn seed(&self, emulator: &str) {
         let Some(kind) = [Kind::Ds, Kind::Ps3]
             .into_iter()
@@ -907,11 +946,21 @@ impl Controls {
         if let Ok((None, _)) = self.load(kind.file(), "") {
             let _ = self.write_file(kind.file(), None, kind.default_ini());
         }
-        if kind == Kind::Ps3
-            && let Ok((orig, text)) = self.load(RPCS3_GUI, "")
+        if kind != Kind::Ps3 {
+            return;
+        }
+        if let Ok((orig, text)) = self.load(RPCS3_GUI, "")
             && let Some(new) = quiet_exit(&text)
         {
             let _ = self.write_file(RPCS3_GUI, orig, &new);
+        }
+        match self.load(RPCS3_AXES, "") {
+            Ok((orig, text)) => {
+                if let Some(new) = centred_sticks(&text) {
+                    let _ = self.write_file(RPCS3_AXES, orig, &new);
+                }
+            }
+            Err(_) => tracing::warn!("cannot read {RPCS3_AXES}: PS3 sticks may rest off centre"),
         }
     }
 
@@ -1715,6 +1764,51 @@ mod tests {
         assert!(
             text.starts_with("Player 2 Input:\n  Config:\nPlayer 1 Input:\n  Handler: Evdev\n")
         );
+    }
+
+    #[test]
+    fn ps3_seed_has_rpcs3_read_the_sticks_as_sticks_and_leaves_the_triggers() {
+        const RIGHT: &str = "ABS_X: true\nABS_Y: true\nABS_RX: true\nABS_RY: true\n";
+        let (d, c, _) = ps3_dir(None);
+        let axes = d.path().join(RPCS3_AXES);
+        let seeded = |text: &str| {
+            std::fs::write(&axes, text).unwrap();
+            c.seed("rpcs3");
+            std::fs::read_to_string(&axes).unwrap()
+        };
+        // No file yet.
+        c.seed("rpcs3");
+        assert_eq!(std::fs::read_to_string(&axes).unwrap(), RIGHT);
+        // RPCS3's own first file, every axis false.
+        let all_false = "ABS_X: false\nABS_Y: false\nABS_Z: false\nABS_RX: false\nABS_RY: false\n\
+                         ABS_RZ: false\nABS_HAT0X: false";
+        assert_eq!(
+            seeded(all_false),
+            "ABS_X: true\nABS_Y: true\nABS_Z: false\nABS_RX: true\nABS_RY: true\n\
+             ABS_RZ: false\nABS_HAT0X: false"
+        );
+        // Already right: not one byte moves, not even the odd spelling.
+        let right = "# mine\r\nABS_X: True\r\nABS_Y: true # ok\r\nABS_RX: true\r\nABS_RY: true\r\n\
+                     ABS_Z: true\r\n";
+        assert_eq!(centred_sticks(right), None);
+        assert_eq!(seeded(right), right);
+        // A stick that is not listed is added, without joining the last line.
+        assert_eq!(
+            seeded("ABS_Z: false\nABS_X: true"),
+            "ABS_Z: false\nABS_X: true\nABS_Y: true\nABS_RX: true\nABS_RY: true\n"
+        );
+        // Not the flat map RPCS3 writes: left alone.
+        for odd in ["{ABS_X: false}\n", "ABS_X:\n  nested: 1\n"] {
+            assert_eq!(seeded(odd), odd);
+        }
+        // Unreadable: not text, or not a file. Nothing is written over it.
+        std::fs::write(&axes, [0xff, 0xfe]).unwrap();
+        c.seed("rpcs3");
+        assert_eq!(std::fs::read(&axes).unwrap(), [0xff, 0xfe]);
+        std::fs::remove_file(&axes).unwrap();
+        std::fs::create_dir(&axes).unwrap();
+        c.seed("rpcs3");
+        assert!(axes.is_dir());
     }
 
     #[test]
