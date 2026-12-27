@@ -23,7 +23,7 @@
   import { reconcileOrder } from '../home/home';
   import { DASH, fmtUptime } from '../../ui/format';
   import { reorder } from '../home/drag';
-  import { hub, machineHue, orderedMachines, pings, startPings, selected, selectMachine, setMachinesOrder, powerMachine } from '../../state/machines';
+  import { hub, hubDown, machineHue, orderedMachines, pings, startPings, selected, selectMachine, setMachinesOrder, powerMachine } from '../../state/machines';
   import { isTap, machinesFrom, restartError, dimmed, dotState, powerWhy, statRows, chipData, gauges, headerVars, networkText, pingText, STATE_LABEL, SUN_LABEL, type Vm } from './machines';
 
   let stream = $state<StreamInfo | null>(null);
@@ -133,11 +133,15 @@
       {@render card(m)}
     {/if}
   {:else}
+    {#if $hubDown}
+    <div class="gone" role="status"><b>Brisk is not answering</b><p class="lab">The machine may be off, or this device is not on the tailnet. Your machines show up here as soon as it answers.</p></div>
+    {:else}
     <Card cols={2}>
       <h4><Icon name="host" color="var(--c-host)" size={16} /> Machines</h4>
       <div class="big">{DASH}</div>
       <div class="lab">Machine status is not available here. Brisk could not reach the host agent.</div>
     </Card>
+    {/if}
   {/each}
 </div>
 {#if modal}<MachineModal machineId={modal.id} origin={modal.origin} onclose={closeModal} />{/if}
@@ -147,7 +151,8 @@
   {@const here = !hubOn || m.id === $selected}
   {@const why = powerWhy(m.state)}
   <div class="actions" class:pin={hubOn}>
-    {#if hubOn && !here}<button class="btn" onclick={() => void selectMachine(m.id)}>Use</button>{/if}
+    <!-- one main button per card: Start on a machine that is off, Use on one that is up -->
+    {#if hubOn && !here}<button class="btn" class:ghost={m.state !== 'ready'} onclick={() => void selectMachine(m.id)}>Use</button>{/if}
     {#if hubOn && m.canPower && m.state === 'off'}<button class="btn" onclick={() => void start(m)}>Start</button>{/if}
     {#if hubOn && m.canPower && m.state !== 'off'}
       <button class="btn ghost" aria-disabled={!!why || m.state !== 'ready'} aria-describedby={why ? `why-${m.id}` : undefined} onclick={() => m.state === 'ready' && (shutting = m)}>Shut down</button>
@@ -169,7 +174,6 @@
         </Dialog.Portal>
       </Dialog.Root>
     {/if}
-    {#if !hubOn}<button class="btn ghost" disabled title="Not in v1">Wake-on-LAN · later</button>{/if}
   </div>
 {/snippet}
 
@@ -208,7 +212,7 @@
                   <div class="hr"><Ring pct={r.pct} text={r.text} level={r.level} /><span class="sr">{r.label} {r.text}</span><span class="k" aria-hidden="true">{r.label}</span></div>
                 {/each}
               </div>
-              <div class="lat" role="img" aria-label="Ping {p.direct}, hub {p.hub}"><em>{p.direct}</em>hub {p.hub}</div>
+              {#if p.direct !== DASH || p.hub !== DASH}<div class="lat" role="img" aria-label="Ping {p.direct}, hub {p.hub}"><em>{p.direct}</em>hub {p.hub}</div>{/if}
             </div>
             <div class="hsp"><HeaderSpark samples={$pings[m.id] ?? []} /></div>
           {/if}
@@ -298,9 +302,9 @@
     .hub :global(.card.dim > :not(.actions, .grip, .fill)) { transition: opacity .3s var(--ease), filter .3s var(--ease); }
     .sel { animation: sel-in .16s .12s ease-out backwards; }
   }
-  .hub :global(.card.on:not([data-lifted])) { border-color: var(--accent); scale: 1.012; }
-  .hub :global(.card.dim:not([data-lifted]) > :not(.actions, .grip, .fill)) { opacity: .5; filter: saturate(.5); }
-  .hub :global(.card.dim:not([data-lifted]):hover > :not(.actions, .grip, .fill)) { opacity: .85; }
+  .hub :global(.card.on:not([data-lifted])) { border-color: var(--accent); }
+  .hub :global(.card.dim:not([data-lifted]) > :not(.actions, .grip, .fill)) { opacity: .8; filter: saturate(.5); }
+  .hub :global(.card.dim:not([data-lifted]):hover > :not(.actions, .grip, .fill)) { opacity: 1; }
   @keyframes sel-in { from { opacity: 0; } }
   .sm { padding: 4px 10px; font-size: 13px; }
   /* V5 card: the header bleeds to the card edge (Card pads 16), the body pads itself, the buttons sit at the bottom of any height */
@@ -327,6 +331,7 @@
   .chips span { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, #fff 4%, transparent); font-size: 12px; color: var(--muted); }
   .chips b { color: var(--fg); font-weight: 600; margin-left: 4px; }
   .calm { margin: 0; }
+  .gone { grid-column: 1 / -1; padding: 12px 2px; }
   .actions.pin { margin-top: auto; padding: 12px 16px 16px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 18px; }
 </style>

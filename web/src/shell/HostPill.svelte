@@ -2,7 +2,7 @@
   import { DASH } from '../ui/format';
   import { onMount, tick } from 'svelte';
   import { host, pollHost } from '../state/host';
-  import { hub, machines, selected, selectedMachine, selectMachine } from '../state/machines';
+  import { hub, hubDown, machines, selected, selectedMachine, selectMachine } from '../state/machines';
   import { dotState, STATE_LABEL } from '../modules/machines/machines';
   import { fadeOnChange } from '../ui/motion-base';
   import Icon from '../ui/Icon.svelte';
@@ -59,7 +59,7 @@
   <a class="pill" href="/machines" title={$host ? label[$host.sunshine] : 'Host not reachable'}>
     <Icon name="host" color={$host ? 'var(--ok)' : 'var(--muted)'} />
     <span class="name">{$host?.name ?? DASH}</span>
-    <StatusDot state={$host?.sunshine ?? 'off'} />
+    <StatusDot state={$host?.sunshine ?? ($hubDown ? 'down' : 'off')} />
   </a>
 {/if}
 

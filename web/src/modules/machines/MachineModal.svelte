@@ -18,7 +18,7 @@
   import Cover from '../library/Cover.svelte';
   import { fmtSize } from '../library/library';
   import { DASH, fmtAgo, fmtTemp, fmtUptime } from '../../ui/format';
-  import { fmtWhen } from '../history/history';
+  import { fmtWhen, qualityLabel } from '../history/history';
   import { PALETTE, normalizeHex } from '../../ui/color';
   import { COLOR_NAMES, dotState, gb, powerWhy, restartError, STATE_LABEL } from './machines';
   import { fmtPlayed, fmtPlaytime, gamesHeader, layoutFor, listGames, loadSort, saveSort, SORTS, stepIndex, type SortKey } from './modal';
@@ -211,7 +211,7 @@
             <h4 class="lab">Connection speed</h4>
             <LatencyLayers {samples} height={110} />
             <div class="actions">
-              {#if !here}<button class="btn" onclick={() => void selectMachine(m.id)}>Use</button>{/if}
+              {#if !here}<button class="btn" class:ghost={m.state !== 'ready'} onclick={() => void selectMachine(m.id)}>Use</button>{/if}
               {#if m.canPower && m.state === 'off'}<button class="btn" onclick={() => void start()}>Start</button>{/if}
               {#if m.canPower && m.state !== 'off'}
                 <button class="btn ghost" aria-disabled={!!why || m.state !== 'ready'} aria-describedby={why ? 'mm-why' : undefined} onclick={() => m.state === 'ready' && (shutting = true)}>Shut down</button>
@@ -300,7 +300,7 @@
             {:else if recent.length}
               <ul class="sess">
                 {#each recent as s (s.started)}
-                  <li><b>{s.name}</b><span class="lab">{fmtWhen(s.started)} · {fmtAgo(s.started)}</span><span class="lab">{s.preset}{s.codec ? ` · ${s.codec}` : ''}</span></li>
+                  <li><b>{s.name}</b><span class="lab">{fmtWhen(s.started)} · {fmtAgo(s.started)}</span><span class="lab">{qualityLabel(s)}</span></li>
                 {/each}
               </ul>
             {:else}

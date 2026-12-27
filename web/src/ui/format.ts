@@ -27,7 +27,9 @@ export function fmtAgo(ms: number | null, now = Date.now()): string {
 export function fmtDuration(start: number, end: number | null): string {
   if (end == null) return 'live';
   const m = Math.round((end - start) / 60_000);
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  if (m < 1) return 'under a minute';
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 }
 
 /** A unix-seconds time as a short date in the browser's locale, like "3 Oct 2026". */

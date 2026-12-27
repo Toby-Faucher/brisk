@@ -7,6 +7,7 @@ import {
   filterSessions,
   listState,
   qualityLabel,
+  qualityShort,
   sessionParam,
   sparkPath,
   statRows,
@@ -49,6 +50,7 @@ describe('list view model', () => {
   it('formats the date, quality and codec; old records have no codec or bitrate', () => {
     expect(fmtWhen(rec().started)).toBe('Sun 25 Oct · 21:04');
     expect(qualityLabel(rec())).toBe('Crisp · HEVC · 40 Mbps');
+    expect(qualityShort(rec())).toBe('Crisp · 40 Mbps');
     expect(qualityLabel(rec({ preset: 'custom', codec: 'h264', bitrateKbps: 8500 }))).toBe('Custom · H.264 · 8.5 Mbps');
     expect(qualityLabel(rec({ codec: undefined, bitrateKbps: undefined }))).toBe('Crisp');
     expect(fmtClock(0)).toBe('0:00');

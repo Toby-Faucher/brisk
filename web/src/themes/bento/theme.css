@@ -427,6 +427,28 @@
   color: var(--tile);
   box-shadow: 0 6px 14px -6px rgba(0, 0, 0, 0.4);
 }
+/* a white button on a tile: its icon takes the tile's colour, like its text */
+:root[data-ui='bento']
+  .card:is([data-card='host'], [data-card='recent'], [data-card='library'], [data-card='machines'], [data-card='resume'])
+  .btn
+  svg {
+  color: var(--tile) !important;
+  fill: var(--tile) !important;
+}
+:root[data-ui='bento'] .card[data-card='host'] .ring b {
+  background: var(--tile);
+}
+
+/* ---------- machine cards: the header is the machine's colour, a resting one dims its body only ---------- */
+:root[data-ui='bento'] .card .hd h4 {
+  color: var(--on);
+}
+:root[data-ui='bento'] .hub .card.dim:not([data-lifted]) > .hd {
+  opacity: 1;
+}
+:root[data-ui='bento']:not([data-mode='dark']) .card .hd.idle {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--h) 16%, var(--panel2)), var(--panel2));
+}
 
 :root[data-ui='bento'] .bento .soon {
   opacity: 1;
@@ -622,7 +644,7 @@
 }
 :root[data-ui='bento'] .cm-it[data-selected] .k {
   color: var(--accent-fg);
-  background: rgba(0, 0, 40, 0.28);
+  background: none;
   border-color: transparent;
 }
 :root[data-ui='bento'] .cm-it[data-selected] svg {

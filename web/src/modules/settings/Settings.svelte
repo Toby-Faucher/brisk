@@ -141,7 +141,8 @@
           <h4>Accent</h4>
           <div class="row" role="radiogroup" aria-label="Accent colour">
             {#each Object.entries(ACCENT_HEX) as [a, hex] (a)}
-              <button class="sw" style:background={hex} role="radio" aria-checked={$settings.accent === a} aria-label={a} tabindex={$settings.accent === a ? 0 : -1} onkeydown={arrow} onclick={() => pickAccent(a as Accent)}></button><Tip label={a} />
+              {@const blue = a === 'mint' && $settings.ui === 'bento'}<!-- Bento draws the default accent in its own blue -->
+              <button class="sw" style:background={blue ? '#3366ee' : hex} role="radio" aria-checked={$settings.accent === a} aria-label={blue ? 'blue' : a} tabindex={$settings.accent === a ? 0 : -1} onkeydown={arrow} onclick={() => pickAccent(a as Accent)}></button><Tip label={blue ? 'blue' : a} />
             {/each}
           </div>
         </Card>
@@ -151,9 +152,9 @@
           <label class="opt"><span>Shaders <small class="lab">background smoke</small></span><input type="checkbox" checked={$settings.shaders} onchange={(e) => set({ shaders: e.currentTarget.checked })} /></label>
         </Card>
         <Card cols={2}>
-          <h4>Home layout</h4>
-          <div class="opt"><span>Card order <small class="lab">drag a card's handle on Home to move it</small></span><button type="button" class="btn ghost" onclick={resetLayout}>Reset layout</button></div>
-          <div class="opt"><span>Settings <small class="lab">everything on this page</small></span><button type="button" class="btn ghost" onclick={resetSettings}>Reset to defaults</button></div>
+          <h4>Reset</h4>
+          <div class="opt"><span>Home layout <small class="lab">drag a card's handle on Home to move it</small></span><button type="button" class="btn ghost" onclick={resetLayout}>Reset layout</button></div>
+          <div class="opt"><span>Settings <small class="lab">every tab, as kept in this browser</small></span><button type="button" class="btn ghost" onclick={resetSettings}>Reset to defaults</button></div>
         </Card>
         <NotesBackup />
       </div>
@@ -242,9 +243,10 @@
   .row { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
   .sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
   .sw[aria-checked='true'] { outline: 2px solid var(--fg); outline-offset: 2px; }
-  .opt { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+  .opt { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-top: 14px; }
   .note { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
   .moved { margin-top: 14px; }
+  .opt > :global(:is(.btn, input)) { flex: 0 0 auto; }
   .opt input { accent-color: var(--accent); width: 18px; height: 18px; }
   .chips { isolation: isolate; } /* the gliding fill passes under the other chips */
   .fchip { position: relative; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer; font-size: 13px; text-transform: capitalize; transition: color .2s var(--ease); }
