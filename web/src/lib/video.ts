@@ -200,7 +200,7 @@ export interface VideoStats {
   bridgeCaptureMs: Window;
   decodeMs: Window;
   presentMs: Window;
-  /// Gap between requestAnimationFrame callbacks, and drawImage cost, ms.
+  /// Gap between requestAnimationFrame callbacks (after watchRaf()), and drawImage cost, ms.
   rafMs: Window;
   /// Last 6 gaps over 250 ms: source (bawn write clock), arrival (page), raf.
   stalls: string[];
@@ -219,6 +219,8 @@ export interface Video {
   stats: VideoStats;
   /// Test hook: stop reading new streams for `ms` (simulates a stalled tab).
   stall(ms: number): void;
+  /// Starts the frame-callback probe (`rafMs`, raf gaps in `stalls`): it makes the browser run a page frame per refresh.
+  watchRaf(): void;
   done: Promise<void>;
 }
 
@@ -433,7 +435,6 @@ export function startVideo(
     if (decoder && decoder.state !== 'closed') decoder.close();
   };
   transport.closed.then(onClosed, onClosed);
-  requestAnimationFrame(paint);
 
   const readStream = async (s: ReadableStream<Uint8Array>) => {
     const parts: Uint8Array[] = [];
@@ -477,6 +478,7 @@ export function startVideo(
 
   return {
     stats,
+    watchRaf: () => void requestAnimationFrame(paint),
     stall: (ms) => {
       stallUntil = performance.now() + ms;
     },
