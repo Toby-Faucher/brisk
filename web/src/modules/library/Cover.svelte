@@ -41,7 +41,7 @@
   b { font-weight: 700; text-shadow: 0 6px 24px rgba(0, 0, 0, .35); }
   /* a cover in a list is too small for a title: its first letter */
   .letter { display: none; font-size: 16px; }
-  .title { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 10% 10% 12%; }
+  .title { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 10%; } /* centred: a card's chips are above it, its Details button below */
   .game { font-size: 15px; line-height: 1.2; letter-spacing: -.01em; text-align: left; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
   .sys { align-self: flex-start; font-style: normal; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #0008; color: #fff; }
   @container (max-width: 80px) {
