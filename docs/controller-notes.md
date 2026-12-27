@@ -59,7 +59,8 @@ page cannot back the control loop up; each stream gets the current values when i
 
 ## Page (`gamepad.ts`)
 
-- Polls `navigator.getGamepads()` every 4 ms (`POLL_MS`) plus once per animation frame, only while
+- With no pad attached, looks for one every 250 ms (`IDLE_POLL_MS`) and at once on `gamepadconnected`. With one,
+  polls `navigator.getGamepads()` every 4 ms (`POLL_MS`) plus once per animation frame, only while
   `document.hasFocus()` and visible (the Gamepad API only updates for a focused page). Only
   `mapping === "standard"` pads; up to 4, each in the lowest free slot.
 - Mapping: buttons by the standard index table above (6/7 are the analog triggers, 0..1 ->

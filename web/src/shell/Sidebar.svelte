@@ -28,7 +28,7 @@
   });
 </script>
 
-<aside class="side">
+<aside class="side" class:under={here('/stream')}>
   <div class="brand"><img src="/brand.png" alt="Brisk" width="96" height="46" /></div>
   <nav aria-label="Main" bind:this={nav}>
     {#each live as m (m.id)}
@@ -47,6 +47,9 @@
 
 <style>
   .side { width: 218px; flex: 0 0 auto; height: 100vh; position: sticky; top: 0; background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(10px); border-right: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+  /* The stream covers it. Hidden, its blur and the dot's endless pulse cost nothing (they were redrawn with every frame). */
+  .under { visibility: hidden; }
+  .under :global(.dot) { animation: none !important; }
   nav { display: contents; }
   /* the wordmark (web/public/brand.png, exactly 2x: 192x92); width and height are set so it never shifts the nav */
   .brand { display: flex; align-items: center; padding: 0 4px 8px; }

@@ -8,6 +8,7 @@ import {
   FrameSplitter,
   GamepadSender,
   goneFrame,
+  IDLE_POLL_MS,
   IDLE_RESEND_MS,
   KIND_GAMEPAD,
   KIND_GAMEPAD_GONE,
@@ -565,5 +566,74 @@ describe('attachGamepads', () => {
     expect(take()).toEqual([[KIND_GAMEPAD_GONE, 0]]);
     vi.advanceTimersByTime(1000);
     expect(take(), 'stopped polling').toEqual([]);
+  });
+});
+
+describe('attachGamepads with no pad', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function env() {
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => true });
+    const frames = vi.fn((f: () => void) => setTimeout(f, 16) as unknown as number);
+    return { doc, win: new EventTarget(), raf: frames, caf: (h: number) => clearTimeout(h) };
+  }
+
+  it('looks for one slowly, and polls fast from the moment one connects until it goes', () => {
+    const { s, list, take } = rig([]);
+    const poll = vi.spyOn(s, 'poll');
+    const polls = (ms: number) => (poll.mockClear(), vi.advanceTimersByTime(ms), poll.mock.calls.length);
+    const e = env();
+    attachGamepads(s, e, new Promise(() => {}));
+    vi.advanceTimersByTime(100);
+    e.raf.mockClear();
+    expect(polls(1000)).toBe(1000 / IDLE_POLL_MS);
+    expect(e.raf, 'no frame asked for either').not.toHaveBeenCalled();
+
+    list.pads = [fakePad(0)];
+    list.pads[0]!.press(0);
+    e.win.dispatchEvent(new Event('gamepadconnected'));
+    expect(take(), 'the first press goes at once').toEqual([[KIND_GAMEPAD, 0, { ...N, buttons: 0x1000 }]]);
+    expect(polls(1000)).toBeGreaterThanOrEqual(1000 / POLL_MS);
+
+    list.pads = [];
+    vi.advanceTimersByTime(POLL_MS);
+    expect(take().at(-1)).toEqual([KIND_GAMEPAD_GONE, 0]);
+    expect(polls(1000)).toBe(1000 / IDLE_POLL_MS);
+  });
+
+  it('a pad the event never told of is still found', () => {
+    const { s, list, take } = rig([]);
+    attachGamepads(s, env(), new Promise(() => {}));
+    vi.advanceTimersByTime(1000);
+    list.pads = [fakePad(0)];
+    vi.advanceTimersByTime(IDLE_POLL_MS);
+    expect(take()).toEqual([[KIND_GAMEPAD, 0, N]]);
+  });
+
+  it("the second window's clock and connect event count too, and its clock stops with it", () => {
+    const { s, list, take } = rig([]);
+    const second = new SecondWindow();
+    attachGamepads(s, { ...env(), second }, new Promise(() => {}));
+    vi.advanceTimersByTime(100);
+    const rates: number[] = [];
+    const ids = new Set<number>();
+    const win = Object.assign(new EventTarget(), {
+      document: { hasFocus: () => true, activeElement: null },
+      setInterval: (f: () => void, ms: number) => {
+        const id = setInterval(f, ms) as unknown as number;
+        rates.push(ms);
+        ids.add(id);
+        return id;
+      },
+      clearInterval: (id: number) => (ids.delete(id), clearInterval(id)),
+    });
+    second.open({ win: win as never, canvas: Object.assign(new EventTarget(), { blur() {} }), at: () => null });
+    list.pads = [fakePad(0)];
+    win.dispatchEvent(new Event('gamepadconnected'));
+    expect(take()).toEqual([[KIND_GAMEPAD, 0, N]]);
+    expect(rates).toEqual([IDLE_POLL_MS, POLL_MS]);
+    second.close();
+    expect(ids.size).toBe(0);
   });
 });

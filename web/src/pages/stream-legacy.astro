@@ -92,6 +92,7 @@
         await t.ready;
         const canvas = document.getElementById('video') as HTMLCanvasElement;
         const v = startVideo(t, canvas);
+        v.watchRaf();
         (window as any).brisk = v;
         startInput(t, canvas).then(
           (i) => ((window as any).briskInput = input = i),
