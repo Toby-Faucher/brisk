@@ -9,6 +9,10 @@ import { refreshGames } from '../../state/games';
 import { testGame } from '../../test/game';
 import LaunchNotice from './LaunchNotice.svelte';
 import Stream from './Stream.svelte';
+import { UI_IDS } from '../../themes/registry';
+import '../../styles/tokens.css';
+import '../../styles/base.css';
+import '../../themes/index.css';
 
 const idle: StreamInfo = { state: 'idle', preset: null, codec: null, appid: null, wt: null, hash: null };
 const live: StreamInfo = {
@@ -78,6 +82,61 @@ describe('Stream, without Big Picture', () => {
     await render(Stream);
     await expect.element(page.getByText(`The last stream could not start: ${error}.`)).toBeInTheDocument();
     await expect.element(page.getByRole('button', { name: 'Start' })).toBeInTheDocument();
+  });
+});
+
+describe('the cards hold still under the pointer', () => {
+  const root = document.documentElement;
+  const box = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    return [r.x, r.y, r.width, r.height].map(Math.round);
+  };
+  /** The card's box on every frame while the pointer comes onto `button`, and for a while after. */
+  async function watched(card: Element, button: ReturnType<typeof page.getByRole>) {
+    const seen = new Set<string>();
+    let on = true;
+    const look = () => (seen.add(String(box(card))), on && requestAnimationFrame(look));
+    look();
+    await userEvent.hover(button);
+    expect(card.matches(':hover')).toBe(true);
+    await new Promise((r) => setTimeout(r, 200));
+    on = false;
+    return [...seen];
+  }
+  afterEach(() => {
+    delete root.dataset.ui;
+    delete root.dataset.mode;
+  });
+
+  // Bento and Console lift a .card on hover with their own transform, which used to undo the centring.
+  const looks = UI_IDS.flatMap((ui): [string, string][] =>
+    ui === 'bento'
+      ? [
+          [ui, 'light'],
+          [ui, 'dark'],
+        ]
+      : [[ui, 'dark']],
+  );
+  it.each(looks)('Nothing is streaming, %s %s', async (ui, mode) => {
+    Object.assign(root.dataset, { ui, mode });
+    vi.spyOn(api, 'stream').mockResolvedValue(idle);
+    vi.spyOn(api, 'play').mockResolvedValue({ ...info('running'), game: null });
+    await render(Stream);
+    const heading = page.getByRole('heading', { name: 'Nothing is streaming' });
+    await expect.element(heading).toBeInTheDocument();
+    const card = heading.element().closest('.card')!;
+    const [x, y, w, h] = box(card);
+    expect(Math.abs(x + w / 2 - innerWidth / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(y + h / 2 - innerHeight / 2)).toBeLessThanOrEqual(1);
+    expect(await watched(card, page.getByRole('button', { name: 'Start' }))).toEqual([String([x, y, w, h])]);
+  });
+
+  it('a notice over the video, bento', async () => {
+    Object.assign(root.dataset, { ui: 'bento', mode: 'dark' });
+    await render(LaunchNotice, { props: { info: info('timed-out'), onview: vi.fn(), onstop: vi.fn() } });
+    const card = page.getByRole('heading', { name: 'Half-Life has not started yet' }).element().closest('.card')!;
+    const at = String(box(card));
+    expect(await watched(card, page.getByRole('button', { name: 'Show Steam' }))).toEqual([at]);
   });
 });
 

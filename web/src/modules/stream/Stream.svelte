@@ -642,9 +642,10 @@
     top: calc((100cqh - var(--h) * var(--k)) / 2 - var(--y) * var(--k));
     clip-path: inset(calc(var(--y) * var(--k)) calc((var(--fw) - var(--x) - var(--w)) * var(--k)) calc((var(--fh) - var(--y) - var(--h)) * var(--k)) calc(var(--x) * var(--k)));
   }
-  .center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .center { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; } /* not by transform: a style's .card:hover sets its own */
   .pill { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-radius: 999px; font-weight: 500; }
   .card { padding: 22px 24px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 10px; border-radius: var(--r-card); }
+  .card:hover { transform: none !important; rotate: none !important; } /* the styles lift Home's cards; this one holds still under the pointer */
   .card p { margin: 0; }
   .why { color: var(--warn); }
   .row { display: flex; gap: 10px; margin-top: 6px; }

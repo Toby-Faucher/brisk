@@ -56,6 +56,7 @@
   .pill { display: flex; gap: 12px; align-items: center; padding: 10px 18px; border-radius: 999px; font-weight: 500; }
   .pill small { display: block; font-size: 12px; font-weight: 400; }
   .card { padding: 18px 20px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 8px; border-radius: var(--r-card); }
+  .card:hover { transform: none !important; rotate: none !important; } /* no lift over the video, whatever the style does to cards */
   .card p { margin: 0; }
   .row { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
   .spin { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, #fff 25%, transparent); border-top-color: var(--accent); animation: sp .8s linear infinite; }
