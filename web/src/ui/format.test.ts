@@ -15,7 +15,9 @@ describe('format', () => {
     expect(fmtAgo(0, 200 * 86_400_000)).toBe('6 mo ago');
     expect(fmtAgo(0, 800 * 86_400_000)).toBe('2 y ago');
     expect(fmtDuration(0, null)).toBe('live');
-    expect(fmtDuration(0, 64 * 60_000)).toBe('1 h 04');
+    expect(fmtDuration(0, 64 * 60_000)).toBe('1 h 4 min');
+    expect(fmtDuration(0, 120 * 60_000)).toBe('2 h');
+    expect(fmtDuration(0, 20_000)).toBe('under a minute');
     expect(fmtDuration(0, 12 * 60_000)).toBe('12 min');
   });
 

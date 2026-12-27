@@ -122,6 +122,13 @@
   /* once a card has moved (drag.ts sets data-sorted): a DOM move would restart the time-based load entrance, so it
      is dropped (it is over by then; the scroll reveal of untagged cards is timeline-driven and unaffected) */
   .bento:global([data-sorted]) :global([data-enter]) { animation: none; }
+  /* a phone: one card per row, each as tall as what is in it (the spans are inline styles, hence !important) */
+  @media (max-width: 700px) {
+    .bento { grid-template-columns: minmax(0, 1fr); }
+    .bento, :global(:root[data-ui]) .bento { grid-auto-rows: auto; }
+    .bento :global(:is(.card, .ghostcard)) { grid-column: 1 / -1 !important; grid-row: auto !important; }
+    .bento :global(.ghostcard) { min-height: 76px; }
+  }
   .note { margin-top: 8px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

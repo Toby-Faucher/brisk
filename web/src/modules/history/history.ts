@@ -32,6 +32,9 @@ export function fmtClock(s: number): string {
   return h ? `${h}:${p2(m)}:${p2(t % 60)}` : `${m}:${p2(t % 60)}`;
 }
 
+/** `Crisp · 40 Mbps`: the short form for a card; the codec is in the opened session. */
+export const qualityShort = (r: SessionRec) => qualityLabel({ ...r, codec: undefined });
+
 /** `Crisp · HEVC · 40 Mbps`; codec and bitrate only when the record has them. */
 export function qualityLabel(r: SessionRec): string {
   const parts: string[] = [PRESET_NAME[r.preset] ?? r.preset];

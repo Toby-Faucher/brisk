@@ -7,12 +7,13 @@
   import { api, type SeriesPoint, type SessionRec } from '../../state/api';
   import { games, watchGames } from '../../state/games';
   import { findGame, rowKey } from '../../state/gameId';
+  import { hubDown } from '../../state/machines';
   import Card from '../../ui/Card.svelte';
   import Icon from '../../ui/Icon.svelte';
   import Tip from '../../ui/Tip.svelte';
   import { morph, skipMorph } from '../../ui/motion';
   import { DASH, fmtDuration } from '../../ui/format';
-  import { chartRows, fmtWhen, listState, qualityLabel, sessionParam, sparkPath, statRows, filterSessions } from './history';
+  import { chartRows, fmtWhen, listState, qualityLabel, qualityShort, sessionParam, sparkPath, statRows, filterSessions } from './history';
 
   type Detail = { session: SessionRec; series: SeriesPoint[] };
 
@@ -148,7 +149,7 @@
   {/if}
   </div>
 {:else}
-  <div class:swap-in={swapped}>
+  <div class:swap-in={swapped} data-wide>
   <div class="top reveal"><h2>History</h2>{#if list?.length}<span class="lab">{list.length} sessions</span>
     <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={q} onkeydown={(e) => e.key === 'Escape' && q && (e.preventDefault(), (q = ''))} placeholder="Search sessions" aria-label="Search sessions" /></label>{/if}</div>
   {#if shown === 'list'}
@@ -166,11 +167,13 @@
             <div class="txt"><b>{s.name}</b><div class="lab">{fmtWhen(s.started)}</div></div>
             {#if s.stats?.gate}<span class="gate {s.stats.gate}">{s.stats.gate === 'pass' ? 'PASS' : 'FAIL'}</span>{/if}
           </div>
-          <div class="row mono"><span>{fmtDuration(s.started, s.ended)}</span><span>{qualityLabel(s)}</span></div>
+          <div class="row"><span>{fmtDuration(s.started, s.ended)}</span><span>{qualityShort(s)}</span></div>
           <svg class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true">{#if path}<path d={path} />{/if}</svg>
         </Card>
       {/each}
     </div>
+  {:else if shown === 'loading' && $hubDown}
+    <div class="empty" role="status"><b>Brisk is not answering</b><p class="lab">The machine may be off, or this device is not on the tailnet. Your sessions show up here as soon as it answers.</p></div>
   {:else}
     <Card cols={2}>
       <h4><Icon name="chart" color="var(--c-hist)" size={16} /> History</h4>
@@ -206,6 +209,11 @@
   .txt { min-width: 0; flex: 1; }
   .txt b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); margin: 12px 0 6px; }
+  .row span { white-space: nowrap; }
+  @media (max-width: 700px) {
+    .top { flex-wrap: wrap; }
+    .search { width: 100%; }
+  }
   .spark { width: 100%; height: 28px; display: block; }
   .spark path { fill: none; stroke: var(--accent); stroke-width: 1.4; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
   .gate { font: 600 10.5px var(--mono); letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; flex: 0 0 auto; }

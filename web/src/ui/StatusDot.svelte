@@ -30,7 +30,8 @@
 <style>
   .dotw { position: relative; display: inline-block; flex: 0 0 auto; width: 8px; height: 8px; --ring: var(--ok); }
   .dotw.busy { --ring: var(--warn); }
-  .dotw.down, .dotw.off { --ring: var(--bad); }
+  .dotw.down { --ring: var(--bad); }
+  .dotw.off { --ring: var(--dim); }
   .dotw > :global(.dot) { display: block; }
   .halo, .was { position: absolute; inset: 0; border-radius: 50%; opacity: 0; pointer-events: none; }
   .halo { background: var(--ring); }
@@ -38,5 +39,6 @@
   .was { --was: var(--ok); background: var(--was); box-shadow: 0 0 0 3px color-mix(in srgb, var(--was) 25%, transparent); }
   /* data-s is set from script, which the compiler cannot see */
   .was:global([data-s='busy']) { --was: var(--warn); }
-  .was:global(:is([data-s='down'], [data-s='off'])) { --was: var(--bad); }
+  .was:global([data-s='down']) { --was: var(--bad); }
+  .was:global([data-s='off']) { --was: var(--dim); }
 </style>

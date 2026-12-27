@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, PRESET_NAME, type Preset } from '../../state/api';
+  import { hubDown } from '../../state/machines';
   import { settings } from '../../state/settings';
   import { toast, toastError } from '../../shell/Toasts.svelte';
   import Card from '../../ui/Card.svelte';
@@ -31,13 +32,12 @@
     </div>
   </div>
   <div class="row">
-    <button class="btn ghost" disabled title="Wake-on-LAN comes later">Wake <span class="tag">later</span></button>
-    <button class="btn ghost" disabled={restarting} onclick={restart}>Restart Sunshine</button>
+    <button class="btn ghost" disabled={restarting || $hubDown} onclick={restart}>Restart Sunshine</button>
   </div>
 </Card>
 
 <style>
-  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -4px 28px -4px 0; } /* right: clear of the drag handle */
+  .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: -4px 28px -4px 0; } /* right: clear of the drag handle */
   .row { display: flex; gap: 8px; margin-top: 18px; flex-wrap: wrap; align-items: center; }
   .btn.ghost { background: color-mix(in srgb, #fff 9%, transparent); box-shadow: none; backdrop-filter: blur(6px); }
   .chips { display: flex; gap: 3px; padding: 3px; border-radius: var(--r-ctl); background: color-mix(in srgb, #fff 6%, transparent); }
