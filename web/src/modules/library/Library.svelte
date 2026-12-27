@@ -17,13 +17,18 @@
   import GameDetail from './GameDetail.svelte';
   import Hero from './Hero.svelte';
   import Shelf from './Shelf.svelte';
+  import { placeFor, savePlace, type Place, type ShelfPlace } from './place';
   import { almostDone, backlog, filterByTag, filterGames, pickRandom, searchGames, shelves, SMART_TAGS, sortGames, type Filter, type Sort } from './library';
 
   const FILTERS: [Filter, string][] = [['all', 'All'], ['installed', 'Installed'], ['not-installed', 'Not installed'], ['recent', 'Recent']];
   const SORTS: [Sort, string][] = [['default', 'Default order'], ['az', 'A-Z'], ['most-played', 'Most played'], ['last-played', 'Last played']];
-  let q = $state('');
-  let sort = $state<Sort>('default');
-  let f = $state<Filter>('all');
+  // Coming back (from a game, Settings...): everything as it was left, and nothing animates in again.
+  const back = typeof location === 'undefined' ? null : placeFor(location.search);
+  const places: Record<string, ShelfPlace> = back?.shelves ?? {};
+  const at = (shelf: string) => (places[shelf] ??= { left: 0, grid: false, shown: 60 });
+  let q = $state(back?.q ?? '');
+  let sort = $state<Sort>(back?.sort ?? 'default');
+  let f = $state<Filter>(back?.f ?? 'all');
   let busy = $state<string | null>(null);
   // The game in the detail panel; looked up in the live list so a refresh updates it (running, installed) in place.
   let open = $state<Game | null>(null);
@@ -54,16 +59,32 @@
   let pop = $state({ n: 0, at: 0 });
   const popCards = () => (pop = { n: pop.n + 1, at: performance.now() });
   $effect(() => {
-    if ($games && !arrived) (arrived = true), popCards(), void tick().then(enter);
+    if (!$games || arrived) return;
+    arrived = true;
+    if (!back) popCards();
+    void tick().then(() => (enter(), back && comeBack(back)));
   });
 
   // The hero title rises word by word once per page mount: not again when the hero remounts (search cleared, data refresh).
-  let titled = false;
+  let titled = !!back;
   const titleIn = (h: HTMLElement) => {
     if (!titled) return (titled = true), splitIn(h);
   };
 
   let body: HTMLElement | undefined = $state();
+
+  function comeBack(p: Place) {
+    scrollTo({ top: p.y, behavior: 'instant' });
+    if (p.card) body?.querySelector<HTMLElement>(`[data-shelf="${p.card.shelf}"] [data-gid="${CSS.escape(p.card.gid)}"] .g`)?.focus({ preventScroll: true });
+  }
+  let opener: Element | null = null; // the card behind the open panel
+  // The router is about to swap the page: this one is still here, so its scroll place is too.
+  function leave(e: Event) {
+    const card = (open ? opener : document.activeElement)?.closest<HTMLElement>('[data-gid]');
+    const shelf = card?.closest<HTMLElement>('[data-shelf]')?.dataset.shelf;
+    const to = (e as Event & { to?: URL }).to?.pathname ?? '';
+    savePlace({ q, f, sort, tag: tagPick, y: scrollY, shelves: $state.snapshot(places), card: card && shelf ? { shelf, gid: card.dataset.gid! } : null }, to, location.pathname);
+  }
   let chips: HTMLElement | undefined = $state();
 
   // Plain swap: the results cross-fade quickly, at most once per 150 ms so typing never strobes.
@@ -118,7 +139,8 @@
   }
   function readParams() {
     const p = new URLSearchParams(location.search);
-    tagPick = p.get('tag');
+    if (back) pickTag(back.tag);
+    else tagPick = p.get('tag');
     if (p.has('open')) {
       wantOpen = p.get('open');
       p.delete('open');
@@ -140,7 +162,8 @@
     const offPrefs = watchPrefs();
     const offNotes = watchNotes();
     const offRemap = watchRemap();
-    return () => (offGames(), offPrefs(), offNotes(), offRemap());
+    document.addEventListener('astro:before-swap', leave);
+    return () => (document.removeEventListener('astro:before-swap', leave), offGames(), offPrefs(), offNotes(), offRemap());
   });
 
   let refreshing = $state(false);
@@ -164,6 +187,7 @@
   }
 
   function pick(g: Game) {
+    opener = document.activeElement;
     open = g; // a card only opens the panel: Play and Install live there
   }
 
@@ -220,11 +244,11 @@
     <div class="empty"><b>No games yet</b><p class="lab">Games you own on Steam show up here.</p></div>
   {:else}
     {#if hero}<Hero game={hero} busy={busy === gameKey(hero)} onplay={play} ondetails={pick} titleIn={titleIn} />{/if}
-    {#if s.fortnight.length && bare}<Shelf title="Played this fortnight" games={s.fortnight} onpick={pick} showFortnight {pop} />{/if}
-    {#if s.installed.length}<Shelf title="Installed" games={s.installed} onpick={pick} {pop} />{/if}
-    {#if almostShelf.length}<Shelf title="Almost done" games={almostShelf} onpick={pick} {pop} />{/if}
-    {#if backlogShelf.length}<Shelf title="Backlog" games={backlogShelf} onpick={pick} {pop} />{/if}
-    {#if s.notInstalled.length}<Shelf title="Not installed" games={s.notInstalled} onpick={pick} {pop} />{/if}
+    {#if s.fortnight.length && bare}<Shelf title="Played this fortnight" games={s.fortnight} onpick={pick} showFortnight {pop} place={at('Played this fortnight')} />{/if}
+    {#if s.installed.length}<Shelf title="Installed" games={s.installed} onpick={pick} {pop} place={at('Installed')} />{/if}
+    {#if almostShelf.length}<Shelf title="Almost done" games={almostShelf} onpick={pick} {pop} place={at('Almost done')} />{/if}
+    {#if backlogShelf.length}<Shelf title="Backlog" games={backlogShelf} onpick={pick} {pop} place={at('Backlog')} />{/if}
+    {#if s.notInstalled.length}<Shelf title="Not installed" games={s.notInstalled} onpick={pick} {pop} place={at('Not installed')} />{/if}
     {#if !s.installed.length && !s.notInstalled.length}
       <div class="empty"><b>Nothing here</b><p class="lab">{q.trim() ? `No game matches “${q.trim()}”.` : 'Try another filter.'}</p>
         <button class="btn ghost" onclick={() => ((q = ''), (f = 'all'), pickTag(null))}>Clear search and filter</button>

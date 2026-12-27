@@ -6,22 +6,28 @@
   import { cardsIn } from '../../ui/motion';
   import { tick } from 'svelte';
   import { visibleRange, wheelToX } from './library';
+  import type { ShelfPlace } from './place';
 
-  /** `pop`: the Library's last "cards in" moment (games arrived, a filter chip, a tag chip or the sort changed). */
-  let { title, games, onpick, showFortnight = false, pop = { n: 0, at: 0 } }: { showFortnight?: boolean; title: string; games: Game[]; onpick: (g: Game) => void; pop?: { n: number; at: number } } = $props();
+  /** `pop`: the Library's last "cards in" moment (games arrived, a filter chip, a tag chip or the sort changed).
+   *  `place`: where this shelf starts; it is kept up to date, so the Library can bring the shelf back as it was. */
+  let { title, games, onpick, showFortnight = false, pop = { n: 0, at: 0 }, place }: { showFortnight?: boolean; title: string; games: Game[]; onpick: (g: Game) => void; pop?: { n: number; at: number }; place?: ShelfPlace } = $props();
 
   const CARD = 138;
   const GAP = 14;
   const PAGE = 60;
-  let left = $state(0);
+  // svelte-ignore state_referenced_locally
+  const start = place; // only read at mount
+  let left = $state(start?.left ?? 0);
   let width = $state(1200);
-  let grid = $state(false);
-  let shown = $state(PAGE);
+  let grid = $state(start?.grid ?? false);
+  let shown = $state(start?.shown ?? PAGE);
   let row: HTMLElement | undefined = $state();
   const r = $derived(visibleRange(left, width, CARD + GAP, games.length));
   const full = $derived(games.length * (CARD + GAP) - GAP);
   const atStart = $derived(left <= 0);
   const atEnd = $derived(left + width >= full - 1);
+
+  $effect(() => void (place && Object.assign(place, { left, grid, shown })));
 
   // The Shell remounts on navigation, so the observer and listener go with the node.
   const track = (node: HTMLElement) => {
@@ -38,6 +44,7 @@
     node.addEventListener('scroll', onScroll, { passive: true });
     node.addEventListener('wheel', onWheel, { passive: false });
     row = node;
+    node.scrollLeft = left; // back where it was
     return () => {
       ro.disconnect();
       node.removeEventListener('scroll', onScroll);
@@ -72,7 +79,7 @@
   };
 </script>
 
-<section class="shelf" bind:this={section}>
+<section class="shelf" data-shelf={title} bind:this={section}>
   <h4 class="reveal">
     <span>{title} <span class="n">{games.length}</span></span>
     <span class="acts">

@@ -181,6 +181,33 @@ describe('Library', () => {
   });
 });
 
+describe('Library, coming back', () => {
+  const leaveFor = (path: string) =>
+    document.dispatchEvent(Object.assign(new Event('astro:before-swap'), { to: new URL(path, location.href) }));
+
+  it('keeps the filter, the search and an opened shelf across another page', async () => {
+    const many = Array.from({ length: 9 }, (_, i) => g(100 + i, `Game ${i}`));
+    games.set({ games: many, ownedAvailable: true });
+    vi.spyOn(api, 'games').mockResolvedValue({ games: many, ownedAvailable: true });
+    const first = await render(Library);
+    await userEvent.click(page.getByRole('button', { name: 'Installed', exact: true }));
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'game');
+    await userEvent.click(page.getByRole('button', { name: 'Show all' }));
+    leaveFor('/settings');
+    first.unmount();
+
+    const second = await render(Library);
+    await expect.element(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('game');
+    await expect.element(page.getByRole('button', { name: 'Installed', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByRole('button', { name: 'Show less' })).toBeInTheDocument();
+    leaveFor(location.pathname); // the Library's own link: from the top again
+    second.unmount();
+
+    await render(Library);
+    await expect.element(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('');
+  });
+});
+
 describe('Library Steam banner', () => {
   const banner = () => page.getByText('Could not reach Steam', { exact: false });
 
