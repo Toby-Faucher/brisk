@@ -149,7 +149,7 @@ describe('no picture yet', () => {
     await render(Stream);
     await connected(1);
     draw();
-    const b = page.getByRole('button', { name: 'Disconnect' }).element() as HTMLElement;
+    const b = page.getByRole('button', { name: 'Stop stream' }).element() as HTMLElement;
     b.click();
     b.click();
     await pill('Stopping the stream…').toBeInTheDocument();
@@ -157,6 +157,40 @@ describe('no picture yet', () => {
     stopped();
     await expect.poll(() => vi.mocked(navigate).mock.calls).toEqual([['/library']]);
     expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('no picture for long', () => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+
+  it('a reconnect that takes long offers to stop, a quick one does not', async () => {
+    await render(Stream, { waits: [400, 60_000] });
+    await connected(1);
+    draw();
+    refuse = true;
+    drop();
+    await pill('Reconnecting…').toBeInTheDocument();
+    expect(document.querySelector('.pill button')).toBeNull();
+    await expect.poll(() => document.querySelector('.pill button')?.textContent).toBe('Stop stream');
+  });
+
+  it('then a card says so; Try again connects anew and the picture clears it', async () => {
+    pressed = [];
+    await render(Stream, { waits: [50, 300] });
+    await connected(1);
+    await expect.element(page.getByText('Still no picture')).toBeInTheDocument();
+    await expect.element(button('Try again')).toHaveFocus(); // the harmless one, for a controller
+    await tap(PAD.A);
+    await connected(2);
+    draw();
+    await expect.element(page.getByText('Still no picture')).not.toBeInTheDocument();
+  });
+
+  it('a host that never answers leaves a way out', async () => {
+    vi.mocked(api.stream).mockReturnValue(new Promise(() => {}));
+    await render(Stream, { waits: [50, 700] });
+    await expect.element(page.getByText('No answer yet')).toBeInTheDocument();
+    await expect.element(page.getByRole('link', { name: 'Library' })).toBeInTheDocument();
   });
 });
 

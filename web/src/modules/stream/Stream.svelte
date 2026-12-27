@@ -39,6 +39,9 @@
   import StreamMenu from './StreamMenu.svelte';
   import StatsCard from './StatsCard.svelte';
 
+  /** How long there may be no picture before the pill offers a way out, and before a card asks what to do. */
+  let { waits = [3000, 10_000] }: { waits?: [number, number] } = $props();
+
   // History: 5 s points PUT in the background (never awaited; a failure is dropped).
   const series = new SeriesUploader(api.putSeries);
   const hexBytes = (h: string) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));
@@ -132,7 +135,7 @@
   // closed them is up again: that press is not for the game.
   let padWasOurs = false;
   function padsToPage() {
-    if (keysOpen || (menuPad && (menuOpen || $askingQuit))) return (padWasOurs = true);
+    if (keysOpen || late === 2 || (menuPad && (menuOpen || $askingQuit))) return (padWasOurs = true);
     return padWasOurs && (padWasOurs = anyPressed());
   }
 
@@ -146,6 +149,23 @@
     if (switching) return switching;
     if (page === 'boot' ? !slow : page !== 'session' || play?.error || $phase === 'failed' || $picture) return null;
     return doing ?? `Connecting to ${$host?.name ?? 'the host'}…`;
+  });
+
+  // Nothing to look at for a while. A game that is being closed or started has its own time.
+  let late = $state<0 | 1 | 2>(0);
+  const stalled = $derived(!!waiting && !leaving && !switching);
+  $effect(() => {
+    if (!stalled) return;
+    const t = [setTimeout(() => (late = 1), waits[0]), setTimeout(() => (late = 2), waits[1])];
+    return () => (t.forEach(clearTimeout), (late = 0));
+  });
+  // Chrome starts sound only after a click or a key: any will do, not only the button's.
+  $effect(() => {
+    if (!$needsSound) return;
+    const go = () => void session.resumeSound();
+    const on = ['pointerup', 'keydown'] as const;
+    for (const e of on) window.addEventListener(e, go, true);
+    return () => on.forEach((e) => window.removeEventListener(e, go, true));
   });
 
   async function boot() {
@@ -632,7 +652,7 @@
       onclosed={menuClosed}
     />
     {#if statsOn}<StatsCard stats={$stats} path={$host?.path === 'relay' ? 'Relay' : $host?.path === 'direct' ? 'Direct' : null} />{/if}
-    {#if $phase === 'live' && $picture && !switching}<LaunchNotice info={play} {locked} onview={view} onstop={disconnect} />{/if}
+    {#if $phase === 'live' && $picture && !switching}<LaunchNotice info={play} {locked} pad={$pads.length > 0} onview={view} onstop={disconnect} />{/if}
     {#if switching || leaving}
       <!-- the pill below says it -->
     {:else if play?.error}
@@ -649,7 +669,7 @@
       </div>
     {/if}
     {#if $needsSound}
-      <button class="sound glass" onclick={() => session.resumeSound()}><span class="ic-s"></span> Tap to start sound</button>
+      <button class="sound glass" onclick={() => session.resumeSound()}><span class="ic-s"></span> Tap or press a key for sound</button>
     {/if}
     {#if hold.progress > 0}
       <div class="esc glass" role="status">
@@ -676,8 +696,23 @@
   {/if}
   <!-- Always here, so a screen reader hears each change. -->
   <div class="wait" role="status">
-    {#if waiting}<div class="center glass pill"><span class="spin"></span> {waiting}</div>{/if}
+    {#if waiting && late < 2}
+      <div class="center glass pill"><span class="spin"></span> {waiting}{#if late && page === 'session'}<button class="btn ghost sm" onclick={disconnect}>Stop stream</button>{/if}</div>
+    {/if}
   </div>
+  {#if waiting && late === 2 && !menuOpen && !keysOpen}
+    <div class="center glass card" role="alert" {@attach padNav()}>
+      {#if page === 'session'}
+        <h3>Still no picture</h3>
+        <p class="muted">Nothing has come from {$host?.name ?? 'the host'} for a while. Brisk keeps waiting for it.</p>
+        <div class="row"><button class="btn" onclick={boot}>Try again</button><button class="btn ghost" onclick={disconnect}>Stop stream</button></div>
+      {:else}
+        <h3>No answer yet</h3>
+        <p class="muted">{$host?.name ?? 'The host'} may be off, or this device is not on the tailnet. Brisk keeps trying.</p>
+        <div class="row"><a class="btn" href="/library">Library</a></div>
+      {/if}
+    </div>
+  {/if}
   {#if dropping}
     <div class="drop" aria-hidden="true"><div class="glass card"><h3>Drop to send to {$host?.name ?? 'host'}</h3><p class="muted">Saved in ~/Downloads/brisk</p></div></div>
   {/if}
@@ -708,6 +743,7 @@
   }
   .center { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; } /* not by transform: a style's .card:hover sets its own */
   .pill { display: flex; gap: 10px; align-items: center; padding: 10px 18px; border-radius: 999px; font-weight: 500; }
+  .sm { padding: 4px 12px; font-size: 13px; }
   .card { padding: 22px 24px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 10px; border-radius: var(--r-card); }
   .card:hover { transform: none !important; rotate: none !important; } /* the styles lift Home's cards; this one holds still under the pointer */
   .card p { margin: 0; }
@@ -715,7 +751,7 @@
   .row { display: flex; gap: 10px; margin-top: 6px; }
   .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid color-mix(in srgb, #fff 25%, transparent); border-top-color: var(--accent); animation: sp .8s linear infinite; }
   @keyframes sp { to { transform: rotate(360deg); } }
-  .sound { position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); padding: 10px 18px; border-radius: 999px; font-weight: 600; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+  .sound { white-space: nowrap; position: absolute; left: 50%; bottom: 70px; transform: translateX(-50%); padding: 10px 18px; border-radius: 999px; font-weight: 600; cursor: pointer; display: flex; gap: 8px; align-items: center; }
   .ic-s { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
   .esc { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); padding: 12px 18px; border-radius: 18px; display: flex; gap: 12px; align-items: center; z-index: 36; }
   .ring { width: 34px; height: 34px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p, 0) * 1%), color-mix(in srgb, #fff 14%, transparent) 0); display: grid; place-items: center; }

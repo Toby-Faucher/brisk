@@ -519,7 +519,7 @@ try {
       check('visible again: lock asked again', (await wl(page)) === 'request:screen request:screen', await wl(page));
       await page.evaluate(() => (window.__wl.length = 0));
       await page.mouse.move(700, 2); // ghost bar
-      await page.getByRole('button', { name: 'Disconnect' }).click();
+      await page.getByRole('button', { name: 'Stop stream' }).click();
       await page.waitForURL('**/library');
       await sleep(200);
       check('disconnect: lock released', (await wl(page)) === 'release', await wl(page));

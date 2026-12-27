@@ -153,7 +153,7 @@
           {#if steamShown !== null && !asks}
             <button class="btn ghost sm" onclick={() => (onview(steamShown ? 'game' : 'steam'), back())}>{steamShown ? 'Show the game' : 'Show Steam'}</button>
           {/if}
-          <button class="btn ghost sm" onclick={() => leave(onstop)}>Stop and go to Library</button>
+          <button class="btn ghost sm" onclick={() => leave(onstop)}>Stop stream</button>
           <small class="muted keys">Ctrl+Alt+B</small>
         </div>
       {/if}

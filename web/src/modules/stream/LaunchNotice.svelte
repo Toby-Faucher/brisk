@@ -10,12 +10,15 @@
   let {
     info,
     locked = false,
+    pad = false,
     onview,
     onstop,
   }: {
     info: PlayInfo | null;
     /** The stream has the mouse: say how to get it back before asking for a click. */
     locked?: boolean;
+    /** A controller is connected: say how it reaches these buttons. It goes on playing, so it does not press them here. */
+    pad?: boolean;
     onview: (show: 'steam' | 'game') => void;
     /** Stop the stream and go to the Library. */
     onstop: () => void;
@@ -41,11 +44,12 @@
       <h3>{n.title}</h3>
       <p class="muted">{n.detail}</p>
       {#if locked}<p class="muted">Hold Esc to get your mouse back.</p>{/if}
+      {#if pad}<p class="muted">With a controller: Back + Start, then Menu.</p>{/if}
       <div class="row">
         {#if info?.steamShown}<button class="btn" onclick={() => onview('game')}>Back to game</button>
         {:else}<button class="btn" onclick={() => onview('steam')}>Show Steam</button>{/if}
         {#if n.needs}<button class="btn ghost" onclick={() => (hidden = needs)}>Hide</button>
-        {:else}<button class="btn ghost" onclick={onstop}>Stop and go to Library</button>{/if}
+        {:else}<button class="btn ghost" onclick={onstop}>Stop stream</button>{/if}
       </div>
     </div>
   {/if}

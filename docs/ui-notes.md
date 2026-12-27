@@ -640,7 +640,7 @@ A hostd with a `machines.json` is a hub. Deployment, auth, gotchas and troublesh
 Guard: the Host header must be on the allowlist (`localhost:8443`, `127.0.0.1:8443`, the tailnet name; DNS rebinding).
 There is no Origin check; that is safe because the secret (or the `x-brisk-csrf` header, for a tailnet login) is
 required and hostd sends no CORS headers, so other origins cannot read or send them.
-Disconnect (ghost bar) stops the host stream (DELETE /api/stream); leaving the Stream page only detaches the viewer and
+Stop stream (ghost bar and menu) stops the host stream (DELETE /api/stream); leaving the Stream page only detaches the viewer and
 the bridge keeps running. The game itself keeps running on bawn: GET /api/games marks it `running` (its Steam reaper,
 `SteamLaunch AppId=<id>`, is in /proc), the page says Resume, and POST /api/stream with its appid skips
 `steam://rungameid`. Either way, once the tap connects hostd polls up to 60 s for a sway window in the reaper's process
@@ -720,7 +720,7 @@ game keeps the screen on the machine that plays. It works the same with and with
 
 - What it has: Quit (and Force quit after a quit that did not work) for each running game, a search over the installed
   games (six rows: running first, then last played), mute and volume, mic, screenshot, Show Steam / Show the game (only
-  without Big Picture), and "Stop and go to Library". Volume is what this page plays, not the volume of the machine.
+  without Big Picture), and "Stop stream", which opens the Library afterwards. Volume is what this page plays, not the volume of the machine.
 - The chord is caught like the other hotkeys (`reserveHotkeys`), so the B never reaches the game. Opening the menu gives
   the mouse back and lets go of every held key. Closing it takes the mouse again if the stream had it. After Esc, and
   without Keyboard Lock, the next click does that: Chrome does not count Esc as a gesture.
@@ -813,6 +813,11 @@ game keeps the screen on the machine that plays. It works the same with and with
 - Saving: Forget waits for a save still in flight, then DELETEs, and that save's answer is dropped, so Forget
   cannot be undone by a late PUT. A pending change is flushed on `pagehide` too (the PUT uses fetch `keepalive`).
 - [U] Not tried on hardware: saved quality across a real Library -> stream -> quality change -> Disconnect -> Library round trip.
+
+## No picture for long
+- The pill offers "Stop stream" after 3 s without a picture. After 10 s a card takes its place: Try again or Stop stream, or
+  the Library when the host never answered. The controller belongs to the page while the card is up (`padsToPage`).
+- Sound that Chrome holds back starts with any click or key, not only the button. A controller press does not count there.
 
 ## Session history
 - `/history` (sidebar "History", chart icon, `--c-hist` orange): one card per stream (last 100), with game, date and

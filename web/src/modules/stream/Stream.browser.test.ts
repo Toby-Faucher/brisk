@@ -230,7 +230,7 @@ describe('LaunchNotice', () => {
     await r.rerender({ ...p, info: info('timed-out', { steamShown: true }), locked: true });
     await expect.element(page.getByText('Hold Esc to get your mouse back.')).toBeInTheDocument();
     await page.getByRole('button', { name: 'Back to game' }).click();
-    await page.getByRole('button', { name: 'Stop and go to Library' }).click();
+    await page.getByRole('button', { name: 'Stop stream' }).click();
     expect(p.onview.mock.calls).toEqual([['steam'], ['game']]);
     expect(p.onstop).toHaveBeenCalledTimes(1);
   });
@@ -335,7 +335,7 @@ describe('a DS screen in its own window', () => {
   it('is only offered for a DS game', async () => {
     await show(wii);
     await expect.poll(() => vi.mocked(api.play).mock.calls.length).toBeGreaterThan(0);
-    await expect.element(page.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Stop stream' })).toBeInTheDocument();
     expect(button().query()).toBeNull();
     expect(screens).not.toHaveBeenCalled();
   });

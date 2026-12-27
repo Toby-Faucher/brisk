@@ -87,7 +87,7 @@ describe('StreamMenu', () => {
     expect(p.onquit).toHaveBeenLastCalledWith(half, true);
     await closed();
     await r.rerender({ ...p, open: true });
-    await button('Stop and go to Library').click();
+    await button('Stop stream').click();
     expect(p.onstop).toHaveBeenCalledTimes(1);
   });
 
