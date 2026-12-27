@@ -61,9 +61,13 @@
   // The island remounts on every navigation: add on mount, remove on destroy.
   onMount(() => attachShortcuts(window, { open: () => (open = true), go }));
 
+  // Apart from the fetch below: that one runs again when games or notes arrive, which must not wipe what was typed.
+  $effect(() => {
+    if (open) query = '';
+  });
+
   $effect(() => {
     if (open) {
-      query = '';
       if (!$games) void refreshGames();
       if ($notesLoaded !== true) void refreshNotes();
     }

@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { navigate } from 'astro:transitions/client';
+import { flushSync } from 'svelte';
 import type { Game } from '../state/api';
 import { games } from '../state/games';
-import { notes } from '../state/notes';
+import { notes, notesLoaded } from '../state/notes';
 import CommandMenu from './CommandMenu.svelte';
 import { testGame } from '../test/game';
 
@@ -38,6 +39,22 @@ describe('CommandMenu', () => {
     onTestFinished(() => late.mockRestore());
     await userEvent.keyboard('{Control>}k{/Control}libr{Enter}');
     expect(navigate).toHaveBeenCalledWith('/library');
+  });
+
+  it('games and notes that arrive late leave what was typed', async () => {
+    await setup();
+    await userEvent.keyboard('{Control>}k{/Control}libr');
+    const input = page.getByRole('combobox', { name: 'Search actions' });
+    await expect.element(input).toHaveValue('libr');
+    games.set({ games: [testGame({ name: 'Alpha Quest' })], ownedAvailable: true });
+    notes.set({ tags: {}, games: {} });
+    notesLoaded.set(true);
+    onTestFinished(() => {
+      games.set(null);
+      notesLoaded.set(false);
+    });
+    flushSync();
+    await expect.element(input).toHaveValue('libr');
   });
 
   it('Enter runs the highlighted item (navigates) and closes', async () => {

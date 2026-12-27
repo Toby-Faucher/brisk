@@ -1,5 +1,5 @@
 // The Stream page around a game started without Big Picture. The WebTransport goes to a closed port, so no video.
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type MockInstance } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { navigate } from 'astro:transitions/client';
@@ -204,8 +204,13 @@ describe('the menu on the stream', () => {
     });
     await render(Toasts);
     await render(Stream);
+    // A toast lasts 3.5 s, which a click can outlast on a busy machine: keep what each one said.
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(...[...document.querySelectorAll('.toast')].map((t) => t.textContent!.trim())));
+    watch.observe(document.body, { childList: true, subtree: true });
+    onTestFinished(() => watch.disconnect());
     await pickPortal();
-    await expect.element(page.getByText('Could not start Portal 2: Sunshine is down')).toBeInTheDocument();
+    await expect.poll(() => said).toContain('Could not start Portal 2: Sunshine is down');
     await expect.element(page.getByRole('heading', { name: 'Nothing is streaming' })).toBeInTheDocument();
   });
 });
