@@ -37,18 +37,21 @@ async function briskProbe(ms) {
     drawn++;
   };
 
+  // Counted for the first second only: a frame callback makes the browser run the page every refresh, and that
+  // cost would be in the CPU numbers.
   let refreshes = 0;
-  let on = true;
+  const t0 = performance.now();
+  const until = t0 + Math.min(ms, 1000);
+  let last = t0;
   const tick = () => {
     refreshes++;
-    if (on) requestAnimationFrame(tick);
+    last = performance.now();
+    if (last < until) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
-  const t0 = performance.now();
   try {
     await new Promise((r) => setTimeout(r, ms));
   } finally {
-    on = false;
     if (D) D.decode = decode;
     C.drawImage = drawImage;
   }
@@ -90,7 +93,7 @@ async function briskProbe(ms) {
     format,
     decodeMs: { p50: pct(decodeMs, 50), p95: pct(decodeMs, 95) },
     drawMs: { p50: pct(drawMs, 50), p95: pct(drawMs, 95) },
-    refreshHz: refreshes / seconds,
+    refreshHz: refreshes / ((last - t0) / 1000 || 1),
     supported: hardware,
     renderer,
     stats,
