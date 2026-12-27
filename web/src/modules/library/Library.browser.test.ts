@@ -54,6 +54,34 @@ describe('Library', () => {
     await expect.element(page.getByRole('dialog').getByText('Bravo', { exact: true })).toBeInTheDocument();
   });
 
+  it('Enter in the search opens the first result with Play focused, and starts nothing', async () => {
+    const start = vi.spyOn(api, 'startStream');
+    await render(Library);
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'bra');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByRole('dialog').getByText('Bravo', { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Play', exact: true })).toHaveFocus();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys walk the cards, and leave the search box alone except down', async () => {
+    await render(Library);
+    await expect.element(page.getByRole('button', { name: /^Alpha/ }).first()).toBeInTheDocument();
+    const focus = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focus()).toBe('Alpha');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(focus()).toBe('Bravo');
+    await userEvent.click(page.getByRole('searchbox', { name: 'Search games' }));
+    await userEvent.keyboard('{ArrowRight}');
+    expect(focus()).toBe('Search games');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focus()).not.toBe('Search games');
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'bra');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focus()).toBe('Bravo');
+  });
+
   it('Surprise me says why when nothing matches', async () => {
     await render(Library);
     await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'zzz');
@@ -178,6 +206,33 @@ describe('Library', () => {
     spy.mockClear();
     await userEvent.click(page.getByRole('button', { name: 'Refresh library' }));
     await expect.element(page.getByText('Could not refresh the library')).toBeInTheDocument();
+  });
+});
+
+describe('Library, coming back', () => {
+  const leaveFor = (path: string) =>
+    document.dispatchEvent(Object.assign(new Event('astro:before-swap'), { to: new URL(path, location.href) }));
+
+  it('keeps the filter, the search and an opened shelf across another page', async () => {
+    const many = Array.from({ length: 9 }, (_, i) => g(100 + i, `Game ${i}`));
+    games.set({ games: many, ownedAvailable: true });
+    vi.spyOn(api, 'games').mockResolvedValue({ games: many, ownedAvailable: true });
+    const first = await render(Library);
+    await userEvent.click(page.getByRole('button', { name: 'Installed', exact: true }));
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'game');
+    await userEvent.click(page.getByRole('button', { name: 'Show all' }));
+    leaveFor('/settings');
+    first.unmount();
+
+    const second = await render(Library);
+    await expect.element(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('game');
+    await expect.element(page.getByRole('button', { name: 'Installed', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByRole('button', { name: 'Show less' })).toBeInTheDocument();
+    leaveFor(location.pathname); // the Library's own link: from the top again
+    second.unmount();
+
+    await render(Library);
+    await expect.element(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('');
   });
 });
 

@@ -46,6 +46,16 @@ describe('GameCard', () => {
     expect(document.querySelector('.ach')).toBeNull();
   });
 
+  it('badges only what stands out: running or not installed', async () => {
+    const { rerender } = await render(GameCard, { props: { game: { ...game, installed: true }, onpick: vi.fn() } });
+    expect(document.querySelector('.badge')).toBeNull();
+    await rerender({ game: { ...game, installed: true, running: true }, onpick: vi.fn() });
+    expect(document.querySelector('.badge')?.textContent).toBe('Running');
+    expect(document.querySelector('.sub')?.textContent).toBe('Running now');
+    await rerender({ game, onpick: vi.fn() });
+    expect(document.querySelector('.badge')?.textContent).toBe('5.0 GB');
+  });
+
   it('shows an Updated chip and names Updated once: no auto-updated tag in the label or the tag chip', async () => {
     await render(GameCard, { props: { game: { ...game, installed: true, updated: true }, onpick: vi.fn() } });
     const card = page.getByRole('button', { name: /updated since you played/ });

@@ -8,6 +8,7 @@
   import { startGame, watchPrefs } from '../../state/prefs';
   import { notes, watchNotes } from '../../state/notes';
   import { watchRemap } from '../../state/remap';
+  import { hubDown } from '../../state/machines';
   import TagChip from './TagChip.svelte';
   import { toast, toastError } from '../../shell/Toasts.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -17,13 +18,19 @@
   import GameDetail from './GameDetail.svelte';
   import Hero from './Hero.svelte';
   import Shelf from './Shelf.svelte';
+  import { libraryNav } from './nav';
+  import { placeFor, savePlace, type Place, type ShelfPlace } from './place';
   import { almostDone, backlog, filterByTag, filterGames, pickRandom, searchGames, shelves, SMART_TAGS, sortGames, type Filter, type Sort } from './library';
 
   const FILTERS: [Filter, string][] = [['all', 'All'], ['installed', 'Installed'], ['not-installed', 'Not installed'], ['recent', 'Recent']];
   const SORTS: [Sort, string][] = [['default', 'Default order'], ['az', 'A-Z'], ['most-played', 'Most played'], ['last-played', 'Last played']];
-  let q = $state('');
-  let sort = $state<Sort>('default');
-  let f = $state<Filter>('all');
+  // Coming back (from a game, Settings...): everything as it was left, and nothing animates in again.
+  const back = typeof location === 'undefined' ? null : placeFor(location.search);
+  const places: Record<string, ShelfPlace> = back?.shelves ?? {};
+  const at = (shelf: string) => (places[shelf] ??= { left: 0, grid: false, shown: 60 });
+  let q = $state(back?.q ?? '');
+  let sort = $state<Sort>(back?.sort ?? 'default');
+  let f = $state<Filter>(back?.f ?? 'all');
   let busy = $state<string | null>(null);
   // The game in the detail panel; looked up in the live list so a refresh updates it (running, installed) in place.
   let open = $state<Game | null>(null);
@@ -54,16 +61,43 @@
   let pop = $state({ n: 0, at: 0 });
   const popCards = () => (pop = { n: pop.n + 1, at: performance.now() });
   $effect(() => {
-    if ($games && !arrived) (arrived = true), popCards(), void tick().then(enter);
+    if (!$games || arrived) return;
+    arrived = true;
+    if (!back) popCards();
+    void tick().then(() => (enter(), back && comeBack(back)));
   });
 
   // The hero title rises word by word once per page mount: not again when the hero remounts (search cleared, data refresh).
-  let titled = false;
+  let titled = !!back;
   const titleIn = (h: HTMLElement) => {
     if (!titled) return (titled = true), splitIn(h);
   };
 
   let body: HTMLElement | undefined = $state();
+
+  const cardAt = (el: Element | null | undefined): Place['card'] => {
+    const gid = el?.closest<HTMLElement>('[data-gid]')?.dataset.gid;
+    const shelf = el?.closest<HTMLElement>('[data-shelf]')?.dataset.shelf;
+    return gid && shelf ? { shelf, gid } : null;
+  };
+  const focusCard = (c: Place['card']) =>
+    c && body?.querySelector<HTMLElement>(`[data-shelf="${c.shelf}"] [data-gid="${CSS.escape(c.gid)}"] .g`)?.focus({ preventScroll: true });
+  function comeBack(p: Place) {
+    scrollTo({ top: p.y, behavior: 'instant' });
+    focusCard(p.card);
+  }
+  // A card that moves (a game that started goes first) loses the focus with it: give it back.
+  $effect.pre(() => {
+    void $games;
+    const c = cardAt(document.activeElement);
+    if (c) void tick().then(() => document.activeElement === document.body && focusCard(c));
+  });
+  let opener: Element | null = null; // the card behind the open panel
+  // The router is about to swap the page: this one is still here, so its scroll place is too.
+  function leave(e: Event) {
+    const to = (e as Event & { to?: URL }).to?.pathname ?? '';
+    savePlace({ q, f, sort, tag: tagPick, y: scrollY, shelves: $state.snapshot(places), card: cardAt(open ? opener : document.activeElement) }, to, location.pathname);
+  }
   let chips: HTMLElement | undefined = $state();
 
   // Plain swap: the results cross-fade quickly, at most once per 150 ms so typing never strobes.
@@ -118,7 +152,8 @@
   }
   function readParams() {
     const p = new URLSearchParams(location.search);
-    tagPick = p.get('tag');
+    if (back) pickTag(back.tag);
+    else tagPick = p.get('tag');
     if (p.has('open')) {
       wantOpen = p.get('open');
       p.delete('open');
@@ -136,11 +171,13 @@
 
   onMount(() => {
     readParams();
-    const offGames = watchGames();
+    const offGames = watchGames(window, back ? 2000 : undefined); // back from a game: what runs and what was played has changed
     const offPrefs = watchPrefs();
     const offNotes = watchNotes();
     const offRemap = watchRemap();
-    return () => (offGames(), offPrefs(), offNotes(), offRemap());
+    document.addEventListener('astro:before-swap', leave);
+    const offNav = libraryNav();
+    return () => (offNav(), document.removeEventListener('astro:before-swap', leave), offGames(), offPrefs(), offNotes(), offRemap());
   });
 
   let refreshing = $state(false);
@@ -163,7 +200,15 @@
     }
   }
 
+  // Enter opens the first result; Escape clears.
+  function searchKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    if (e.key === 'Escape' && q) (q = ''), e.currentTarget.blur(), fade();
+    const first = s.installed[0] ?? s.notInstalled[0];
+    if (e.key === 'Enter' && !e.isComposing && q.trim() && first) e.preventDefault(), pick(first); // or this same press lands on the panel's Play
+  }
+
   function pick(g: Game) {
+    opener = document.activeElement;
     open = g; // a card only opens the panel: Play and Install live there
   }
 
@@ -183,7 +228,7 @@
 
 <div class="top reveal">
   <h2>Library</h2>
-  <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={q} oninput={fade} onkeydown={(e) => e.key === 'Escape' && q && ((q = ''), e.currentTarget.blur(), fade())} placeholder="Search games" aria-label="Search games" /></label>
+  <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={q} oninput={fade} onkeydown={searchKey} placeholder="Search games" aria-label="Search games" /></label>
   <AddGame />
   <button class="btn ghost" aria-disabled={!shown.length} title={shown.length ? 'Open a random game from the list below' : 'No game matches the current filters'} onclick={() => shown.length && surprise()}>Surprise me</button>
 </div>
@@ -213,18 +258,26 @@
         <p class="lab">Brisk could not reach the host agent on this machine. Start brisk-hostd and try again.</p>
         <button class="btn ghost" onclick={() => refreshGames()}>Try again</button>
       </div>
+    {:else if $hubDown}
+      <div class="empty" role="status"><b>Brisk is not answering</b><p class="lab">The machine may be off, or this device is not on the tailnet. Your games show up here as soon as it answers.</p></div>
     {:else}
-      <div class="skel" aria-label="Loading games">{#each { length: 7 } as _}<div></div>{/each}</div>
+      <!-- the same boxes the games land in: tag chips, hero, a shelf -->
+      <div class="skel" role="status" aria-label="Loading games">
+        <span class="line"></span>
+        <div class="stage"></div>
+        <span class="line"></span>
+        <div class="cards">{#each { length: 12 } as _}<div></div>{/each}</div>
+      </div>
     {/if}
   {:else if !$games.games.length}
-    <div class="empty"><b>No games yet</b><p class="lab">Games you own on Steam show up here.</p></div>
+    <div class="empty"><b>No games yet</b><p class="lab">Your Steam games show up here. For Wii, DS or PS3 games, use Add game at the top.</p></div>
   {:else}
     {#if hero}<Hero game={hero} busy={busy === gameKey(hero)} onplay={play} ondetails={pick} titleIn={titleIn} />{/if}
-    {#if s.fortnight.length && bare}<Shelf title="Played this fortnight" games={s.fortnight} onpick={pick} showFortnight {pop} />{/if}
-    {#if s.installed.length}<Shelf title="Installed" games={s.installed} onpick={pick} {pop} />{/if}
-    {#if almostShelf.length}<Shelf title="Almost done" games={almostShelf} onpick={pick} {pop} />{/if}
-    {#if backlogShelf.length}<Shelf title="Backlog" games={backlogShelf} onpick={pick} {pop} />{/if}
-    {#if s.notInstalled.length}<Shelf title="Not installed" games={s.notInstalled} onpick={pick} {pop} />{/if}
+    {#if s.fortnight.length && bare}<Shelf title="Played this fortnight" games={s.fortnight} onpick={pick} showFortnight {pop} place={at('Played this fortnight')} />{/if}
+    {#if s.installed.length}<Shelf title="Installed" games={s.installed} onpick={pick} {pop} place={at('Installed')} />{/if}
+    {#if almostShelf.length}<Shelf title="Almost done" games={almostShelf} onpick={pick} {pop} place={at('Almost done')} />{/if}
+    {#if backlogShelf.length}<Shelf title="Backlog" games={backlogShelf} onpick={pick} {pop} place={at('Backlog')} />{/if}
+    {#if s.notInstalled.length}<Shelf title="Not installed" games={s.notInstalled} onpick={pick} {pop} place={at('Not installed')} />{/if}
     {#if !s.installed.length && !s.notInstalled.length}
       <div class="empty"><b>Nothing here</b><p class="lab">{q.trim() ? `No game matches “${q.trim()}”.` : 'Try another filter.'}</p>
         <button class="btn ghost" onclick={() => ((q = ''), (f = 'all'), pickTag(null))}>Clear search and filter</button>
@@ -257,7 +310,10 @@
   .empty { padding: 48px 0; display: grid; gap: 6px; justify-items: center; text-align: center; }
   .empty b { font-size: 16px; }
   .empty .btn { margin-top: 8px; }
-  .skel { display: flex; gap: 14px; overflow: hidden; margin-top: 20px; }
-  .skel div { flex: 0 0 138px; aspect-ratio: 2 / 3; border-radius: 16px; background: linear-gradient(100deg, var(--panel) 40%, var(--panel2) 50%, var(--panel) 60%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
+  .skel .line { display: block; width: 220px; height: 18px; margin: 2px 0 24px; border-radius: 9px; background: var(--panel); }
+  .skel .stage { height: 269px; margin-bottom: 20px; border-radius: 24px; background: var(--panel); }
+  .skel .stage + .line { margin-bottom: 18px; width: 160px; }
+  .skel .cards { display: flex; gap: 14px; overflow: hidden; }
+  .skel .cards div { flex: 0 0 138px; aspect-ratio: 2 / 3; border-radius: 16px; background: linear-gradient(100deg, var(--panel) 40%, var(--panel2) 50%, var(--panel) 60%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
   @keyframes shimmer { to { background-position: -150% 0; } }
 </style>

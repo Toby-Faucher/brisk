@@ -677,6 +677,10 @@
 :root[data-ui='bento'] .cover {
   border-radius: 22px;
 }
+/* the badge and Quit share the top edge of a 138px card */
+:root[data-ui='bento'] .wrap[data-gid] .quit {
+  padding: 5px 8px;
+}
 @media (max-width: 700px) {
   :root[data-ui='bento'] main {
     padding: 18px 12px 110px;

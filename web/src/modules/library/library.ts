@@ -82,11 +82,12 @@ export function searchGames(games: Game[], q: string): Game[] {
   return ranked.sort((a, b) => a[0] - b[0] || b[1].playtimeMin - a[1].playtimeMin).map((r) => r[1]);
 }
 
-/** Splits keeping input order; the hero is the same game Home's Resume card offers. */
+/** Splits keeping input order, a running game first; the hero is the same game Home's Resume card offers. */
 export function shelves(games: Game[]): { installed: Game[]; notInstalled: Game[]; fortnight: Game[]; hero: Game | null } {
-  const fortnight = games.filter((g) => g.playtime2wkMin > 0).sort((a, b) => b.playtime2wkMin - a.playtime2wkMin);
+  const runningFirst = (a: Game, b: Game) => Number(b.running) - Number(a.running);
+  const fortnight = games.filter((g) => g.playtime2wkMin > 0).sort((a, b) => runningFirst(a, b) || b.playtime2wkMin - a.playtime2wkMin);
   return {
-    installed: games.filter((g) => g.installed),
+    installed: games.filter((g) => g.installed).sort(runningFirst),
     notInstalled: games.filter((g) => !g.installed),
     fortnight,
     hero: pickResume(games),

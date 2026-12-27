@@ -473,7 +473,7 @@
 :root[data-ui='console'] .wrap[data-gid] .quit {
   border-radius: 999px;
 }
-:root[data-ui='console'] .skel div {
+:root[data-ui='console'] .skel .cards div {
   flex-basis: 196px;
   border-radius: 26px;
 }

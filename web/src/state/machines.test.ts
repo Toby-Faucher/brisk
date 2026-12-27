@@ -153,9 +153,11 @@ describe('hub detection and polling', () => {
     const stop = m.startMachines();
     await vi.advanceTimersByTimeAsync(0);
     expect(get(m.hub)).toBeNull();
+    expect(get(m.hubDown)).toBe(true);
     state.fail = false;
     await vi.advanceTimersByTimeAsync(5_000);
     expect(get(m.hub)).toBe(true);
+    expect(get(m.hubDown)).toBe(false);
     stop();
   });
 

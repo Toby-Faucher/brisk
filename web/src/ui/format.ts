@@ -18,7 +18,10 @@ export function fmtAgo(ms: number | null, now = Date.now()): string {
   const m = Math.floor((now - ms) / 60_000);
   if (m < 1) return 'just now';
   if (m < 60) return `${m} min ago`;
-  return m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`;
+  if (m < 1440) return `${Math.floor(m / 60)} h ago`;
+  const d = Math.floor(m / 1440);
+  if (d <= 60) return `${d} d ago`;
+  return d < 730 ? `${Math.floor(d / 30.44)} mo ago` : `${Math.floor(d / 365.25)} y ago`;
 }
 
 export function fmtDuration(start: number, end: number | null): string {
