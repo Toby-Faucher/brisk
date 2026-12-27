@@ -223,11 +223,13 @@ export interface Video {
 }
 
 /// Plays the bridge's video from `transport` onto `canvas`. `onDecode` (replay buffer) gets each
-/// access unit that goes to the decoder, by reference.
+/// access unit that goes to the decoder, by reference. `onPicture` gets each decoded frame right after it is
+/// drawn (the DS pop-out draws its part from it); it must not keep or close it.
 export function startVideo(
   transport: WebTransport,
   canvas: HTMLCanvasElement,
   onDecode?: (annexb: Uint8Array, h: FrameHeader, arrival: number) => void,
+  onPicture?: (frame: VideoFrame) => void,
 ): Video {
   const stats: VideoStats = {
     codec: null,
@@ -304,7 +306,11 @@ export function startVideo(
         const d0 = performance.now();
         ctx.drawImage(frame, 0, 0);
         const d1 = performance.now();
-        frame.close();
+        try {
+          onPicture?.(frame);
+        } finally {
+          frame.close();
+        }
         stats.drawMs.push(d1 - d0);
         stats.framesPresented++;
         stats.presentMs.push(d1 - now);

@@ -21,6 +21,7 @@ they mock `/api`, so no hostd is needed. Screenshots go to `$OUT`. Details and r
 | `gen-spring-tokens.mjs` (`npm run springs:check`) | Writes (or with `--check` verifies) the generated spring block in `src/styles/tokens.css`. | After changing a spring definition. |
 | `headless.mjs` (`npm run headless`) | Against a running `brisk-bridge`: WebTransport connect, framing, H.264/Opus decode, input. Uses `/stream-legacy/`. | Bridge or stream pipeline changes (see `docs/m2-notes.md`). |
 | `clip-check.mjs` | Screenshot and replay-clip code in headless Chrome: native-size PNG, Crisp-size ring, long tasks, MP4 playback, hotkeys. | Changes to `src/modules/stream` replay, screenshot or hotkeys. |
+| `ds-popout-check.mjs` | A DS screen in its own window: cut, turns, stylus, keys, swap, close and return, on a test picture through a real encoder and decoder (preview, port 4471). `HEADED=1` inside a sway adds real focus moves and a hidden main page (how: `docs/ui-notes.md`). | Changes to `ds.ts`, `DsPopout.svelte`, `lib/second.ts`, `lib/input.ts` or `lib/video.ts`. |
 | `platform-check.mjs` | Platform pass: dialog exits, popover tooltips, Library view transition, wake lock (port 4470; sections `dialog tip vt wake`). axe. | Changes to dialogs, tooltips, Library filter, Stream wake lock. |
 | `motion-check.mjs` | Page fade, tabs, scroll reveal (port 4421). | Motion changes. |
 | `motion-check-2.mjs` | Load entrance, Library skeleton to data, no re-fire, reduced motion (port 4422). | Motion changes. |

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ABS_MAX,
   attach,
   buttonFrame,
   CODE_TO_VK,
@@ -11,13 +12,16 @@ import {
   KIND_BUTTON,
   KIND_KEY,
   KIND_MOVE,
+  KIND_POINT,
   KIND_SCROLL,
   modifiers,
   moveFrame,
+  pointFrame,
   scrollFrame,
   sendCode,
   wheelUnits,
 } from './input';
+import { FOCUS_GRACE_MS, SecondWindow } from './second';
 
 const range = (p: string, n: number, from = 0) => Array.from({ length: n }, (_, i) => `${p}${i + from}`);
 const letters = Array.from({ length: 26 }, (_, i) => `Key${String.fromCharCode(65 + i)}`);
@@ -219,6 +223,10 @@ function env() {
     pointerLockElement: null as unknown,
     activeElement: null as unknown,
     visibilityState: 'visible',
+    focused: true,
+    hasFocus() {
+      return this.focused;
+    },
   });
   const win = new EventTarget();
   const lock = () => {
@@ -483,5 +491,189 @@ describe('sendCode (on-screen keys)', () => {
     expect(sendCode(s, 'NoSuchKey', true)).toBe(false);
     expect(out).toEqual([[...keyFrame(0x74, true, 2)], [...keyFrame(0x74, false, 2)]]);
     s.releaseAll();
+  });
+});
+
+describe('with a second window', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function rig() {
+    const e = env();
+    const { s, out } = sender();
+    const second = new SecondWindow();
+    let end!: () => void;
+    attach(s, { ...e, second }, new Promise<void>((r) => (end = r)));
+    const canvas = Object.assign(new EventTarget(), { blur: vi.fn(() => (win.document.activeElement = null)) });
+    const win = Object.assign(new EventTarget(), {
+      document: { focused: false, activeElement: canvas as unknown, hasFocus: () => win.document.focused as boolean },
+      navigator: { getGamepads: () => [] },
+      setTimeout: (f: () => void, ms: number) => setTimeout(f, ms),
+      setInterval: (f: () => void, ms: number) => setInterval(f, ms) as unknown as number,
+      clearInterval: (id: number) => clearInterval(id),
+    });
+    const at = vi.fn((_: 'main' | 'second', p: { clientX: number; clientY: number }, clamp: boolean) =>
+      p.clientX >= 0 || clamp ? { x: Math.max(0, p.clientX), y: p.clientY } : null,
+    );
+    second.open({ win, canvas, at });
+    /// The browser's order: the old window loses the focus (its canvas blurs but stays active), then the new one has it.
+    const toSecond = () => {
+      e.doc.focused = false;
+      e.canvas.dispatchEvent(new Event('blur'));
+      e.win.dispatchEvent(new Event('blur'));
+      win.document.focused = true;
+    };
+    const toMain = () => {
+      win.document.focused = false;
+      canvas.dispatchEvent(new Event('blur'));
+      win.dispatchEvent(new Event('blur'));
+      e.doc.focused = true;
+    };
+    const press = (w: EventTarget, type: string) => w.dispatchEvent(ev(type, { code: 'KeyX', repeat: false }));
+    return { ...e, s, out, second, end, two: { win, canvas }, at, toSecond, toMain, press };
+  }
+  const DOWN = [...keyFrame(0x58, true, 0)];
+  const UP = [...keyFrame(0x58, false, 0)];
+  const keysIn = (out: number[][]) => out.filter((f) => f[1] === KIND_KEY);
+
+  it('a key held while the focus moves to the other window stays held, and lets go there', () => {
+    const r = rig();
+    r.canvas.focus();
+    r.press(r.win, 'keydown');
+    r.toSecond();
+    vi.advanceTimersByTime(500);
+    expect(keysIn(r.out)).toEqual([DOWN]);
+    r.press(r.two.win, 'keyup');
+    expect(keysIn(r.out)).toEqual([DOWN, UP]);
+    r.press(r.two.win, 'keydown');
+    r.toMain();
+    vi.advanceTimersByTime(500);
+    r.press(r.win, 'keyup');
+    expect(keysIn(r.out)).toEqual([DOWN, UP, DOWN, UP]);
+  });
+
+  it('is released once neither window has the focus', () => {
+    const r = rig();
+    r.toSecond();
+    r.press(r.two.win, 'keydown');
+    r.two.win.document.focused = false;
+    r.two.win.dispatchEvent(new Event('blur'));
+    vi.advanceTimersByTime(FOCUS_GRACE_MS);
+    expect(keysIn(r.out)).toEqual([DOWN, UP]);
+  });
+
+  it('is released when the focus comes back to the main page but not to its picture', () => {
+    const r = rig();
+    r.toSecond();
+    r.press(r.two.win, 'keydown');
+    r.doc.activeElement = {}; // a button on the ghost bar was clicked: the key-up will not reach the game
+    r.toMain();
+    vi.advanceTimersByTime(FOCUS_GRACE_MS);
+    expect(keysIn(r.out)).toEqual([DOWN, UP]);
+  });
+
+  it('is released at once when the focus leaves a picture inside its own window', () => {
+    const r = rig();
+    r.canvas.focus();
+    r.press(r.win, 'keydown');
+    r.doc.activeElement = null;
+    r.canvas.dispatchEvent(new Event('blur'));
+    expect(keysIn(r.out)).toEqual([DOWN, UP]);
+  });
+
+  it('closing it releases what is held and takes its listeners off', () => {
+    const r = rig();
+    r.toSecond();
+    r.press(r.two.win, 'keydown');
+    r.second.close();
+    expect(keysIn(r.out)).toEqual([DOWN, UP]);
+    r.press(r.two.win, 'keydown');
+    expect(keysIn(r.out).length).toBe(2);
+    r.canvas.dispatchEvent(new Event('click'));
+    expect(r.canvas.requestPointerLock, 'the main window locks the mouse again').toHaveBeenCalled();
+  });
+
+  it('a new connection follows the window that is already open, and the old one lets go of it', async () => {
+    const r = rig();
+    r.end();
+    await vi.advanceTimersByTimeAsync(0);
+    const { s, out } = sender();
+    const e = env();
+    attach(s, { ...e, second: r.second }, new Promise(() => {}));
+    r.toSecond();
+    r.press(r.two.win, 'keydown');
+    expect([keysIn(r.out), keysIn(out)]).toEqual([[], [DOWN]]);
+  });
+
+  it('Escape there gives the keys back to that window', () => {
+    const r = rig();
+    r.toSecond();
+    r.two.win.dispatchEvent(ev('keydown', { code: 'Escape' }));
+    expect(r.two.canvas.blur).toHaveBeenCalled();
+    r.press(r.two.win, 'keydown');
+    expect(keysIn(r.out)).toEqual([]);
+  });
+
+  it('the pointer is a stylus in both windows: place, press, drag past the edge, release', () => {
+    const r = rig();
+    const p = (type: string, x: number, o = {}) => ev(type, { clientX: x, clientY: 5, button: 0, pointerId: 1, ...o });
+    for (const [where, c] of [
+      ['main', r.canvas],
+      ['second', r.two.canvas],
+    ] as const) {
+      r.out.length = 0;
+      c.dispatchEvent(p('pointermove', 9)); // no press: the host's pointer goes along
+      c.dispatchEvent(p('pointerdown', 10));
+      c.dispatchEvent(p('pointermove', -20)); // off the screen
+      c.dispatchEvent(p('pointermove', 50, { pointerId: 2 })); // another finger
+      c.dispatchEvent(p('pointerup', 12));
+      c.dispatchEvent(p('lostpointercapture', 12));
+      expect(r.at.mock.lastCall?.[0]).toBe(where);
+      expect(r.out).toEqual(
+        [pointFrame(9, 5), pointFrame(10, 5), buttonFrame(1, true), pointFrame(0, 5), pointFrame(12, 5), buttonFrame(1, false)].map((f) => [
+          ...f,
+        ]),
+      );
+    }
+    r.out.length = 0;
+    r.canvas.dispatchEvent(p('pointerdown', -1)); // not on the touch screen
+    r.canvas.dispatchEvent(p('pointerdown', 10, { button: 2 }));
+    r.canvas.dispatchEvent(ev('click'));
+    expect(r.out).toEqual([]);
+    expect(r.canvas.requestPointerLock).not.toHaveBeenCalled();
+  });
+
+  it('a full stream may drop a moving stylus but never the place of a press', () => {
+    const sent: [number, boolean][] = [];
+    const s = new InputSender((f, droppable) => (sent.push([f[1], droppable]), !droppable));
+    s.point(1, 1);
+    s.point(2, 2, true);
+    expect(sent).toEqual([
+      [KIND_POINT, true],
+      [KIND_POINT, false],
+    ]);
+    expect(s.stats).toMatchObject({ moves: 1, dropped: 1 });
+    expect([...pointFrame(0x1234, ABS_MAX)]).toEqual([5, KIND_POINT, 0x34, 0x12, 0xff, 0x7f]);
+  });
+});
+
+describe('SecondWindow.pads', () => {
+  const pad = { connected: true } as Gamepad;
+  const nav = (...l: (Gamepad | null)[]) => ({ getGamepads: () => l });
+  const open = (focused: boolean, l: (Gamepad | null)[]) => {
+    const w = new SecondWindow();
+    const win = Object.assign(new EventTarget(), { document: { hasFocus: () => focused, activeElement: null }, navigator: nav(...l) });
+    w.open({ win: win as never, canvas: Object.assign(new EventTarget(), { blur() {} }), at: () => null });
+    return w;
+  };
+  it("reads the focused window's list, or the other's while that one still shows none", () => {
+    const [a, b] = [
+      { ...pad, index: 0 },
+      { ...pad, index: 0 },
+    ] as Gamepad[];
+    expect(open(true, [b]).pads(nav(a))[0]).toBe(b);
+    expect(open(false, [b]).pads(nav(a))[0]).toBe(a);
+    expect(open(true, [null]).pads(nav(a))[0], 'no button pressed there yet').toBe(a);
+    expect(new SecondWindow().pads(nav(a))[0]).toBe(a);
   });
 });

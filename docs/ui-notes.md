@@ -613,6 +613,7 @@ A hostd with a `machines.json` is a hub. Deployment, auth, gotchas and troublesh
   whole-document PUT, so two browsers editing different games never overwrite each other. Notes are never logged.
 - POST /api/launch, POST /api/install, POST /api/sunshine/restart
 - POST /api/quit `{appid, force?}` (see Quit game)
+- GET /api/emulators/melonds/screens: how melonDS arranges its two screens (see Pop out a DS screen)
 - GET/POST /api/clipboard, PUT /api/files/<name> (see Clipboard and file drop)
 - anything else: the static page from `web/dist`
 
@@ -926,6 +927,47 @@ game keeps the screen on the machine that plays. It works the same with and with
 - Tests: `keylock.test.ts`, `osk.test.ts`, `input.test.ts` (Esc tap, hold, no lock), `gamepad.test.ts` (held pads),
   `keylock.browser.test.ts` (real fullscreen, stubbed lock, no `navigator.keyboard`), `GhostBar.browser.test.ts`,
   `KeysPanel.browser.test.ts` (controller).
+
+## Pop out a DS screen
+The ghost bar has "Pop out a DS screen" while a melonDS game streams, and only then. One DS screen moves to a browser
+window of its own, which can be placed, sized and turned in quarter turns; the main window shows the other one, as large
+as fits. The small bar in the new window swaps the screens, turns, goes fullscreen, and puts the screen back. Closing that
+window, or pressing the ghost bar's button again, puts it back too. Closing or leaving the stream page closes it.
+Code: `DsPopout.svelte` (the window), `PopView.svelte` (what it shows), `ds.ts` (the geometry), `lib/second.ts` (what input
+needs of it).
+
+- **One stream, one decoder, one session**, all in the main window with the sound. Each decoded frame is drawn on the main
+  canvas and its part on the other window's canvas. The new window is an empty document that the main page fills
+  (`window.open('')`, same origin, no route of its own), so it needs nothing beyond plain web APIs.
+- **Which part is which screen**: `ds.ts` `cut()` repeats melonDS's own layout maths (`ScreenLayout::Setup`) for its
+  natural, vertical and horizontal layouts, rotation, gap, swap, integer scaling and aspect ratios. The settings come from
+  `GET /api/emulators/melonds/screens` (`[Instance0.Window0]` in `melonDS.toml`). `fixtures/melonds-layouts.json` is output
+  of melonDS's code, and the test compares every row. Hybrid and any screen sizing but Even are refused with a message:
+  their sizes cannot be told from the settings.
+- **melonDS's menu bar** stays on screen (sway makes the window fullscreen, not melonDS). Its height is read from the
+  picture: the strip above the black on the right edge. It is looked at again when the frame size changes or a window gets
+  the focus.
+- **Limit**: melonDS writes its settings when it closes. After a change in its View menu the cut is off until the game has
+  been closed and started again.
+- **Stylus**: while a screen is popped out the mouse is not locked. A click or drag on the bottom screen, in whichever
+  window shows it, turned or scaled, goes to the host as an absolute position (`0x17`, docs/m2-notes.md) and a left button.
+  A drag that leaves the screen stays on its edge. Clicks on the top screen do nothing. Without a pop-out the mouse works
+  as in any other game.
+- **Focus**: keys, the stylus and pads work in either window. A held key stays held while the focus goes from one to the
+  other. Everything is released once neither has had it for 100 ms (`FOCUS_GRACE_MS`).
+- **Covered main window**: browsers slow a covered page's timers but not its network or decoder, so the pop-out keeps its
+  frame rate. What needs a timer (heartbeats of held keys, pad polling, focus checks) also runs on the new window's.
+- Screen, turn, size and place are kept in this browser (`brisk.dsPopout`). The browser may move a window it finds off
+  screen.
+
+`web/scripts/ds-popout-check.mjs` checks all this on the built page with a test picture that goes through a real encoder
+and decoder. The parts about focus and a hidden main page need a window manager: run it with `HEADED=1` inside a sway of
+its own. Chrome follows the focus only when the seat has a keyboard, which `wtype` provides.
+
+```
+printf 'xwayland disable\nfor_window [app_id=".*"] floating enable\nexec "wtype -s 100000 & cd %s && HEADED=1 node scripts/ds-popout-check.mjs > /tmp/ds.log 2>&1; swaymsg exit"\n' "$PWD" > /tmp/ds-sway.conf
+XDG_RUNTIME_DIR=$(mktemp -d) WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman sway -c /tmp/ds-sway.conf
+```
 
 ## Env vars
 Every variable is in [env.md](env.md).

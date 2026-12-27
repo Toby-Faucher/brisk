@@ -43,6 +43,8 @@
     vol = $bindable(70),
     muted = $bindable(false),
     onmenu,
+    popped = null,
+    onpop,
   }: {
     host: string;
     rttMs: number | null;
@@ -83,6 +85,9 @@
     vol?: number;
     muted?: boolean;
     onmenu?: () => void;
+    /** A DS game: is one of its screens in its own window? Null hides the button. */
+    popped?: boolean | null;
+    onpop?: () => void;
   } = $props();
 
   const PRESETS: { id: Preset; label: string }[] = [
@@ -251,6 +256,11 @@
   {#if steamShown !== null}
     <button class="ic word" onclick={() => onview?.(steamShown ? 'game' : 'steam')} style="color:var(--c-lib)">
       {steamShown ? 'Back to game' : 'Show Steam'}<span class="tip" aria-hidden="true">{steamShown ? 'Steam stays open' : 'The game keeps running'}</span>
+    </button>
+  {/if}
+  {#if popped !== null}
+    <button class="ic" aria-pressed={popped} aria-label={popped ? 'Put the DS screen back' : 'Pop out a DS screen'} onclick={() => onpop?.()} style="color:var(--c-stream)">
+      <Icon name={popped ? 'popin' : 'popout'} /><span class="tip">{popped ? 'Put the DS screen back' : 'Pop out a DS screen'}</span>
     </button>
   {/if}
   <button class="ic" aria-label="Fullscreen" onclick={onfullscreen} style="color:var(--c-set)">

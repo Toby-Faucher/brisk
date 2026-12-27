@@ -9,6 +9,7 @@
 //! | event        | magic (LE u32) | total | body (after header)                                         |
 //! |--------------|----------------|-------|-------------------------------------------------------------|
 //! | MouseMoveRel | 0x00000007     | 12    | dx i16 BE, dy i16 BE                                        |
+//! | MouseMoveAbs | 0x00000005     | 18    | x i16 BE, y i16 BE, zero i16, width i16 BE, height i16 BE   |
 //! | MouseButton  | 0x08 dn/0x09 up| 9     | button u8 (1=L 2=M 3=R 4=X1 5=X2)                           |
 //! | Scroll       | 0x0000000A     | 14    | amt i16 BE, amt i16 BE (copy), zero i16                     |
 //! | Key          | 0x03 dn/0x04 up| 14    | flags u8 (0), vk u16 LE (|0x8000), modifiers u8, zero u16   |
@@ -24,6 +25,9 @@ const MODIFIER_MASK: u8 = 0x0F;
 /// at most 8 packets and cannot fill the ENet send queue (`MAX_IN_FLIGHT`).
 pub const MAX_MOUSE_DELTA: i32 = i16::MAX as i32 * 8;
 
+/// Full scale of [`InputEvent::MouseMoveAbs`]: the right or bottom edge of the stream's picture.
+pub const ABS_MAX: u16 = i16::MAX as u16;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// One input event from the browser, before encoding.
 pub enum InputEvent {
@@ -35,6 +39,14 @@ pub enum InputEvent {
         dx: i32,
         /// Vertical motion.
         dy: i32,
+    },
+    /// Absolute position on the stream's picture, 0..=[`ABS_MAX`] on each axis (more is clamped).
+    /// Sunshine scales it to the captured output, black bars included.
+    MouseMoveAbs {
+        /// From the left edge.
+        x: u16,
+        /// From the top edge.
+        y: u16,
     },
     /// `button` 1..=5; `down` = press.
     MouseButton {
@@ -132,6 +144,12 @@ pub fn encode_input(ev: &InputEvent) -> Result<Vec<Vec<u8>>, InputError> {
                 out.push(packet(7, &[x0, x1, y0, y1]));
             }
             out
+        }
+        InputEvent::MouseMoveAbs { x, y } => {
+            let max = ABS_MAX.to_be_bytes();
+            let [x, y] = [x, y].map(|v| v.min(ABS_MAX).to_be_bytes());
+            let b = [x, y, [0, 0], max, max].concat();
+            vec![packet(5, &b)]
         }
         InputEvent::MouseButton { button, down } => {
             if !(1..=5).contains(&button) {

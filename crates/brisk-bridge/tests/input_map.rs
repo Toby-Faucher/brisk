@@ -6,8 +6,8 @@ mod common;
 use std::sync::Arc;
 
 use brisk_bridge::input::{
-    HOLD_TIMEOUT, InputQueue, KIND_BUTTON, KIND_HEARTBEAT, KIND_KEY, KIND_MOVE, KIND_SCROLL,
-    MAX_PENDING, Shared, frame, read_stream, send_loop, serve,
+    HOLD_TIMEOUT, InputQueue, KIND_BUTTON, KIND_HEARTBEAT, KIND_KEY, KIND_MOVE, KIND_POINT,
+    KIND_SCROLL, MAX_PENDING, Shared, frame, read_stream, send_loop, serve,
 };
 use brisk_client::Error;
 use brisk_proto::input::{InputEvent, encode_input};
@@ -95,6 +95,44 @@ fn maps_relative_mouse() {
     q.on_message(&button(1, true));
     q.on_message(&mv(1, 0));
     assert_eq!(drain(&mut q).len(), 3);
+}
+
+fn point(x: u16, y: u16) -> Vec<u8> {
+    let [x, y] = [x, y].map(u16::to_le_bytes);
+    vec![KIND_POINT, x[0], x[1], y[0], y[1]]
+}
+
+/// A stylus tap: the newest place wins while it waits, but never across the press.
+#[test]
+fn absolute_position_keeps_the_newest_and_stays_before_its_press() {
+    let at = |x, y| InputEvent::MouseMoveAbs { x, y };
+    let tap = |down| InputEvent::MouseButton { button: 1, down };
+    let mut q = InputQueue::default();
+    q.on_message(&point(10, 20));
+    q.on_message(&point(300, 400));
+    q.on_message(&button(1, true));
+    q.on_message(&point(301, 400));
+    q.on_message(&button(1, false));
+    let want = vec![at(300, 400), tap(true), at(301, 400), tap(false)];
+    assert_eq!(drain(&mut q), want);
+    assert_eq!(q.stats.coalesced, 1);
+    q.on_message(&point(0x8000, 0)); // past full scale
+    assert_eq!((q.stats.bad, q.pop()), (1, None));
+}
+
+/// The place is tried again after a send timeout, so the press behind it does not land on the old
+/// one; an outdated place is not.
+#[test]
+fn absolute_position_survives_a_timeout_unless_a_newer_one_waits() {
+    let mut q = InputQueue::default();
+    q.on_message(&point(1, 2));
+    let e = q.pop().unwrap();
+    q.on_message(&button(1, true));
+    q.timed_out(e.clone());
+    assert_eq!(q.pop(), Some(e.clone()));
+    q.on_message(&point(3, 4));
+    q.timed_out(e);
+    assert_eq!(q.len(), 2, "the press and the newer place");
 }
 
 #[test]

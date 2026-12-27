@@ -286,6 +286,7 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/emulators/{emu}/controls/{kind}/reset",
             post(controls::controls_reset).layer(DefaultBodyLimit::max(4 << 10)),
         )
+        .route("/emulators/melonds/screens", get(crate::ds_screens::get))
         .route("/library/scan", post(games::library_scan))
         .route(
             "/uploads",

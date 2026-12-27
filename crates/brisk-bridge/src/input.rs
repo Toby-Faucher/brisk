@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 
 use brisk_client::Error;
 use brisk_proto::control::ControlMsg;
-use brisk_proto::input::{InputEvent, MAX_MOUSE_DELTA};
+use brisk_proto::input::{ABS_MAX, InputEvent, MAX_MOUSE_DELTA};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, watch};
 
@@ -45,6 +45,9 @@ pub const KIND_HEARTBEAT: u8 = 0x14;
 pub const KIND_GAMEPAD: u8 = 0x15;
 /// `slot u8`: the pad is gone (neutral, then a removal to Sunshine).
 pub const KIND_GAMEPAD_GONE: u8 = 0x16;
+/// `x u16, y u16` (0..=[`ABS_MAX`], left to right and top to bottom of the picture): absolute
+/// pointer position, for a DS game's touch screen.
+pub const KIND_POINT: u8 = 0x17;
 /// Bridge to page, on the same stream: `slot u8, low u16, high u16, left u16, right u16`, the
 /// newest motor values Sunshine sent for that pad (0 = stop).
 pub const KIND_RUMBLE: u8 = 0x20;
@@ -120,6 +123,10 @@ pub fn parse(b: &[u8]) -> Option<InputEvent> {
             dx: i16_at(1).into(),
             dy: i16_at(3).into(),
         }),
+        (&KIND_POINT, 5) => {
+            let [x, y] = [1, 3].map(|i| u16::from_le_bytes([b[i], b[i + 1]]));
+            (x <= ABS_MAX && y <= ABS_MAX).then_some(InputEvent::MouseMoveAbs { x, y })
+        }
         (&KIND_BUTTON, 3) if (1..=5).contains(&b[1]) => Some(InputEvent::MouseButton {
             button: b[1],
             down: flag(b[2])?,
@@ -280,6 +287,16 @@ impl InputQueue {
                     return;
                 }
             }
+            InputEvent::MouseMoveAbs { .. } => {
+                if let Some(last @ InputEvent::MouseMoveAbs { .. }) = self.q.back_mut() {
+                    *last = e; // only the newest place matters
+                    self.stats.coalesced += 1;
+                    return;
+                }
+                if !self.make_room() {
+                    return;
+                }
+            }
             InputEvent::Scroll { amount } => {
                 if let Some(InputEvent::Scroll { amount: a }) = self.q.back_mut() {
                     *a = a.saturating_add(amount);
@@ -378,7 +395,7 @@ impl InputQueue {
     }
 
     /// The control session did not take `e` within 1 s (`Timeout`): a release goes back to the
-    /// front, and so does a pad state unless the next queued state of that pad has the same buttons
+    /// front, so does an absolute position with no newer one queued, and so does a pad state unless the next queued state of that pad has the same buttons
     /// (then only analog values are lost, and the newer ones follow). So a press whose release is
     /// already queued still reaches Sunshine before it. Anything else is dropped; a dropped key or
     /// button press is no longer counted as down, so the page's next repeat of it is sent.
@@ -392,6 +409,11 @@ impl InputQueue {
                         .iter()
                         .find(|x| matches!(x, InputEvent::Gamepad { index: i, .. } if *i == index))
                         .is_none_or(|x| buttons(x) != buttons(&e)),
+                // The press behind it must land in the right place.
+                InputEvent::MouseMoveAbs { .. } => !self
+                    .q
+                    .iter()
+                    .any(|x| matches!(x, InputEvent::MouseMoveAbs { .. })),
                 _ => is_release(&e),
             };
         if retry {
@@ -431,7 +453,9 @@ impl InputQueue {
         let old = self.q.iter().position(|e| {
             matches!(
                 e,
-                InputEvent::MouseMoveRel { .. } | InputEvent::Scroll { .. }
+                InputEvent::MouseMoveRel { .. }
+                    | InputEvent::MouseMoveAbs { .. }
+                    | InputEvent::Scroll { .. }
             )
         });
         old.map(|i| self.q.remove(i)).is_some()

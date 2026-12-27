@@ -96,6 +96,20 @@ fn mouse_move_clamps_to_i16() {
 }
 
 #[test]
+fn mouse_move_abs_bytes() {
+    // size 14 BE; magic 5 LE; x, y BE; unused; width, height BE (the full scale)
+    assert_eq!(
+        one(InputEvent::MouseMoveAbs { x: 258, y: 32767 }),
+        [
+            0, 0, 0, 14, 5, 0, 0, 0, 1, 2, 0x7F, 0xFF, 0, 0, 0x7F, 0xFF, 0x7F, 0xFF
+        ]
+    );
+    // Past full scale would be a negative short to Sunshine: clamped.
+    let p = one(InputEvent::MouseMoveAbs { x: 40000, y: 0 });
+    assert_eq!(p[8..12], [0x7F, 0xFF, 0, 0]);
+}
+
+#[test]
 fn mouse_button_bytes() {
     // size 5; magic 8 (press) / 9 (release), Gen5+ = action 7/8 + 1; button u8
     assert_eq!(

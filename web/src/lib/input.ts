@@ -15,15 +15,23 @@
 // window's, or the canvas's without the lock), a hidden tab, pagehide, lock loss and
 // transport close (the bridge also releases what is held when its stream ends).
 //
+// While a DS screen is popped out into a second window (second.ts), both windows feed this one stream: there is no
+// Pointer Lock then, a press on the DS's bottom screen goes out as an absolute place plus the left button, and what is
+// held is released only once neither window has the focus.
+//
 // Gamepads (gamepad.ts) write on the same stream; the bridge sends rumble back on it.
 
 import { listener } from './listen';
+import { FOCUS_GRACE_MS, SecondWindow, type Second } from './second';
 import { FrameSplitter, GamepadSender, attachGamepads, onBridgeFrame, type PadInfo } from './gamepad';
 
 export const KIND_KEY = 0x10;
 export const KIND_MOVE = 0x11;
 export const KIND_BUTTON = 0x12;
 export const KIND_SCROLL = 0x13;
+/// Absolute place on the picture, 0..=ABS_MAX on each axis.
+export const KIND_POINT = 0x17;
+export const ABS_MAX = 0x7fff;
 /// Motion and wheel are summed and sent at most once per this many ms (a 1 kHz mouse becomes
 /// 125 messages a second).
 export const FLUSH_MS = 8;
@@ -107,6 +115,13 @@ export function moveFrame(dx: number, dy: number) {
   const v = new DataView(f.buffer);
   v.setInt16(2, dx, true);
   v.setInt16(4, dy, true);
+  return f;
+}
+export function pointFrame(x: number, y: number) {
+  const f = Uint8Array.of(5, KIND_POINT, 0, 0, 0, 0);
+  const v = new DataView(f.buffer);
+  v.setUint16(2, x, true);
+  v.setUint16(4, y, true);
   return f;
 }
 export function scrollFrame(amount: number) {
@@ -200,6 +215,18 @@ export class InputSender {
     this.schedule();
   }
 
+  /// The stylus is at `x, y` (0..=ABS_MAX). `must`: a press or release follows, so it may not be dropped.
+  point(x: number, y: number, must = false) {
+    this.flush();
+    if (this.write(pointFrame(x, y), !must)) this.stats.moves++;
+    else this.stats.dropped++;
+  }
+
+  /// One more heartbeat if anything is held, from a timer that runs while the page's own are slowed.
+  pulse() {
+    if (this.beat !== null) this.write(heartbeatFrame, false);
+  }
+
   wheel(units: number) {
     this.wheel_ += units;
     this.schedule();
@@ -247,14 +274,19 @@ export class InputSender {
 /// What `attach` needs of the page (real DOM objects in the page, plain EventTargets in tests).
 export interface InputEnv {
   canvas: EventTarget & { requestPointerLock(): unknown; focus(): void; blur(): void };
-  doc: EventTarget & { pointerLockElement: unknown; activeElement: unknown; visibilityState: string };
+  doc: EventTarget & { pointerLockElement: unknown; activeElement: unknown; visibilityState: string; hasFocus(): boolean };
   win: EventTarget;
   /// True while Keyboard Lock holds Escape for the page: a tap on Esc then goes to the host.
   escToHost?: () => boolean;
+  second?: SecondWindow;
 }
 
 /// Wires page events to `s` until `closed` settles (then removes its listeners).
-export function attach(s: InputSender, { canvas, doc, win, escToHost = () => false }: InputEnv, closed: Promise<unknown>) {
+export function attach(
+  s: InputSender,
+  { canvas, doc, win, escToHost = () => false, second = new SecondWindow() }: InputEnv,
+  closed: Promise<unknown>,
+) {
   const locked = () => doc.pointerLockElement === canvas;
   const captured = () => locked() || doc.activeElement === canvas;
   let escDown = false; // an Esc press that may become a tap for the host
@@ -262,6 +294,21 @@ export function attach(s: InputSender, { canvas, doc, win, escToHost = () => fal
     escDown = false;
     s.releaseAll();
     if (doc.activeElement === canvas) canvas.blur();
+  };
+  const captured2 = () => {
+    const two = second.now;
+    return !!two && two.win.document.hasFocus() && two.win.document.activeElement === two.canvas;
+  };
+  /// A window lost the focus. With a second window it may be on its way there: look in a moment whether a picture
+  /// has it, on both windows' timers (a covered page's own are slow).
+  const away = () => {
+    const two = second.now;
+    if (!two) return leave();
+    const check = () => {
+      if (!captured2() && !(doc.hasFocus() && captured())) leave();
+    };
+    setTimeout(check, FOCUS_GRACE_MS);
+    two.win.setTimeout(check, FOCUS_GRACE_MS);
   };
   // Every listener goes when `closed` settles, so a reconnect does not leave the old ones behind.
   const gone = new AbortController();
@@ -272,6 +319,7 @@ export function attach(s: InputSender, { canvas, doc, win, escToHost = () => fal
   let parked = false;
   on(canvas, 'click', () => {
     if (locked()) return;
+    if (second.now) return canvas.focus(); // the pointer is the stylus, and has to reach the other window
     parked = true;
     canvas.focus();
     // Chrome returns a promise; a refusal (no gesture, headless) leaves keyboard-only capture.
@@ -280,27 +328,29 @@ export function attach(s: InputSender, { canvas, doc, win, escToHost = () => fal
   on(doc, 'pointerlockchange', () => {
     if (!locked()) leave();
   });
-  const key = (down: boolean) => (e: KeyboardEvent) => {
-    if (!captured()) return;
-    if (e.code === 'Escape') {
-      if (!locked()) return void leave(); // without Pointer Lock, Escape is the way out of capture
-      if (!escToHost()) return; // Chrome leaves the lock on its own
-      e.preventDefault();
-      if (down) escDown ||= !e.repeat;
-      else if (escDown) {
-        // Released before the hold freed the mouse: a tap for the game.
-        escDown = false;
-        s.key(VK_ESCAPE, true, modifiers(e));
-        s.key(VK_ESCAPE, false, modifiers(e));
+  const key =
+    (down: boolean, has = captured, out = leave) =>
+    (e: KeyboardEvent) => {
+      if (!has()) return;
+      if (e.code === 'Escape') {
+        if (!locked()) return void out(); // without Pointer Lock, Escape is the way out of capture
+        if (!escToHost()) return; // Chrome leaves the lock on its own
+        e.preventDefault();
+        if (down) escDown ||= !e.repeat;
+        else if (escDown) {
+          // Released before the hold freed the mouse: a tap for the game.
+          escDown = false;
+          s.key(VK_ESCAPE, true, modifiers(e));
+          s.key(VK_ESCAPE, false, modifiers(e));
+        }
+        return;
       }
-      return;
-    }
-    const vk = CODE_TO_VK[e.code];
-    if (vk === undefined) return;
-    e.preventDefault(); // the browser ignores this for its reserved shortcuts, which is fine
-    if (down && !e.repeat) s.pressedAgain(e.code, vk);
-    s.key(vk, down, modifiers(e)); // drops repeats: Sunshine repeats held keys itself
-  };
+      const vk = CODE_TO_VK[e.code];
+      if (vk === undefined) return;
+      e.preventDefault(); // the browser ignores this for its reserved shortcuts, which is fine
+      if (down && !e.repeat) s.pressedAgain(e.code, vk);
+      s.key(vk, down, modifiers(e)); // drops repeats: Sunshine repeats held keys itself
+    };
   on(win, 'keydown', key(true), { passive: false });
   on(win, 'keyup', key(false), { passive: false });
   on(doc, 'mousemove', (e: MouseEvent) => {
@@ -327,20 +377,79 @@ export function attach(s: InputSender, { canvas, doc, win, escToHost = () => fal
   );
   on(canvas, 'contextmenu', (e: Event) => e.preventDefault(), { passive: false });
   // Without Pointer Lock the focus is the capture: once it moves (the bar, the menu) the key-ups are no
-  // longer ours, so what is held goes now. With the lock the keys still come here.
-  on(canvas, 'blur', () => {
-    if (!locked()) s.releaseAll();
-  });
-  on(win, 'blur', leave);
+  // longer ours, so what is held goes now. With the lock the keys still come here. A window that loses the focus
+  // blurs its canvas too, but keeps it as the active element: with a second window that is `away`'s to judge.
+  const moved = (c: unknown, d: { activeElement: unknown }) => () => {
+    if (!locked() && !(second.now && d.activeElement === c)) s.releaseAll();
+  };
+  on(canvas, 'blur', moved(canvas, doc));
+  on(win, 'blur', away);
   on(win, 'pagehide', leave);
   on(doc, 'visibilitychange', () => {
-    if (doc.visibilityState === 'hidden') leave();
+    if (doc.visibilityState === 'hidden') away();
+  });
+  second.each(gone.signal, (two, closed2) => {
+    const on2 = listener(closed2, true);
+    const out = () => {
+      s.releaseAll();
+      two.canvas.blur();
+    };
+    on2(two.win, 'keydown', key(true, captured2, out), { passive: false });
+    on2(two.win, 'keyup', key(false, captured2, out), { passive: false });
+    on2(two.win, 'blur', away);
+    on2(two.canvas, 'blur', moved(two.canvas, two.win.document));
+    on2(two.canvas, 'contextmenu', (e: Event) => e.preventDefault(), { passive: false });
+    stylus(s, two, closed2, canvas);
+    const beat = two.win.setInterval(() => s.pulse(), HEARTBEAT_MS);
+    closed2.addEventListener('abort', () => {
+      two.win.clearInterval(beat);
+      s.releaseAll();
+    });
   });
   const stop = () => {
     s.releaseAll();
     gone.abort();
   };
   closed.then(stop, stop); // a failed close too, without an unhandled rejection
+}
+
+/// The left button (or a finger or pen) on the DS's bottom screen, in either window, as the stylus. A drag that leaves
+/// the screen stays on its edge, as in melonDS. Moves without a press go out too: the host's pointer is then already
+/// in place when the press comes.
+function stylus(s: InputSender, two: Second, gone: AbortSignal, main: EventTarget) {
+  const on = listener(gone, true);
+  const canvases = [
+    ['main', main],
+    ['second', two.canvas],
+  ] as const;
+  for (const [where, c] of canvases) {
+    let down: number | null = null; // the pointer that is pressing
+    const place = (e: PointerEvent, must: boolean) => {
+      const p = two.at(where, e, down !== null);
+      if (p) s.point(p.x, p.y, must);
+      return !!p;
+    };
+    on(c, 'pointerdown', (e) => {
+      if (e.button !== 0 || down !== null || !place(e, true)) return;
+      down = e.pointerId;
+      try {
+        (c as Element).setPointerCapture(down); // the drag goes on outside the window
+      } catch {}
+      s.button(1, true);
+    });
+    on(c, 'pointermove', (e) => {
+      if (down === null || e.pointerId === down) place(e, false);
+    });
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== down) return;
+      if (e.type === 'pointerup') place(e, true);
+      down = null;
+      s.button(1, false);
+    };
+    on(c, 'pointerup', up);
+    on(c, 'pointercancel', up);
+    on(c, 'lostpointercapture', up);
+  }
 }
 
 /// Sends `code` on `s` as a key down or up; false (nothing sent) for an unknown code.
@@ -366,6 +475,8 @@ export interface InputOpts {
   escToHost?: () => boolean;
   /// True while the page itself reads the pads (on-screen keys): the host sees them at rest.
   padsToPage?: () => boolean;
+  /// The page's popped-out window, if it can have one.
+  second?: SecondWindow;
 }
 
 /// Opens the input stream on `transport`, captures input on `canvas` and polls gamepads;
@@ -387,9 +498,10 @@ export async function startInput(
   };
   const s = new InputSender(write);
   canvas.tabIndex = 0;
-  attach(s, { canvas, doc: document, win: window, escToHost: opts.escToHost }, transport.closed);
-  const pads = new GamepadSender(write, () => navigator.getGamepads(), onpads);
-  const padEnv = { doc: document, win: window, raf: requestAnimationFrame, caf: cancelAnimationFrame, held: opts.padsToPage };
+  const second = opts.second ?? new SecondWindow();
+  attach(s, { canvas, doc: document, win: window, escToHost: opts.escToHost, second }, transport.closed);
+  const pads = new GamepadSender(write, () => second.pads(navigator), onpads);
+  const padEnv = { doc: document, win: window, raf: requestAnimationFrame, caf: cancelAnimationFrame, held: opts.padsToPage, second };
   attachGamepads(pads, padEnv, transport.closed);
   void (async () => {
     const split = new FrameSplitter();

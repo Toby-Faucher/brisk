@@ -22,6 +22,7 @@ import {
   RUMBLE_REFRESH_MS,
   type PadState,
 } from './gamepad';
+import { FOCUS_GRACE_MS, SecondWindow } from './second';
 
 const N: PadState = { buttons: 0, lt: 0, rt: 0, lx: 0, ly: 0, rx: 0, ry: 0 };
 
@@ -481,6 +482,34 @@ describe('attachGamepads', () => {
     e.doc.dispatchEvent(new Event('visibilitychange'));
     expect(take()).toEqual([[KIND_GAMEPAD, 0, N]]);
     close();
+  });
+
+  it('a click from one window to the other keeps the stick; leaving both lets go', () => {
+    const { s, list, take } = rig();
+    const e = env();
+    const second = new SecondWindow();
+    let there = false;
+    const timers = { setInterval: vi.fn((f: () => void, ms: number) => setInterval(f, ms) as unknown as number), clearInterval };
+    const win = Object.assign(new EventTarget(), { document: { hasFocus: () => there, activeElement: null }, ...timers });
+    attachGamepads(s, { ...e, second }, new Promise(() => {}));
+    second.open({ win: win as never, canvas: Object.assign(new EventTarget(), { blur() {} }), at: () => null });
+    expect(timers.setInterval, "polled on that window's clock too").toHaveBeenCalledWith(expect.any(Function), POLL_MS);
+    list.pads[0]!.press(0);
+    vi.advanceTimersByTime(POLL_MS);
+    take();
+    e.doc.focused = false; // neither for a moment
+    e.win.dispatchEvent(new Event('blur'));
+    vi.advanceTimersByTime(40);
+    there = true;
+    e.doc.visibilityState = 'hidden'; // and the main window is covered
+    e.doc.dispatchEvent(new Event('visibilitychange'));
+    vi.advanceTimersByTime(1000);
+    const states = take();
+    expect(states.length).toBeGreaterThan(5);
+    expect(states.every((x) => (x[2] as PadState).buttons === 0x1000)).toBe(true);
+    there = false;
+    vi.advanceTimersByTime(FOCUS_GRACE_MS + 2 * POLL_MS);
+    expect(take().at(-1)).toEqual([KIND_GAMEPAD, 0, N]);
   });
 
   it('held: the page reads the pads, so the host sees them at rest', () => {

@@ -565,7 +565,7 @@ proptest! {
     /// losing a unit, and errors only for out-of-range fields.
     #[test]
     fn input_packets_are_well_formed(
-        kind in 0u8..5, a in any::<i32>(), b in any::<i32>(), x in any::<u8>(), y in any::<u8>(),
+        kind in 0u8..6, a in any::<i32>(), b in any::<i32>(), x in any::<u8>(), y in any::<u8>(),
         down in any::<bool>(), sticks in any::<[i16; 4]>(), buttons in any::<u32>(), mask in any::<u16>(),
     ) {
         let ev = match kind {
@@ -573,6 +573,7 @@ proptest! {
             1 => InputEvent::MouseButton { button: x, down },
             2 => InputEvent::Scroll { amount: a as i16 },
             3 => InputEvent::Key { vk: x, down, modifiers: y },
+            4 => InputEvent::MouseMoveAbs { x: a as u16, y: b as u16 },
             _ => InputEvent::Gamepad {
                 index: x % 20, active_mask: mask, buttons, lt: y, rt: x,
                 lx: sticks[0], ly: sticks[1], rx: sticks[2], ry: sticks[3],
