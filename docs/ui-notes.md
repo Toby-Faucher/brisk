@@ -429,6 +429,8 @@ All need the usual auth. The games, info, achievements and news routes also take
 - Library cards (`GameCard`): `.name` and `.sub` have `contain: inline-size`, so a long name can no longer widen its
   card (it did: the flex slot took the text's min-content width and the 2:3 cover grew with it). Shelf order: hero,
   Played this fortnight, Installed, Almost done, Backlog, Not installed.
+- A card has no `aria-label`: its name is the title and the line below it, as shown, then the rest (tags, achievements) as hidden text. The
+  cover is `aria-hidden`.
 - Card badges: only a running game (`Running`, a ring, "Running now", first in Played this fortnight and Installed) and one that is not
   installed (its size) have one. Installed is the normal case and says nothing.
 - Covers: art on its way is a plain `--panel2` box and the picture fades in; a cover that has loaded once in this page shows at once

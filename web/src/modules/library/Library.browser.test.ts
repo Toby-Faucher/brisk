@@ -67,7 +67,7 @@ describe('Library', () => {
   it('arrow keys walk the cards, and leave the search box alone except down', async () => {
     await render(Library);
     await expect.element(page.getByRole('button', { name: /^Alpha/ }).first()).toBeInTheDocument();
-    const focus = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
+    const focus = () => document.activeElement?.querySelector('.name')?.textContent ?? document.activeElement?.getAttribute('aria-label');
     await userEvent.keyboard('{ArrowDown}');
     expect(focus()).toBe('Alpha');
     await userEvent.keyboard('{ArrowRight}');
@@ -318,7 +318,7 @@ describe('Library on a wide screen', () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     try {
       await render(Library);
-      const focus = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
+      const focus = () => document.activeElement?.querySelector('.name')?.textContent ?? document.activeElement?.getAttribute('aria-label');
       await expect.poll(() => document.querySelectorAll('[data-shelf="Installed"] .g').length).toBeGreaterThan(15);
       const press = async (i: number, done: () => void) => {
         buttons[i].pressed = true;

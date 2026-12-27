@@ -310,7 +310,7 @@
   .auto { border-style: dashed; }
   .cnt { color: var(--muted); font-size: 12px; }
   .tagf { display: inline-flex; align-items: center; gap: 6px; }
-  .sys { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 13px; margin-left: 7px; background: linear-gradient(var(--dim), var(--dim)) 0 50% / 1px 18px no-repeat; }
+  .sys { --sep: color-mix(in srgb, var(--dim) 50%, transparent); display: flex; flex-wrap: wrap; gap: 6px; padding-left: 13px; margin-left: 7px; background: linear-gradient(var(--sep), var(--sep)) 0 50% / 1px 18px no-repeat; }
   @media (max-width: 1000px) { .sys { padding: 0; margin: 0; background: none; } }
   .sort { margin-left: auto; display: flex; align-items: center; gap: 6px; }
   .rf { padding: 5px 8px; min-height: 0; }

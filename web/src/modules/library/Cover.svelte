@@ -20,7 +20,8 @@
   const badge = $derived(game.emulator ? systemName(systemOf(game)) : game.via);
 </script>
 
-<div class="cover" class:pic={game.cover && !failed} class:wait={game.cover && !failed && !loaded} style="background:{game.cover && !failed ? 'var(--panel2)' : badge ? `linear-gradient(160deg,hsl(${h} 45% 26%),#12151c)` : `linear-gradient(145deg,hsl(${h} 62% 48%),hsl(${(h + 50) % 360} 55% 24%))`};{style}">
+<!-- decorative: the name is next to it, and a card says the rest in its own text -->
+<div class="cover" aria-hidden="true" class:pic={game.cover && !failed} class:wait={game.cover && !failed && !loaded} style="background:{game.cover && !failed ? 'var(--panel2)' : badge ? `linear-gradient(160deg,hsl(${h} 45% 26%),#12151c)` : `linear-gradient(145deg,hsl(${h} 62% 48%),hsl(${(h + 50) % 360} 55% 24%))`};{style}">
   {#if game.cover && !failed}
     <img {@attach artSrc(game.cover)} alt="" class:in={loaded} loading="lazy" decoding="async" onload={() => (seen.add(game.cover), (loaded = true))} onerror={() => (failed = true)} />
   {:else if badge}

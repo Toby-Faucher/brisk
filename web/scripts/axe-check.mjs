@@ -209,7 +209,7 @@ try {
   await page.keyboard.press('Escape');
 
   await page
-    .getByRole('button', { name: /^Game 1, / })
+    .getByRole('button', { name: /^Game 1 / })
     .first()
     .click();
   await page.getByText('Full controller support').waitFor();
