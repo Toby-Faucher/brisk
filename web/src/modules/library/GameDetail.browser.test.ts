@@ -946,6 +946,16 @@ describe('GameDetail with the Quit confirm', () => {
       expect(page.getByRole('button', { name: /download|delete/i }).elements()).toHaveLength(0);
     });
 
+    it('says when the last backup was made and that it covers a shared card, with no restore button', async () => {
+      vi.spyOn(api, 'gameInfo').mockResolvedValue(none);
+      const backups = { count: 4, bytes: 12_300_000, last: Math.floor(Date.now() / 1000) - 3 * 3600, shared: true, problem: null };
+      vi.spyOn(api, 'gameSaves').mockResolvedValue({ available: true, userDir: 'Dolphin user folder', items, backups });
+      await render(GameDetail, { props: props(wii) });
+      await expect.element(page.getByText('Last backup 3 h ago. 4 kept, 12.3 MB.')).toBeInTheDocument();
+      await expect.element(page.getByText(/other games' saves too/)).toBeInTheDocument();
+      expect(page.getByRole('button', { name: /restore/i }).elements()).toHaveLength(0);
+    });
+
     it('explains where saves appear when there are none', async () => {
       vi.spyOn(api, 'gameInfo').mockResolvedValue(none);
       vi.spyOn(api, 'gameSaves').mockResolvedValue({ available: false, userDir: 'Dolphin user folder', items: [] });

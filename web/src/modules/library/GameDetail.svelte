@@ -4,7 +4,7 @@
   // and saves, achievements, news, stream history). Under 760 px it is one scrolling column.
   import { Dialog } from 'bits-ui';
   import { api, type Game, type GameInfo, type Achievements, type RaAnswer, type News, type GameLocal, type GameSaves } from '../../state/api';
-  import { savesLine, saveRow } from './library';
+  import { backupLines, savesLine, saveRow } from './library';
   import { gameCaps, gameKey } from '../../state/gameId';
   import { raView, TITLE_NOTE, VIEW_ONLY_NOTE, startPoll, REFRESH_COOLDOWN_MS } from '../../state/ra';
   import { toast, toastError } from '../../shell/Toasts.svelte';
@@ -313,8 +313,9 @@
           </section>
         {/if}
 
-        <!-- emulator saves and save states, read-only -->
+        <!-- emulator saves and save states, and how their backups stand; read-only -->
         {#if caps.saves && emuSaves}
+          {@const backup = backupLines(emuSaves)}
           <section class="sec">
             <h3>Saves</h3>
             {#if emuSaves.items.length}
@@ -330,6 +331,7 @@
             {:else}
               <p class="lab">Save states and saves show up here after you play.</p>
             {/if}
+            {#if backup.length}<p class="lab backup">{#each backup as line (line)}<span>{line}</span>{/each}</p>{/if}
           </section>
         {/if}
 
@@ -421,6 +423,7 @@
   .alist { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
   .alist li { display: flex; gap: 10px; align-items: center; }
   .alist.saves { grid-template-columns: 1fr; }
+  .backup { display: grid; gap: 4px; }
   .alist li.locked :is(img, .ph) { opacity: .4; filter: grayscale(1); }
   .alist li.locked b { color: var(--muted); font-weight: 500; }
   .alist img, .alist .ph { width: 40px; height: 40px; flex: none; border-radius: 6px; background: var(--panel); }

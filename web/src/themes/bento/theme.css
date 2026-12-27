@@ -338,6 +338,10 @@
 :root[data-ui='bento'] .cm {
   border-radius: 30px;
 }
+/* a notice that stays must not sit on the dock */
+:root[data-ui='bento'] .toasts:has(.update) {
+  bottom: 88px;
+}
 :root[data-ui='bento'] .toasts .toast {
   border-radius: 999px;
   font-weight: 700;

@@ -77,6 +77,8 @@ pub struct AppState {
     pub ra_refresh: Mutex<std::collections::HashMap<String, std::time::Instant>>,
     /// Art and details lookups for emulator games (`art.rs`).
     pub art: Arc<crate::art::Art>,
+    /// Copies of emulator saves (`savebackup`).
+    pub save_backups: Arc<crate::savebackup::Backups>,
     /// library.json as last read, keyed by its size and modified time (`records`).
     lib: Mutex<LibCache>,
 }
@@ -125,6 +127,7 @@ impl AppState {
             hub: None,
             ra_refresh: Mutex::default(),
             art: Arc::new(crate::art::Art::default()),
+            save_backups: Arc::new(crate::savebackup::Backups::new(&cfg.data_dir)),
             lib: Mutex::default(),
             cfg,
             restarter: Restarter::new(runner, clock),

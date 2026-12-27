@@ -152,13 +152,19 @@ export function padNav({
   on = () => true,
   onback,
   pads = livePads,
+  also,
 }: {
   on?: () => boolean;
   onback?: () => void;
   pads?: typeof livePads;
+  /** Controls outside the card that the pad goes to as well (a selector): the update notice beside a Stream card. */
+  also?: string;
 } = {}): Attachment<HTMLElement> {
   return (el) => {
-    const items = () => [...el.querySelectorAll<HTMLElement>(ITEMS)].filter((e) => e.offsetParent);
+    const items = () =>
+      [...el.querySelectorAll<HTMLElement>(ITEMS), ...(also ? document.querySelectorAll<HTMLElement>(also) : [])].filter(
+        (e) => e.offsetParent,
+      );
     const focus = (e: HTMLElement | undefined) => {
       if (!e) return;
       if (e.role === 'option') {

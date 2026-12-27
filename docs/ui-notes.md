@@ -775,6 +775,23 @@ game keeps the screen on the machine that plays. It works the same with and with
 - Tests: `padnav.test.ts`, `pageNav.browser.test.ts`, "on a wide screen" in `Library.browser.test.ts`.
 - [U] With a real controller: how the repeat and the stick's threshold feel.
 
+## Update notice
+An open tab says "Brisk was updated", with Reload and Dismiss, once its server has another build of the page. It never
+reloads by itself.
+- The build id is a hash of the page's sources (`web/astro.config.mjs`; tests and notes left out), compiled into the
+  page and written to `dist/build.json`. It is the page's own id, not hostd's: hostd, the hub and the page are deployed
+  apart. A change to hostd only, or a rebuild of the same sources, shows nothing.
+- hostd (from disk) and the hub (page inside the binary) both serve `/build.json` with the other static files, `no-cache`.
+  The page asks with `cache: 'no-store'`: when a page opens, when the tab comes back and every 60 s while visible
+  (`state/update.ts`, `shell/UpdateNotice.svelte`). A 404 (a server from before this), an error or a dev build shows
+  nothing.
+- The tab's own id is kept on `window`: after an update, a client navigation loads the new build's modules into the old
+  tab, and the tab still needs a reload.
+- On `/stream` it waits until no stream runs there (nothing streaming, or the connection given up).
+- Dismiss (or Escape, or B) hides that build's notice in that tab. Another build shows it again.
+- Controller: down past the last control of a page, or from the navigation (up from a dock at the bottom, down past the
+  end of a side or top bar). Up goes back.
+
 ## Quit game
 - UI: a Quit button on the Library hero and on cards of running games, per game under "Running apps" on Machines,
   and "Quit <name>" in Ctrl+K (running games only). All open one confirm (shell/QuitDialog.svelte, Bits Dialog:
@@ -1156,7 +1173,7 @@ not reopen it.
   the live row is highlighted) and a Weak / Strong / Both rumble test (`dual-rumble`, 400 ms).
 - Lifecycle: the rAF loop runs only while the card is in view (IntersectionObserver), the document has focus and is visible;
   unmount cancels it, removes every listener (one AbortController) and resets the actuators. It reads `navigator.getGamepads()`
-  only: no fetch, no hostd, nothing reaches the bridge, and it is not on the Stream route. Reduced motion needs nothing special
+  (and, when turned on, the 8BitDo's own reports: `docs/controller-notes.md`): no fetch, no hostd, nothing reaches the bridge, and it is not on the Stream route. Reduced motion needs nothing special
   (no animations; the live view is data). The polite status line (role=status, visually hidden, mirrored on screen) speaks only
   for connect/disconnect and the drift outcome.
 - Chrome shows a pad only after its first button press, hence the hint when none is listed. Readings use the raw axes (y down
@@ -1166,8 +1183,8 @@ not reopen it.
   Wireless to scale: body 147 x 103 mm (official spec), every position and size scaled from the official manual's front
   diagram (vector line art, body box set to 147 mm; outline within about 0.6 mm of it, controls within 0.3 mm). Our own
   geometry, no 8BitDo artwork or logo. Triggers, L4/R4 and the USB-C are a top-down projection above the top edge (from the
-  manual's top view). L4/R4, PL/PR and Square/Star/Profile are drawn faint with a caption: Chrome's standard mapping only
-  reports the 17 standard buttons. Sources and open questions: research/8bitdo-ultimate-2-dimensions.md. pad.svg.test.ts
+  manual's top view). Square/Star/Profile are drawn faint; so are L4/R4 and PL/PR until the extra buttons are read, since
+  Chrome's standard mapping only reports the 17 standard buttons. Sources and open questions: research/8bitdo-ultimate-2-dimensions.md. pad.svg.test.ts
   checks the body aspect, one element per standard button 0..16, and unique ids.
 
 ## Stream idle smoke (2026-10-26)

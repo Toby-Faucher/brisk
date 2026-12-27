@@ -43,6 +43,10 @@ const PERMISSIONS = new Set([
   'clipboard-sanitized-write',
   'media', // microphone only, see main.js
   'screen-wake-lock',
+  'hid', // one controller only, see isPad
 ]);
 
-module.exports = { parseServer, sameOrigin, PERMISSIONS };
+/** The 8BitDo Ultimate 2 in the mode that sends its extra buttons: the only HID device a page may use. */
+const isPad = (d) => d?.vendorId === 0x2dc8 && d.productId === 0x6012;
+
+module.exports = { parseServer, sameOrigin, PERMISSIONS, isPad };

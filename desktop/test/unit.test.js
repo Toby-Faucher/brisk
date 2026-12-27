@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseServer, sameOrigin, PERMISSIONS } = require('../src/origin');
+const { parseServer, sameOrigin, PERMISSIONS, isPad } = require('../src/origin');
 const { scrub, systemLines } = require('../src/report');
 const { kind, tree } = require('../src/sampler');
 const { shortcut, isGamePage } = require('../src/keys');
@@ -24,6 +24,11 @@ test('only the configured origin counts as Brisk', () => {
     assert.ok(!sameOrigin(u, o), u);
   }
   assert.ok(!PERMISSIONS.has('geolocation') && !PERMISSIONS.has('notifications') && !PERMISSIONS.has('display-capture'));
+});
+
+test('one controller is the only HID device', () => {
+  assert.ok(isPad({ vendorId: 0x2dc8, productId: 0x6012 }));
+  for (const d of [{ vendorId: 0x2dc8, productId: 0x310b }, { vendorId: 0x1050, productId: 0x6012 }, {}, null, undefined]) assert.ok(!isPad(d));
 });
 
 test('a report never carries the server or an address, and keeps versions', () => {

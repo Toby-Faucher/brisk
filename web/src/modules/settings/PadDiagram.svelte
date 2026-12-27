@@ -11,7 +11,8 @@
     labels: Partial<Record<PadName, string>>;
     hint?: string | null;
   };
-  let { view, dz, trails, select }: { view: PadView; dz: number; trails: [string, string]; select?: Select } = $props();
+  /** `extra`: the ids of the extra buttons that are down (`pad-l4`), or null when nothing reads them. */
+  let { view, dz, trails, select, extra = null }: { view: PadView; dz: number; trails: [string, string]; select?: Select; extra?: string[] | null } = $props();
   const uid = $props.id(); // ids must stay unique when the diagram is on the page twice
   const on = (i?: number) => i !== undefined && !!view.buttons[i]?.pressed;
   const sticks = $derived([view.left, view.right]);
@@ -64,13 +65,13 @@
         {@render bound(t.id)}
       {/each}
       {#each EXTRA_BOXES.slice(0, 2) as b (b.id)}
-        <g id={`${uid}-${b.id}`} class="extra"><rect x={b.x} y={b.y} width={b.w} height={b.h} rx="1.4" /><text class="t" x={b.x + b.w / 2} y={b.y + b.h / 2}>{b.label}</text></g>
+        <g id={`${uid}-${b.id}`} class="extra" class:read={extra} class:on={extra?.includes(b.id)}><rect x={b.x} y={b.y} width={b.w} height={b.h} rx="1.4" /><text class="t" x={b.x + b.w / 2} y={b.y + b.h / 2}>{b.label}</text></g>
       {/each}
     </g>
     <path id={`${uid}-pad-body`} class="body" d={BODY} />
     <rect id={`${uid}-${USBC.id}`} class="port" x={USBC.x} y={USBC.y} width={USBC.w} height={USBC.h} rx="1.6" />
     {#each PADDLES as p (p.id)}
-      <g id={`${uid}-${p.id}`} class="extra back"><path d={p.d} /><text class="t" x={p.lx} y={p.ly}>{p.label}</text></g>
+      <g id={`${uid}-${p.id}`} class="extra back" class:read={extra} class:on={extra?.includes(p.id)}><path d={p.d} /><text class="t" x={p.lx} y={p.ly}>{p.label}</text></g>
     {/each}
     {#each BUMPERS as b (b.id)}
       <g id={`${uid}-${b.id}`} data-button={b.button} class="key" class:on={on(b.button)} class:sel={isSel(b.id)} class:free={isFree(b.id)} {...ia(b.id)}><path d={b.d} />{#if select}<path class="hit" d={b.d} />{/if}<text class="t" x={b.lx} y={b.ly}>{b.label}</text>{@render bound(b.id)}</g>
@@ -111,7 +112,7 @@
     {/each}
   </svg>
   {#if !select}
-    <figcaption class="cap-note">8BitDo Ultimate 2 to scale. Faint: L4/R4, back paddles PL/PR and the extra face buttons, which are not exposed to browsers (Chrome's standard mapping reports only the 17 standard buttons).</figcaption>
+    <figcaption class="cap-note">8BitDo Ultimate 2 to scale. {extra ? 'Faint: the extra face buttons, which Brisk does not read.' : "Faint: L4/R4, back paddles PL/PR and the extra face buttons. Chrome's standard mapping leaves them out."}</figcaption>
   {:else if select.hint}
     <figcaption class="cap-note">{select.hint}</figcaption>
   {/if}
@@ -144,6 +145,8 @@
   /* Faint outlines only: the legend text in a .extra group stays at full --dim (4.5:1 on --panel2) */
   .extra:not(g) { opacity: .55; }
   g.extra :is(rect, path) { opacity: .3; } /* was .55 inside a .55 group */
+  g.extra.read :is(rect, path) { opacity: 1; stroke-dasharray: none; }
+  g.extra.on :is(rect, path) { fill: var(--accent); stroke: var(--accent); }
   .t { font: 600 3.4px var(--font); fill: var(--muted); text-anchor: middle; dominant-baseline: central; pointer-events: none; stroke: none; }
   .key.on .t { fill: var(--accent-fg); }
   .key.small .t, .key.small.on .t { font-size: 2.9px; fill: var(--muted); }
@@ -152,6 +155,7 @@
   [id$="-pad-lb"] .t, [id$="-pad-rb"] .t { font-size: 2.6px; }
   [id$="-pad-home"] .t { font-size: 2.5px; }
   .extra .t { fill: var(--dim); font-size: 2.8px; }
+  .extra.on .t { fill: var(--accent-fg); }
   /* select mode */
   .pick [role='button'] { cursor: pointer; }
   .pick [role='button']:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

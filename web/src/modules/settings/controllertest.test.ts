@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUTTON_FLAGS, type PadLike } from '../../lib/gamepad';
+import { BUTTON_FLAGS, readPad, type PadLike } from '../../lib/gamepad';
 import {
   DEFAULT_DEADZONE,
   DriftCheck,
@@ -7,7 +7,9 @@ import {
   RangeTest,
   Trail,
   driftVerdict,
+  extrasLine,
   mappingRows,
+  morePressed,
   padChoices,
   padView,
   stickView,
@@ -168,5 +170,26 @@ describe('mappingRows agree with gamepad.ts', () => {
     expect(ax.every((x) => x.sends.startsWith('i16'))).toBe(true);
     expect(ax[1].sends).toMatch(/inverted/);
     expect(ax[3].sends).toMatch(/inverted/);
+  });
+});
+
+describe('extra buttons', () => {
+  const s = { link: 'live', held: 0, battery: null, length: 34, quiet: false } as const;
+  it('says what works with each firmware, and what stands in the way', () => {
+    expect(extrasLine(s, false)).toBe('Connected.');
+    expect(extrasLine({ ...s, length: 12 }, false)).toMatch(/extra buttons work.*battery level needs firmware 1\.03.*update/);
+    expect(extrasLine({ ...s, quiet: true }, false)).toMatch(/asleep/);
+    expect(extrasLine({ ...s, link: 'waiting', length: 9 }, false)).toMatch(/9 bytes/);
+    expect(extrasLine({ ...s, link: 'waiting', length: 0 }, false)).toMatch(/Nothing has come/);
+    expect(extrasLine({ ...s, link: 'blocked', length: 0 }, false)).toMatch(/udev rule/);
+    expect(extrasLine({ ...s, link: 'absent', length: 0 }, true)).toMatch(/Xbox mode/);
+    expect(extrasLine({ ...s, link: 'absent', length: 0 }, false)).toMatch(/press Connect/);
+  });
+  it('buttons past the standard 17 are named by index and never sent', () => {
+    const g = pad();
+    const more = { ...g, buttons: [...g.buttons, { pressed: false, value: 0 }, { pressed: true, value: 1 }] };
+    expect(morePressed(g)).toEqual([]);
+    expect(morePressed(more)).toEqual([18]);
+    expect(readPad(more).buttons).toBe(0);
   });
 });

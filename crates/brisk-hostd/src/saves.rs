@@ -1,17 +1,21 @@
 //! Read-only list of an emulator game's saves, from Dolphin's user directory, a melonDS game's
-//! folders, RPCS3's `dev_hdd0` or PCSX2's config dir. Only names, sizes and times are read, never save contents; paths are relative to the user
-//! dir.
+//! folders, RPCS3's `dev_hdd0` or PCSX2's config dir. Only names, sizes and times are read, and the
+//! game code at the start of a `.gci` file; paths are relative to the user dir. `savebackup` copies
+//! exactly what `find` returns.
 //!
 //! Layout, checked against Dolphin's source (CommonPaths.h, State.cpp, UICommon.cpp, NandPaths.cpp,
 //! MainSettings.cpp, Formats.h):
 //! - save states: `StateSaves/<GameID>.sNN` (`{}.s{:02d}`, NN from 01), `<GameID>` is the 6-char disc id.
 //! - Wii saves: `Wii/title/<hi:08x>/<lo:08x>/data`, lo = the first 4 chars of the disc id as hex,
 //!   hi = 00010000 (Game) or 00010004 (GameWithChannel).
-//! - GameCube cards: `GC/MemoryCard{A,B}.<REGION>[.<blocks>].raw` and `GC/<REGION>/Card A` (GCI folder).
+//! - GameCube cards: `GC/MemoryCard{A,B}.<REGION>[.<blocks>].raw`, one file for every game of the region.
+//! - GameCube saves in a GCI folder (what slot A is unless changed, MainSettings.cpp `MAIN_SLOT_A`):
+//!   `GC/<REGION>/Card {A,B}/*.gci`, one file per save, which starts with the disc id's first 4 chars.
 //!
 //! shortcut: the 10-slot count (NUM_STATES) and the region strings (USA, EUR, JPN/JAP) were not seen in
 //! the source text; they are from memory. Re-check against a real user dir.
 //! shortcut: `lastState.sav` (the undo state, shared by all games) is not listed.
+//! shortcut: cards and GCI folders moved in `Dolphin.ini` (`MemcardAPath`, `GCIFolderAPath`) are not followed.
 //! shortcut: symlinks anywhere under the user dir are skipped, even ones that point inside it.
 //!
 //! melonDS (checked against its 1.1 source, EmuInstance.cpp `getAssetPath`, `getSavestateName`,
@@ -29,14 +33,16 @@
 //!
 //! PCSX2 (checked against 2.8.2, VMManager.cpp): save states are `sstates/<serial> (<crc>).NN.p2s`
 //! and the memory cards are whole files in `memcards/`, both movable in `[Folders]`.
-//! shortcut: the games inside a card are not read, and a folder memory card is not listed.
+//! A folder memory card is a folder in `memcards/` with the same kind of name.
+//! shortcut: the games inside a card are not read.
 
+use crate::config::Config;
+use crate::emu::Record;
 use serde::Serialize;
 use std::fs::Metadata;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const MAX_ITEMS: usize = 100;
 const MAX_WALK: usize = 2000;
 const MAX_DEPTH: usize = 4;
 const STATE_SLOTS: u32 = 10;
@@ -63,12 +69,16 @@ pub enum Kind {
 pub struct SaveItem {
     pub kind: Kind,
     pub name: String,
-    /// Relative to the emulator user dir, no `..`.
+    /// Relative to the emulator user dir, no `..`. For PCSX2 it starts with the default folder name
+    /// even when `PCSX2.ini` moved that folder.
     pub path: String,
+    /// Where it is on disk. Never sent to the page.
+    #[serde(skip)]
+    pub at: PathBuf,
     pub size: u64,
     /// Unix seconds.
     pub modified: Option<u64>,
-    /// Files inside (Wii save folders only).
+    /// Files inside, when it is a folder.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -114,16 +124,56 @@ fn rel(parts: &[&str]) -> String {
 }
 
 fn file_item(base: &Path, parts: &[&str], kind: Kind, note: Option<&str>) -> Option<SaveItem> {
-    let m = plain(&base.join(parts.join("/")))?;
+    let at = base.join(parts.join("/"));
+    let m = plain(&at)?;
     m.is_file().then(|| SaveItem {
         kind,
         name: parts[parts.len() - 1].to_string(),
         path: rel(parts),
+        at,
         size: m.len(),
         modified: secs(&m),
         files: None,
         note: note.map(Into::into),
     })
+}
+
+/// A save that is a whole folder, `None` unless every step to it is a real directory.
+fn dir_item(base: &Path, parts: &[&str], kind: Kind, note: Option<&str>) -> Option<SaveItem> {
+    let at = dir_under(base, parts)?;
+    let Tally {
+        files,
+        size,
+        newest: modified,
+    } = walk(&at);
+    Some(SaveItem {
+        kind,
+        name: parts[parts.len() - 1].to_string(),
+        path: rel(parts),
+        at,
+        size,
+        modified,
+        files: Some(files),
+        note: note.map(Into::into),
+    })
+}
+
+/// The UTF-8 names in `dir`, unsorted. Missing or unreadable is empty.
+fn names_in(dir: &Path) -> impl Iterator<Item = String> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_WALK)
+        .filter_map(|e| e.file_name().into_string().ok())
+}
+
+/// True when the `.gci` file at `p` belongs to the game with this code (its first 4 bytes).
+fn gci_is(p: &Path, code: &[u8]) -> bool {
+    let mut head = [0u8; 4];
+    plain(p).is_some_and(|m| m.is_file())
+        && crate::discid::open_regular(p).is_ok_and(|mut f| f.read_exact(&mut head).is_ok())
+        && head.eq_ignore_ascii_case(code)
 }
 
 /// What `walk` found under a folder.
@@ -195,32 +245,16 @@ pub fn list(user: &Path, disc: &str, system: &str) -> Option<Vec<SaveItem>> {
         let lo: String = disc.bytes().take(4).map(|b| format!("{b:02x}")).collect();
         for hi in ["00010000", "00010004"] {
             let parts = ["Wii", "title", hi, &lo, "data"];
-            let Some(dir) = dir_under(user, &parts) else {
-                continue;
-            };
-            let Tally {
-                files,
-                size,
-                newest: modified,
-            } = walk(&dir);
-            out.push(SaveItem {
-                kind: Kind::NandSave,
-                name: "Wii save data".into(),
-                path: rel(&parts),
-                size,
-                modified,
-                files: Some(files),
-                note: None,
-            });
+            out.extend(
+                dir_item(user, &parts, Kind::NandSave, None).map(|i| SaveItem {
+                    name: "Wii save data".into(),
+                    ..i
+                }),
+            );
         }
     } else if let Some(gc) = dir_under(user, &["GC"]) {
         let tags = region_tags(disc);
-        let mut names: Vec<String> = std::fs::read_dir(gc)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .take(MAX_WALK)
-            .filter_map(|e| e.file_name().into_string().ok())
+        let mut names: Vec<String> = names_in(&gc)
             .filter(|n| {
                 n.ends_with(".raw")
                     && (n.starts_with("MemoryCardA.") || n.starts_with("MemoryCardB."))
@@ -236,14 +270,78 @@ pub fn list(user: &Path, disc: &str, system: &str) -> Option<Vec<SaveItem>> {
                 Some("A memory card is shared by every game of its region"),
             ));
         }
+        for (region, card) in names_in(&gc).flat_map(|r| [(r.clone(), "Card A"), (r, "Card B")]) {
+            let Some(dir) = dir_under(&gc, &[&region, card]) else {
+                continue;
+            };
+            for n in names_in(&dir)
+                .filter(|n| n.ends_with(".gci") && gci_is(&dir.join(n), &disc.as_bytes()[..4]))
+            {
+                let parts = ["GC", &region, card, &n];
+                out.extend(file_item(user, &parts, Kind::GameSave, None));
+            }
+        }
     }
     Some(newest_first(out))
 }
 
 fn newest_first(mut v: Vec<SaveItem>) -> Vec<SaveItem> {
     v.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.path.cmp(&b.path)));
-    v.truncate(MAX_ITEMS);
     v
+}
+
+/// The most items the page is sent.
+pub const MAX_ITEMS: usize = 100;
+
+/// True for the emulators and systems whose save layout is known. Cheap: no I/O.
+pub(crate) fn supported(r: &Record) -> bool {
+    matches!(
+        (r.emulator.as_str(), r.system.as_deref()),
+        ("dolphin", Some("wii" | "gamecube"))
+            | ("melonds", Some("nds"))
+            | ("rpcs3", Some("ps3"))
+            | ("pcsx2", Some("ps2"))
+    )
+}
+
+/// The serial in a record's id, or in the alias a later scan added; empty when there is none.
+fn serial(r: &Record, ok: impl Fn(&str) -> bool) -> &str {
+    std::iter::once(&r.id)
+        .chain(&r.aliases)
+        .filter_map(|i| i.emu_parts())
+        .map(|(_, tail)| tail)
+        .find(|t| ok(t))
+        .unwrap_or_default()
+}
+
+/// Every save of a library game, newest first and not cut off; `None` when the emulator's folder
+/// does not exist. Blocking.
+pub(crate) fn find(cfg: &Config, r: &Record) -> Option<Vec<SaveItem>> {
+    match r.emulator.as_str() {
+        "melonds" => list_melonds(&r.file, &cfg.melonds_dir),
+        "rpcs3" => {
+            let ok = |t: &str| t.len() == 9 && t.bytes().all(|b| b.is_ascii_alphanumeric());
+            list_ps3(&cfg.rpcs3_dir, serial(r, ok))
+        }
+        "pcsx2" => list_ps2(&cfg.pcsx2_dir, serial(r, crate::ps2::is_serial)),
+        _ => crate::emu::disc_id_of(r).map_or(Some(vec![]), |d| {
+            list(
+                &cfg.dolphin_user_dir,
+                &d,
+                r.system.as_deref().unwrap_or_default(),
+            )
+        }),
+    }
+}
+
+/// What the page calls the folder `find` looks in.
+pub(crate) fn folder_name(emulator: &str) -> &'static str {
+    match emulator {
+        "melonds" => "melonDS save folder",
+        "rpcs3" => "RPCS3 config folder",
+        "pcsx2" => "PCSX2 config folder",
+        _ => "Dolphin user folder",
+    }
 }
 
 /// An absolute folder set as `key` in the `[Instance0]` table of `melonDS.toml`.
@@ -316,30 +414,28 @@ pub fn list_ps2(cfg: &Path, serial: &str) -> Option<Vec<SaveItem>> {
         let set = crate::controls::ini_value(&ini, "[Folders]", key).filter(|v| !v.is_empty());
         cfg.join(set.unwrap_or(default))
     };
-    let names = |dir: &Path| -> Vec<String> {
-        std::fs::read_dir(dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .take(MAX_WALK)
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect()
-    };
     // `<serial> (<crc>).<slot>.p2s`; `.p2s.backup` is the state before the last save.
     let states = folder("Savestates", "sstates");
     let mine = format!("{serial} (");
-    let mut out: Vec<SaveItem> = names(&states)
-        .iter()
+    let under = |dir: &str, i: SaveItem| SaveItem {
+        path: format!("{dir}/{}", i.path),
+        ..i
+    };
+    let mut out: Vec<SaveItem> = names_in(&states)
         .filter(|n| !serial.is_empty() && n.starts_with(&mine) && n.ends_with(".p2s"))
-        .filter_map(|n| file_item(&states, &[n], Kind::State, None))
+        .filter_map(|n| file_item(&states, &[&n], Kind::State, None))
+        .map(|i| under("sstates", i))
         .collect();
     let cards = folder("MemoryCards", "memcards");
     let note = Some("Memory card, shared by every PS2 game");
     out.extend(
-        names(&cards)
-            .iter()
+        names_in(&cards)
             .filter(|n| n.ends_with(".ps2"))
-            .filter_map(|n| file_item(&cards, &[n], Kind::MemoryCard, note)),
+            .filter_map(|n| {
+                file_item(&cards, &[&n], Kind::MemoryCard, note)
+                    .or_else(|| dir_item(&cards, &[&n], Kind::MemoryCard, note))
+            })
+            .map(|i| under("memcards", i)),
     );
     Some(newest_first(out))
 }
@@ -352,29 +448,11 @@ pub fn list_ps3(cfg: &Path, serial: &str) -> Option<Vec<SaveItem>> {
     let Some(base) = dir_under(cfg, &parts) else {
         return Some(vec![]);
     };
-    let out = std::fs::read_dir(&base)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .take(MAX_WALK)
-        .filter_map(|e| e.file_name().into_string().ok())
+    let out = names_in(&base)
         .filter(|n| !serial.is_empty() && n.starts_with(serial))
         .filter_map(|n| {
-            let dir = dir_under(&base, &[&n])?;
-            let Tally {
-                files,
-                size,
-                newest: modified,
-            } = walk(&dir);
-            Some(SaveItem {
-                kind: Kind::GameSave,
-                path: rel(&[parts[0], parts[1], parts[2], parts[3], &n]),
-                name: n,
-                size,
-                modified,
-                files: Some(files),
-                note: None,
-            })
+            let parts = [parts[0], parts[1], parts[2], parts[3], &n];
+            dir_item(cfg, &parts, Kind::GameSave, None)
         })
         .collect();
     Some(newest_first(out))
@@ -433,13 +511,15 @@ mod tests {
         assert_eq!(
             names,
             [
+                ("Folder.ps2", Kind::MemoryCard),
                 ("Mcd001.ps2", Kind::MemoryCard),
                 ("TEST-00001 (4E594478).00.p2s", Kind::State),
                 ("TEST-00001 (4E594478).resume.p2s", Kind::State),
             ]
         );
+        assert!(got.iter().any(|i| i.path == "memcards/Mcd001.ps2"));
         // No serial: the cards only.
-        assert_eq!(list_ps2(r, "").unwrap().len(), 1);
+        assert_eq!(list_ps2(r, "").unwrap().len(), 2);
         // A moved folder is followed.
         put(r, "elsewhere/TEST-00001 (4E594478).01.p2s", 2);
         put(r, "inis/PCSX2.ini", 0);
@@ -449,8 +529,10 @@ mod tests {
         )
         .unwrap();
         let got = list_ps2(r, "TEST-00001").unwrap();
-        assert!(got.iter().any(|i| i.name.ends_with(".01.p2s")), "{got:?}");
-        assert_eq!(got.len(), 2);
+        let moved = got.iter().find(|i| i.name.ends_with(".01.p2s")).unwrap();
+        assert!(moved.path.starts_with("sstates/"), "{moved:?}");
+        assert!(moved.at.starts_with(r.join("elsewhere")), "{moved:?}");
+        assert_eq!(got.len(), 3);
         assert_eq!(list_ps2(&r.join("nope"), "TEST-00001"), None);
     }
 
@@ -509,6 +591,30 @@ mod tests {
                 .all(|c| c.path.contains(".USA.") && c.note.is_some())
         );
         assert!(v.iter().all(|i| i.kind != Kind::NandSave));
+    }
+
+    #[test]
+    fn gamecube_lists_this_games_files_in_the_gci_folders() {
+        let t = tempfile::tempdir().unwrap();
+        let gci = |rel: &str, head: &[u8]| {
+            put(t.path(), rel, 0);
+            fs::write(t.path().join(rel), head).unwrap();
+        };
+        gci("GC/USA/Card A/01-GALE-Save.gci", b"GALE01rest");
+        gci("GC/USA/Card B/renamed by hand.gci", b"GALE01rest");
+        gci("GC/USA/Card A/01-GZLE-Other.gci", b"GZLE01rest");
+        gci("GC/USA/Card A/01-GALE-short.gci", b"GA");
+        gci("GC/USA/Card A/notes.txt", b"GALE01rest");
+        let v = list(t.path(), "GALE01", "gamecube").unwrap();
+        let mut got: Vec<_> = v.iter().map(|i| (i.path.as_str(), i.kind)).collect();
+        got.sort_by_key(|g| g.0);
+        assert_eq!(
+            got,
+            [
+                ("GC/USA/Card A/01-GALE-Save.gci", Kind::GameSave),
+                ("GC/USA/Card B/renamed by hand.gci", Kind::GameSave),
+            ]
+        );
     }
 
     #[test]

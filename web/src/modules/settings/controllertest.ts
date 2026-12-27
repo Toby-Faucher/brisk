@@ -1,6 +1,8 @@
 // Pure logic of Settings' "Controller test" panel (no DOM, no network; nothing is sent to the host).
 // What Brisk sends comes from gamepad.ts (BUTTON_FLAGS); this file only labels and measures.
 import { BUTTON_FLAGS, type PadLike } from '../../lib/gamepad';
+import { FULL_LENGTH } from '../../lib/pad8bitdo';
+import type { ExtrasState } from '../../lib/padextras';
 
 export const DEFAULT_DEADZONE = 0.08;
 /** Standard-mapping button index -> physical label, same order as BUTTON_FLAGS. */
@@ -59,10 +61,20 @@ export function padView(g: PadLike, deadzone: number): PadView {
   };
 }
 
+/** Buttons past the 17 standard ones that are down, by index. Brisk sends none of them. */
+export const morePressed = (g: PadLike) => g.buttons.flatMap((b, i) => (i >= BUTTON_LABELS.length && b.pressed ? [i] : []));
+
 export const padChoices = (pads: readonly (PadLike | null)[]) =>
   pads.flatMap((g) =>
     g?.connected
-      ? [{ index: g.index, id: g.id, detail: `${g.mapping || 'no mapping'}, ${g.buttons.length} buttons, ${g.axes.length} axes` }]
+      ? [
+          {
+            index: g.index,
+            id: g.id,
+            standard: g.mapping === 'standard',
+            detail: `${g.mapping || 'no mapping'}, ${g.buttons.length} buttons, ${g.axes.length} axes`,
+          },
+        ]
       : [],
   );
 
@@ -187,4 +199,20 @@ export function mappingRows(): MapRow[] {
     (label, index): MapRow => ({ kind: 'axis', index, label, sends: index % 2 ? 'i16 (Y inverted: up is positive)' : 'i16' }),
   );
   return [...buttons, ...axes];
+}
+
+// --- extra buttons (lib/padextras.ts) ---
+/** Where the reading of the extra buttons stands, in plain words. */
+export function extrasLine(s: ExtrasState, xboxMode: boolean): string {
+  if (s.link === 'blocked')
+    return 'The controller is here, but the browser may not open it. On Linux that takes a udev rule: docs/controller-notes.md has it.';
+  if (s.link === 'live' && s.quiet) return 'The controller has gone quiet. It may be asleep: press its Home button.';
+  if (s.link === 'live' && s.length >= FULL_LENGTH) return 'Connected.';
+  if (s.link === 'live')
+    return "Connected, with older firmware. The extra buttons work. The battery level needs firmware 1.03 or newer: update the controller with 8BitDo's Ultimate Software.";
+  if (s.link === 'waiting' && s.length)
+    return `The controller sends reports of ${s.length} bytes that Brisk cannot read. Your games are not affected.`;
+  if (s.link === 'waiting') return 'Connected. Nothing has come from the controller yet.';
+  if (xboxMode) return 'The controller is in its Xbox mode, which does not send the extra buttons or the battery.';
+  return 'Not connected. Wake the controller or plug it in. If it is on, press Connect: the browser may have forgotten it.';
 }

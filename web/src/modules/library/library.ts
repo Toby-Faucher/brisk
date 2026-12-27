@@ -1,4 +1,4 @@
-import type { Game, GameLocal, SaveItem } from '../../state/api';
+import type { Game, GameLocal, GameSaves, SaveItem } from '../../state/api';
 import { pickResume } from '../home/home';
 import { fmtAgo } from '../../ui/format';
 import type { Notes, TagColor } from '../../state/notes';
@@ -165,6 +165,20 @@ export function wheelToX(dx: number, dy: number, scrollLeft: number, clientWidth
   if (Math.abs(dy) <= Math.abs(dx)) return null;
   if (dy < 0 ? scrollLeft <= 0 : scrollLeft + clientWidth >= scrollWidth - 1) return null;
   return dy;
+}
+
+/**
+ * What the Saves section says about backups, one line each: when the last one was made, that it covers more than this
+ * game, and why the latest try failed. Empty when there is nothing to back up, or on an older hostd. `now` is unix ms.
+ */
+export function backupLines({ items, backups: b }: GameSaves, now = Date.now()): string[] {
+  if (!b) return [];
+  const lines: string[] = [];
+  if (b.last !== null) lines.push(`Last backup ${fmtAgo(b.last * 1000, now)}. ${b.count} kept, ${fmtBytes(b.bytes)}.`);
+  else if (items.length && !b.problem) lines.push('No backup yet. Brisk makes one after you close the game.');
+  if (b.shared) lines.push("Backups include the whole memory card, so they hold other games' saves too.");
+  if (b.problem) lines.push(b.problem);
+  return lines;
 }
 
 const SAVE_ICON = { state: 'replay', 'memory-card': 'clip', 'nand-save': 'host', 'game-save': 'pad' } as const;

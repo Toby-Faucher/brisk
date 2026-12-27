@@ -9,6 +9,7 @@
   import { findGame, gameKey, pick, rowKey, storesShots } from '../../state/gameId';
   import { forgetPrefs, matchedSize, prefs, saver, savedBody, startGame, watchPrefs, withDisplay } from '../../state/prefs';
   import { onCommand } from '../../state/commands';
+  import { streamOver } from '../../state/update';
   import Smoke from '../../ui/Smoke.svelte';
   import { toast, toastError } from '../../shell/Toasts.svelte';
   import { askingQuit, askQuit, stuck } from '../../shell/QuitDialog.svelte';
@@ -31,6 +32,8 @@
   import { padChord } from './osk';
   import { anyPressed, padNav } from '../../lib/padnav';
   import { SecondWindow } from '../../lib/second';
+  import type { Extra } from '../../lib/pad8bitdo';
+  import { extrasSupported, padExtras, type ExtraAction } from '../../lib/padextras';
   import DsPopout from './DsPopout.svelte';
   import { followPlay, steamNeeds } from './launch';
   import GhostBar from './GhostBar.svelte';
@@ -149,6 +152,14 @@
     if (switching) return switching;
     if (page === 'boot' ? !slow : page !== 'session' || play?.error || $phase === 'failed' || $picture) return null;
     return doing ?? `Connecting to ${$host?.name ?? 'the host'}…`;
+  });
+
+  // The "Brisk was updated" notice waits until no stream runs here, and the cards then shown reach it with a controller.
+  const NOTE = '.toasts .update button';
+  $effect(() => {
+    const none = page === 'idle' || page === 'unsupported' || (page === 'session' && $phase === 'failed');
+    streamOver.set(none && !starting && !switching && !leaving);
+    return () => streamOver.set(false);
   });
 
   // Nothing to look at for a while. A game that is being closed or started has its own time.
@@ -346,10 +357,17 @@
     if (recapture && !document.pointerLockElement) $canvasEl?.click();
     recapture = false;
   }
-  function toggleMenu() {
-    if (!menuOpen) return openMenu();
+  function toggleMenu(pad = false) {
+    if (!menuOpen) return openMenu(pad);
     menuBack(false);
     menuOpen = false;
+  }
+
+  /** The on-screen keys, from the controller. Over the open menu it closes that instead. */
+  function toggleKeys() {
+    if (menuOpen) return toggleMenu();
+    keysOpen = !keysOpen;
+    if (keysOpen && document.pointerLockElement) document.exitPointerLock();
   }
 
   /** Quit what runs, then stream `g` on this page. */
@@ -427,6 +445,37 @@
     if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
     void goFull(true);
   }
+
+  // The controller's extra buttons (Settings > Controller). They are the page's: gamepad.ts never sees them, so the game
+  // does not either. Each press comes once, and only counts while one of Brisk's windows has the focus.
+  const fromPad: Record<ExtraAction, () => void> = {
+    none: () => {},
+    menu: () => (window.focus(), toggleMenu(true)),
+    keys: toggleKeys,
+    stats: () => void (statsOn = !statsOn),
+    shot: () => void shot(),
+    replay: () => void saveReplay(),
+    mute: () => ((muted = !muted), toast(muted ? 'Sound off' : 'Sound on')),
+    mic: async () => {
+      const was = get(micOn);
+      await session.toggleMic();
+      if (get(micOn) !== was) toast(was ? 'Mic off' : 'Mic on: the host hears you');
+    },
+    fullscreen: () => {
+      // Chrome does not count a controller as a click, so going in works only just after a real one.
+      if (document.fullscreenElement || navigator.userActivation?.isActive) return fullscreen();
+      toast('Chrome wants a click or a key before fullscreen. Click the picture once');
+    },
+  };
+  function extraPress(e: Extra) {
+    if (page !== 'session' || switching || leaving || $askingQuit || !second.focused(document)) return;
+    fromPad[get(settings).padActions[e]]();
+  }
+  const extrasOn = $derived($settings.padExtras);
+  const extras = padExtras.state;
+  $effect(() => {
+    if (extrasOn && extrasSupported()) return padExtras.start(extraPress);
+  });
 
   const clipboardSync = $derived($settings.clipboardSync);
   $effect(() => {
@@ -507,10 +556,7 @@
       if (page !== 'session' || !$pads.length || !document.hasFocus()) return;
       const t = performance.now();
       const fired = (navigator.getGamepads?.() ?? []).map((p) => chord(p, t)).some(Boolean); // every pad, each its own hold
-      if (!fired || leaving) return;
-      if (menuOpen) return toggleMenu();
-      keysOpen = !keysOpen;
-      if (keysOpen && document.pointerLockElement) document.exitPointerLock();
+      if (fired && !leaving) toggleKeys();
     }, 50);
     const clipFocus = () => void clip.focus();
     // Drag and drop of files from the laptop (needs a free pointer: not while it is locked).
@@ -601,6 +647,8 @@
       {clipDenied}
       {upload}
       pads={$pads}
+      battery={$extras.battery}
+      padNote={$extras.link === 'absent' || $extras.link === 'blocked' ? 'Extra buttons are not connected (Settings, Controller)' : null}
       onfiles={(f) => uploads.add(f)}
       bind:statsOn
       onvolume={(v) => session.setVolume(v)}
@@ -662,7 +710,7 @@
         <div class="row"><a class="btn" href="/settings#streaming">Settings</a><a class="btn ghost" href="/library">Library</a></div>
       </div>
     {:else if $phase === 'failed'}
-      <div class="center glass card" role="alert" {@attach padNav()}>
+      <div class="center glass card" role="alert" {@attach padNav({ also: NOTE })}>
         <h3>Lost the connection</h3>
         <p class="muted">The stream stopped answering. It may still be running on the host.</p>
         <div class="row"><button class="btn" onclick={boot}>Reconnect</button><a class="btn ghost" href="/library">Library</a></div>
@@ -679,7 +727,7 @@
     {/if}
   {:else if page === 'idle'}
     <div class="bg" aria-hidden="true"><Smoke idle accent={ACCENT_HEX[$settings.accent]} /></div>
-    <div class="center glass card" {@attach padNav()}>
+    <div class="center glass card" {@attach padNav({ also: NOTE })}>
       <h3>Nothing is streaming</h3>
       {#if play?.error}<p class="why" role="alert">The last stream could not start: {play.error}.</p>{/if}
       <p class="muted">Start the desktop of {$host?.name ?? 'your host'}, or pick a game in the Library.</p>

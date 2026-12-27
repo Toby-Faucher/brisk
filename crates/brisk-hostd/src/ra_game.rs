@@ -135,7 +135,7 @@ fn hash_for(data_dir: &Path, file: &Path) -> Result<HashInfo, HashErr> {
 }
 
 /// "YYYY-MM-DD HH:MM:SS" (UTC) to unix seconds.
-fn unix(s: &str) -> Option<u64> {
+pub(crate) fn unix(s: &str) -> Option<u64> {
     let n: Vec<i64> = s
         .split(|c: char| !c.is_ascii_digit())
         .filter(|p| !p.is_empty())

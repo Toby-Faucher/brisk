@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { Game } from '../../state/api';
+import type { Game, SaveBackups } from '../../state/api';
 import {
+  backupLines,
   badgeLabel,
   filterByTag,
   almostDone,
@@ -287,6 +288,39 @@ describe('library', () => {
     const many = Array.from({ length: 50 }, (_, i) => g(i + 1, `g${i}`, { playtimeMin: i % 10 }));
     expect(backlog(many)).toHaveLength(40);
     expect(backlog(many)[0].playtimeMin).toBe(0);
+  });
+});
+
+describe('backupLines', () => {
+  const now = 1_000_000_000_000;
+  const item = { kind: 'game-save' as const, name: 'a', path: 'a', size: 1, modified: null };
+  const b: SaveBackups = { count: 0, bytes: 0, last: null, shared: false, problem: null };
+  const lines = (backups?: Partial<SaveBackups>, items = [item]) =>
+    backupLines({ available: true, userDir: 'x', items, backups: backups && { ...b, ...backups } }, now);
+
+  it('says when the last one was made and how many are kept', () => {
+    expect(lines({ count: 4, bytes: 12_300_000, last: now / 1000 - 3 * 3600 })).toEqual(['Last backup 3 h ago. 4 kept, 12.3 MB.']);
+  });
+
+  it('says when a backup covers more than this game', () => {
+    expect(lines({ count: 1, bytes: 1e6, last: now / 1000, shared: true })).toEqual([
+      'Last backup just now. 1 kept, 1.0 MB.',
+      "Backups include the whole memory card, so they hold other games' saves too.",
+    ]);
+  });
+
+  it('shows a problem next to the backups that are still there, or alone', () => {
+    expect(lines({ count: 1, bytes: 1e6, last: now / 1000, problem: 'Skipped.' })).toEqual([
+      'Last backup just now. 1 kept, 1.0 MB.',
+      'Skipped.',
+    ]);
+    expect(lines({ problem: 'Skipped.' })).toEqual(['Skipped.']);
+  });
+
+  it('promises one only when there is something to back up, and an old hostd says nothing', () => {
+    expect(lines({})).toEqual(['No backup yet. Brisk makes one after you close the game.']);
+    expect(lines({}, [])).toEqual([]);
+    expect(lines(undefined)).toEqual([]);
   });
 });
 
