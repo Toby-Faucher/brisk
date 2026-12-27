@@ -46,6 +46,7 @@ async function mk({ stream = () => IDLE, init, ...opts } = {}) {
   const urls = [];
   await ctx.route('**/api/**', async (r) => {
     const p = new URL(r.request().url()).pathname;
+    if (p === '/api/machines') return r.fulfill({ status: 404, json: {} }); // a plain single host, so the games load
     const json =
       p === '/api/games'
         ? { games, ownedAvailable: true }
@@ -65,7 +66,7 @@ async function mk({ stream = () => IDLE, init, ...opts } = {}) {
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const errs = [];
-  page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('/api/machines') && errs.push(m.text()));
   page.on('pageerror', (e) => errs.push(String(e)));
   page.on('request', (r) => urls.push(r.url()));
   const go = async (path) => (await page.goto(BASE + path), await page.waitForLoadState('networkidle'), await sleep(500));

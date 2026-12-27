@@ -51,6 +51,7 @@ async function mk({ pause = false, delayGames = 0, ...opts } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opts });
   await ctx.route('**/api/**', async (r) => {
     if (delayGames && new URL(r.request().url()).pathname === '/api/games') await sleep(delayGames);
+    if (new URL(r.request().url()).pathname === '/api/machines') return r.fulfill({ status: 404, json: {} }); // a plain single host, so the games load
     await r.fulfill({ json: mock(r.request().url()) });
   });
   await ctx.addInitScript((pause) => {
@@ -102,7 +103,7 @@ async function mk({ pause = false, delayGames = 0, ...opts } = {}) {
   }, pause);
   const page = await ctx.newPage();
   const errs = [];
-  page.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !m.location().url.endsWith('/api/machines') && errs.push(m.text()));
   page.on('pageerror', (e) => errs.push(String(e)));
   return { ctx, page, errs };
 }
