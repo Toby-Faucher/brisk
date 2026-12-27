@@ -125,7 +125,8 @@ behaviour described and left; one bounded worst case noted).
   Esc, focus back; and with a test-only transition: still mounted with its text mid-exit, then unmounted), Settings tabs (arrows/Home/End and the hash), GameCard (a click opens the detail panel, never plays or installs), GameDetail (store facts, "No store details", Esc returns focus to the card, Play/Install/Quit).
 
 ## How to run the smoke test
-`cd web && npm run build && node scripts/ui-smoke.mjs` (needs `target/release/brisk-hostd`, or set `BRISK_HOSTD`; port 8443 free).
+`cd web && npm run build && node scripts/ui-smoke.mjs` (needs `target/release/brisk-hostd`, or set `BRISK_HOSTD`; `openssl`
+on PATH; port 8443 free). On bawn also set `BRISK_CHROMIUM` (see [web/scripts/README.md](../web/scripts/README.md)).
 It starts hostd on fixtures, the fake bridge, a fake `steam` and a mock Steam API (sentinel key, 139 games) in a temp dir,
 drives headless Chrome through Home, Library, Machines, History, Settings (every tab), the restart dialog, Ctrl+K,
 accent, the 403 guard, a launch to `live` and the ghost bar, runs axe (see Web dev tooling) on each of those views, then
@@ -134,3 +135,8 @@ fails, so Stream is only checked for degrading to "Lost the connection" without 
 check are fixed at 8443, so while the live service holds 8443 the smoke prints `SMOKE SKIPPED (exit 3)` and exits 3
 (exit codes: 0 pass, 1 fail, 3 skipped; `BRISK_SMOKE_ALLOW_SKIP=1` makes a skip exit 0). It is not part of `npm run ci`.
 Use `web/scripts/axe-check.mjs` for the a11y part meanwhile.
+A run does not depend on where it is started from. hostd gets its own home folder and none of the caller's `BRISK_*`
+settings, `INVOCATION_ID` or desktop session, and leaves the screen size alone (`BRISK_OUTPUT_MODE=off`). Cover art from
+Steam's CDN is answered with one pixel, so no internet is needed. Each axe pass waits until the fades have finished. The one
+console error it expects is the 404 from `GET /api/machines`, which is how a single host says it has no hub.
+Screenshots go to `ui-smoke-shots-<uid>` in the temp folder.
