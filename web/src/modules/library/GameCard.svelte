@@ -15,27 +15,31 @@
   const saved = $derived(pick($prefs, game));
   const tags = $derived(gameTags($notes, game));
   const hasNote = $derived(!!pick($notes.games, game)?.note);
-  // Your tags first, then the automatic ones (not Updated, it has its chip); names go into the aria-label, at most 3 symbols are drawn.
+  // Your tags first, then the automatic ones (not Updated, it has its chip); names go into the hidden text, at most 3 symbols are drawn.
   const all = $derived([...tags, ...smartTags(game).filter((t) => t.id !== 'auto-updated')]);
   const tagNames = $derived(all.map((t) => t.name).join(', '));
   const size = $derived(fmtSize(game.sizeBytes));
   const played = $derived(game.lastPlayed ? `Played ${fmtAgo(game.lastPlayed * 1000)}` : 'Ready to play');
   const sub = $derived(game.running ? 'Running now' : showFortnight && game.playtime2wkMin > 0 ? fmtFortnight(game.playtime2wkMin) : game.installed ? played : size ? `Not installed · ${size}` : 'Not installed');
   const upd = $derived(updateLabel(game));
-  const label = $derived(
-    (game.installed ? (game.running ? `${game.name}, running on the host` : `${game.name}, ${played.toLowerCase()}`) : `${game.name}, not installed${size ? `, ${size}` : ''}`) +
-      (upd ? `, ${upd.toLowerCase()}` : '') +
-      (game.updated ? ', updated since you played' : '') +
-      (saved ? `, saved quality ${prefsChip(saved)}` : '') +
-      (game.achTotal ? `, ${game.achUnlocked ?? 0} of ${game.achTotal} achievements` : '') +
-      (all.length ? `, tags: ${tagNames}` : '') +
-      (hasNote ? ', note' : ''),
+  // A card is called by what it shows, its name and the line below it, then this for a screen reader.
+  const more = $derived(
+    [
+      upd?.toLowerCase(),
+      game.updated && 'updated since you played',
+      saved && `saved quality ${prefsChip(saved)}`,
+      game.achTotal && `${game.achUnlocked ?? 0} of ${game.achTotal} achievements`,
+      all.length && `tags: ${tagNames}`,
+      hasNote && 'note',
+    ]
+      .filter(Boolean)
+      .join(', '),
   );
 </script>
 
 <div class="wrap" class:running={game.running} data-gid={gameKey(game)}>
   <!-- opens the detail panel (GameDetail); Play and Install live there -->
-  <button class="g" class:off={!game.installed} aria-haspopup="dialog" onclick={() => onpick(game)} aria-label={label}>
+  <button class="g" class:off={!game.installed} aria-haspopup="dialog" onclick={() => onpick(game)}>
     <Cover {game}>
       <!-- only what stands out: installed is the normal case and says nothing -->
       {#if game.running || !game.installed}<span class="badge" class:off={!game.installed} class:run={game.running}><i></i>{badgeLabel(game)}</span>{/if}
@@ -45,7 +49,7 @@
           {#if upd}<span class="uchip need" aria-hidden="true">{upd}</span>{/if}
           {#if game.updated}<span class="uchip" aria-hidden="true">Updated</span>{/if}
           {#if all.length || hasNote}
-            <!-- in the card's aria-label already; title for the mouse -->
+            <!-- in the card's hidden text already; title for the mouse -->
             <span class="tchip" aria-hidden="true" title={[tagNames, hasNote && 'Has a note'].filter(Boolean).join(' · ')}>
               {#each all.slice(0, 3) as t (t.id)}<TagChip color={t.color} symbol={t.symbol} bare size={12} />{/each}
               {#if all.length > 3}<span>+{all.length - 3}</span>{/if}
@@ -59,6 +63,7 @@
     </Cover>
     <span class="name">{game.name}</span>
     <span class="sub">{sub}</span>
+    {#if more}<span class="vh">{more}</span>{/if}
     {#if game.achTotal}<span class="ach" aria-hidden="true"><i style="width:{((game.achUnlocked ?? 0) / game.achTotal) * 100}%"></i></span>{/if}
   </button>
   {#if game.running}
@@ -76,6 +81,7 @@
   .g { display: block; width: 100%; text-align: left; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 16px; scroll-margin-block: 80px 120px; /* clear of the dock and of the edge when focus scrolls here */ }
   .name { display: block; margin-top: 8px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ach { display: block; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--line); overflow: hidden; }
   .ach i { display: block; height: 100%; background: var(--accent); }
   .badge { position: absolute; left: 10px; top: 10px; z-index: 2; font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: #0009; backdrop-filter: blur(6px); display: flex; gap: 6px; align-items: center; }

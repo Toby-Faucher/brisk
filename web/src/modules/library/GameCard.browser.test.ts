@@ -14,7 +14,7 @@ describe('GameCard', () => {
   it('clicking a not-installed card calls onpick and never installs', async () => {
     const onpick = vi.fn();
     await render(GameCard, { props: { game, onpick } });
-    const card = page.getByRole('button', { name: /^Portal, not installed/ });
+    const card = page.getByRole('button', { name: /^Portal Not installed/ });
     await expect.element(card).toHaveAttribute('aria-haspopup', 'dialog');
     await userEvent.click(card);
     expect(onpick).toHaveBeenCalledExactlyOnceWith(game);
@@ -27,7 +27,7 @@ describe('GameCard', () => {
     vi.mocked(navigate).mockClear();
     await render(GameCard, { props: { game: g, onpick } });
     await expect.element(page.getByText('Details')).toBeInTheDocument();
-    await userEvent.click(page.getByRole('button', { name: /^Portal, ready to play/ }));
+    await userEvent.click(page.getByRole('button', { name: /^Portal Ready to play/ }));
     expect(onpick).toHaveBeenCalledExactlyOnceWith(g);
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -61,7 +61,7 @@ describe('GameCard', () => {
     const card = page.getByRole('button', { name: /updated since you played/ });
     await expect.element(card).toBeInTheDocument();
     expect(card.element().textContent).toContain('Updated');
-    const label = card.element().getAttribute('aria-label')!;
+    const label = card.element().querySelector('.vh')!.textContent!;
     expect(label.match(/updated/gi)).toHaveLength(1);
     expect(label).not.toMatch(/tags:.*Updated/);
     expect(document.querySelector('.tchip')?.querySelectorAll('.tc').length ?? 0).toBe(1); // Backlog only
@@ -87,7 +87,7 @@ describe('GameCard', () => {
     });
     await render(GameCard, { props: { game, onpick: vi.fn() } });
     await expect
-      .element(page.getByRole('button', { name: /, tags: Co-op night, Rainy day, Short, Cozy, Backlog, note$/ }))
+      .element(page.getByRole('button', { name: / tags: Co-op night, Rainy day, Short, Cozy, Backlog, note$/ }))
       .toBeInTheDocument();
     const chip = document.querySelector('.tchip')!;
     expect(chip.getAttribute('aria-hidden')).toBe('true');
@@ -102,7 +102,7 @@ describe('GameCard lift', () => {
   // The harness runs with reduced motion, so the lift itself is off here (and must stay off for Quit too).
   it('Quit sits inside the element that lifts, which is off under reduced motion', async () => {
     await render(GameCard, { props: { game: { ...game, installed: true, running: true }, onpick: vi.fn() } });
-    const card = page.getByRole('button', { name: /^Portal, running/ }).element() as HTMLElement;
+    const card = page.getByRole('button', { name: /^Portal Running now/ }).element() as HTMLElement;
     const quit = page.getByRole('button', { name: 'Quit Portal' }).element() as HTMLElement;
     const wrap = quit.closest('.wrap') as HTMLElement;
     expect(wrap.contains(card)).toBe(true);

@@ -421,7 +421,8 @@
   .alist { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
   .alist li { display: flex; gap: 10px; align-items: center; }
   .alist.saves { grid-template-columns: 1fr; }
-  .alist li.locked { opacity: .6; }
+  .alist li.locked :is(img, .ph) { opacity: .4; filter: grayscale(1); }
+  .alist li.locked b { color: var(--muted); font-weight: 500; }
   .alist img, .alist .ph { width: 40px; height: 40px; flex: none; border-radius: 6px; background: var(--panel); }
   .alist span:not(.ph) { display: grid; min-width: 0; }
   .alist small { color: var(--muted); }

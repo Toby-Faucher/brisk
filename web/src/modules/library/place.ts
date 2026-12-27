@@ -1,4 +1,4 @@
-// Where you were in the Library when you left it: filters, search, sort, the scroll place, each shelf's own place and the
+// Where you were in the Library when you left it: filters, system, search, sort, the scroll place, each shelf's own place and the
 // card you had. Kept in memory (the router keeps this module across pages); a reload starts fresh.
 import type { Filter, Sort } from './library';
 
@@ -9,6 +9,7 @@ export type Place = {
   f: Filter;
   sort: Sort;
   tag: string | null;
+  system: string | null;
   y: number;
   shelves: Record<string, ShelfPlace>;
   /** The focused card (its data-gid) and the shelf it was in. */

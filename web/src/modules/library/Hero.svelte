@@ -48,7 +48,8 @@
 
 <style>
   .hero { border-radius: 24px; padding: 22px; display: flex; gap: 22px; align-items: center; min-height: 200px; position: relative; overflow: hidden; border: 1px solid var(--line); }
-  .art { position: absolute; inset: 0; background-size: cover; background-position: center top; opacity: 0; transition: opacity .3s var(--ease); mask-image: linear-gradient(90deg, transparent 20%, #000); pointer-events: none; }
+  /* on a wide screen the art stays at the right: stretched, it would blur and show only its top strip */
+  .art { position: absolute; inset: 0 0 0 auto; width: min(100%, 1400px); background-size: cover; background-position: center top; opacity: 0; transition: opacity .3s var(--ease); mask-image: linear-gradient(90deg, transparent 20%, #000); pointer-events: none; }
   .art.in { opacity: .5; }
   /* the logo takes the title's place when it arrives: its height is kept from the start, so the buttons stay put */
   .name.tall { height: 96px; display: flex; flex-direction: column; justify-content: center; }

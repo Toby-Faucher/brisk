@@ -67,7 +67,7 @@ describe('Library', () => {
   it('arrow keys walk the cards, and leave the search box alone except down', async () => {
     await render(Library);
     await expect.element(page.getByRole('button', { name: /^Alpha/ }).first()).toBeInTheDocument();
-    const focus = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
+    const focus = () => document.activeElement?.querySelector('.name')?.textContent ?? document.activeElement?.getAttribute('aria-label');
     await userEvent.keyboard('{ArrowDown}');
     expect(focus()).toBe('Alpha');
     await userEvent.keyboard('{ArrowRight}');
@@ -233,6 +233,115 @@ describe('Library, coming back', () => {
 
     await render(Library);
     await expect.element(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('');
+  });
+});
+
+describe('Library, by system', () => {
+  const emu = (appid: number, name: string, emulator: string, system: string, o: Partial<Game> = {}) =>
+    g(appid, name, { source: 'emu', emulator, system, ...o });
+  const mixed = [
+    ...list,
+    emu(11, 'Kart', 'dolphin', 'wii', { coop: true }),
+    emu(12, 'Racer', 'melonds', 'nds'),
+    emu(13, 'Quest', 'new', 'ps2'),
+  ];
+  const use = (l: Game[]) => {
+    games.set({ games: l, ownedAvailable: true });
+    vi.spyOn(api, 'games').mockResolvedValue({ games: l, ownedAvailable: true });
+  };
+  const chips = () => [...document.querySelectorAll('[aria-label="Filter by system"] button')].map((b) => b.textContent);
+  const chip = (name: string) => page.getByRole('group', { name: 'Filter by system' }).getByRole('button', { name, exact: true });
+  const names = () => [...new Set([...document.querySelectorAll('.shelf .g > .name')].map((e) => e.textContent))].sort();
+
+  it('is not there with one system', async () => {
+    await render(Library);
+    await expect.element(page.getByRole('button', { name: /^Alpha/ }).first()).toBeInTheDocument();
+    expect(chips()).toEqual([]);
+  });
+
+  it('lists the systems of the games, filters by one, and a second press shows all again', async () => {
+    use(mixed);
+    await render(Library);
+    await expect.poll(chips).toEqual(['Steam', 'DS', 'PS2', 'Wii']);
+    await userEvent.click(chip('PS2'));
+    await expect.element(chip('PS2')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(names).toEqual(['Quest']);
+    await userEvent.click(chip('PS2'));
+    await expect.poll(names).toEqual(['Alpha', 'Bravo', 'Charlie', 'Kart', 'Quest', 'Racer']);
+  });
+
+  it('works together with the other filters, a tag and the search; Clear drops it too', async () => {
+    use(mixed);
+    await render(Library);
+    await userEvent.click(chip('Steam'));
+    await userEvent.click(page.getByRole('button', { name: 'Installed', exact: true }));
+    await expect.poll(names).toEqual(['Alpha', 'Bravo']);
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'bra');
+    await expect.poll(names).toEqual(['Bravo']);
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), '');
+    await userEvent.click(page.getByRole('button', { name: 'All', exact: true }));
+    await userEvent.click(page.getByRole('button', { name: /^Co-op 2$/ }));
+    await expect.poll(names).toEqual(['Charlie']);
+    await userEvent.click(chip('DS'));
+    await userEvent.click(page.getByRole('button', { name: 'Clear search and filter' }));
+    await expect.poll(() => names().length).toBe(6);
+    await expect.element(chip('DS')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('is remembered across another page, and lets go when the system is gone', async () => {
+    use(mixed);
+    const first = await render(Library);
+    await userEvent.click(chip('Wii'));
+    const leave = new Event('astro:before-swap');
+    document.dispatchEvent(Object.assign(leave, { to: new URL('/settings', location.href) }));
+    first.unmount();
+    const second = await render(Library);
+    await expect.element(chip('Wii')).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(names).toEqual(['Kart']);
+    use(mixed.filter((x) => x.appid !== 11));
+    await expect.poll(names).toEqual(['Alpha', 'Bravo', 'Charlie', 'Quest', 'Racer']);
+    document.dispatchEvent(Object.assign(new Event('astro:before-swap'), { to: new URL(location.href) })); // start fresh next time
+    second.unmount();
+  });
+});
+
+describe('Library on a wide screen', () => {
+  it('arrow keys and a controller walk a 2560 px shelf to its last card and down to the next one', async () => {
+    await page.viewport(2560, 1440);
+    const many = Array.from({ length: 80 }, (_, i) => g(200 + i, `Game ${i}`, { installed: i < 40, playtimeMin: 1000 - i }));
+    games.set({ games: many, ownedAvailable: true });
+    vi.spyOn(api, 'games').mockResolvedValue({ games: many, ownedAvailable: true });
+    const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
+    vi.spyOn(navigator, 'getGamepads').mockReturnValue([
+      { connected: true, mapping: 'standard', buttons, axes: [0, 0] } as unknown as Gamepad,
+    ]);
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    try {
+      await render(Library);
+      const focus = () => document.activeElement?.querySelector('.name')?.textContent ?? document.activeElement?.getAttribute('aria-label');
+      await expect.poll(() => document.querySelectorAll('[data-shelf="Installed"] .g').length).toBeGreaterThan(15);
+      const press = async (i: number, done: () => void) => {
+        buttons[i].pressed = true;
+        await expect.poll(focus).toBeDefined();
+        await done();
+        buttons[i].pressed = false;
+        await new Promise((r) => setTimeout(r, 80));
+      };
+      await userEvent.keyboard('{ArrowDown}');
+      expect(focus()).toBe('Game 0');
+      for (let i = 1; i < 40; i++) {
+        await userEvent.keyboard('{ArrowRight}');
+        await expect.poll(focus).toBe(`Game ${i}`);
+        await new Promise(requestAnimationFrame); // the shelf scrolls and mounts the next cards
+      }
+      await press(14, () => expect.poll(focus).toBe('Game 38'));
+      await press(13, () => expect.poll(focus).toMatch(/^Game [4-7]\d$/)); // straight down: a card of Not installed
+      const { left, right } = document.activeElement!.getBoundingClientRect();
+      expect(left).toBeGreaterThan(1280); // the one below, not the shelf's first
+      expect(right).toBeLessThanOrEqual(2560);
+    } finally {
+      await page.viewport(1280, 800);
+    }
   });
 });
 

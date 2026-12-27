@@ -170,7 +170,7 @@ try {
   // WebTransport will fail). The mock answers the Store with 403, so the panel shows "No store details".
   await page.goto(new URL('/library', pageUrl).href);
   await page
-    .getByRole('button', { name: /^Portal 2, / })
+    .getByRole('button', { name: /^Portal 2 / })
     .first()
     .click();
   const panel = page.getByRole('dialog', { name: 'Portal 2' });

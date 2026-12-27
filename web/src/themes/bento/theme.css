@@ -119,6 +119,13 @@
   margin: 0 auto;
   padding: 28px 22px 130px;
 }
+/* pages of covers use a wide screen: more covers, the same size, with a side margin that grows from 22px to 80px */
+@media (min-width: 1361px) {
+  :root[data-ui='bento'] main:has([data-wide]) {
+    max-width: 2560px;
+    padding-inline: min(22px + (100vw - 1360px) * 0.05, 80px);
+  }
+}
 
 /* ---------- the dock: icon pills, a label grows out of the hovered or current one ---------- */
 :root[data-ui='bento'] .side {
