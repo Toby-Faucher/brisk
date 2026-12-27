@@ -233,6 +233,9 @@ struct Outcome {
     cut_mbps: f64,
     /// Lowest step reached.
     low: u8,
+    /// Smallest frame shown, against the average one at the full bitrate. The encoder's own spread
+    /// ends at 0.8, so less means it took a lower bitrate.
+    smallest: f64,
 }
 
 async fn run(c: Case) -> Outcome {
@@ -285,6 +288,7 @@ async fn run(c: Case) -> Outcome {
         climb_s: None,
         cut_mbps: 0.0,
         low: 0,
+        smallest: 0.0,
     };
     let gap = |a: Instant, b: Instant| b.saturating_duration_since(a).as_millis() as u64;
     for (p, (from, to)) in [(t0, t1), (t1, t2), (t2, t3)].into_iter().enumerate() {
@@ -311,6 +315,8 @@ async fn run(c: Case) -> Outcome {
     o.cut_mbps = bytes as f64 * 8.0 / (t2 - last).as_secs_f64() / 1e6;
     let rung = |f: &(Instant, u32, usize, u8)| ((f.3 >> 1) & 15).saturating_sub(1);
     o.low = seen.shown.iter().map(rung).max().unwrap_or(0);
+    let least = seen.shown.iter().map(|f| f.2 - HEADER_LEN).min();
+    o.smallest = least.unwrap_or(0) as f64 / (c.kbps * 1000 / 8 / 60) as f64;
     // Every step change, from the headers (what the page can show).
     let mut steps = vec![];
     for f in seen.shown.iter().filter(|f| f.0 >= t0) {
@@ -374,10 +380,15 @@ async fn short() {
         ..c
     };
     let (a, b) = tokio::join!(run(c), run(fixed));
-    // Loose on purpose: a busy machine must not fail this.
+    // No speeds here: a machine short of CPU is a slow link too, and must not fail this.
     assert!(a.low >= 1, "the cut lowered the bitrate");
     assert_eq!(b.low, 0, "without the Sunshine patch it stays");
-    assert!(a.cut_mbps > 2.0);
+    assert!(a.smallest < 0.75, "the encoder followed: {}", a.smallest);
+    assert!(
+        b.smallest > 0.75,
+        "the encoder was left alone: {}",
+        b.smallest
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 6)]
