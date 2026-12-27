@@ -68,7 +68,7 @@ It exists because the existing web clients felt laggy and clunky. Brisk aims at 
 
 - **Rust** through rustup. `rust-toolchain.toml` pins the version, so rustup installs the right one on the first `cargo` call.
 - **Node 26** and npm for the web UI in `web/`.
-- **Sunshine with the tap patch** on the host. `scripts/sunshine-brisk.sh build` clones, patches and builds it; see [`patches/sunshine/`](patches/sunshine/README.md).
+- **Sunshine with the brisk patches** on the host. `scripts/sunshine-brisk.sh build` clones, patches and builds it; see [`patches/sunshine/`](patches/sunshine/README.md).
 - **Tailscale** on the host and the laptop. The bridge listens on the host's tailnet address.
 
 ## Run locally
@@ -95,4 +95,4 @@ How it is built and checked: [`docs/dev.md`](docs/dev.md). Hosting it for real, 
 
 Brisk is a personal project, built around one setup: a Sunshine host, Chrome clients and a Tailscale network. Safari, mobile, non-Sunshine hosts and public internet exposure are out of scope for now, and Firefox is best effort (see Status).
 
-Licensed under the [MIT License](LICENSE). The Sunshine tap patch in `patches/sunshine/` is a derivative of Sunshine and is under Sunshine's GPL-3.0 license.
+Licensed under the [MIT License](LICENSE). The Sunshine patches in `patches/sunshine/` are derivatives of Sunshine and are under Sunshine's GPL-3.0 license.

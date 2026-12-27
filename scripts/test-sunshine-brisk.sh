@@ -11,7 +11,8 @@ stub sudoq; stub getcap; stub_cap; stub_serverinfo
 # shellcheck disable=SC2016 # expanded by the stubs
 {
   # git: `describe` reports the checkout's tag ($GIT_TAG, default the pinned one)
-  stub git 'case "$*" in *describe*) echo "${GIT_TAG:-v2026.914.233613}" ;; esac; exit 0'
+  # `apply --reverse --check` says every patch is in, or with $APPLIED only the one of that number
+  stub git 'case "$*" in *describe*) echo "${GIT_TAG:-v2026.914.233613}" ;; *--reverse*"${APPLIED:-}"*) ;; *--reverse*) exit 1 ;; esac; exit 0'
   # systemctl: `show` reports $EXEC (a path) as the running ExecStart
   stub systemctl '[ "$2" = is-active ] && [ -n "${INACTIVE:-}" ] && exit 1
 [ "$2" = show ] && echo "ExecStart={ path=${EXEC:-/usr/bin/sunshine} ; }"
@@ -55,6 +56,14 @@ printf x > "$t/d/brisk.conf"; : > "$L"; EXEC=$B INACTIVE=1 "$s" enable >/dev/nul
 # build: every cmake step goes through the capped scope, jobs <= 6, default 3
 : > "$L"; "$s" build >/dev/null 2>&1 || fail "build failed"
 for step in "cmake -S $t/src" "cmake --build $t/src/build -j3" "cmake --install $t/src/build"; do chk "$CAP $step" "$L"; done
+# every patch in patches/sunshine is looked at, in order; one that is already in is left alone, SB_PATCH picks one
+chk "apply --reverse --check $(cd "$here/.." && pwd)/patches/sunshine/0001-brisk-tap.patch" "$L"
+chk "apply --reverse --check $(cd "$here/.." && pwd)/patches/sunshine/0002-no-key-repeat-thread.patch" "$L"
+no "apply [^-]" "$L"
+: > "$L"; APPLIED=0001 "$s" build >/dev/null 2>&1 || fail "build with one patch missing failed"
+no "apply [^-].*0001" "$L"; grep -q "apply [^-].*0002-no-key-repeat-thread.patch" "$L" || fail "the missing patch was not applied"
+: > "$L"; SB_PATCH=$t/one.patch "$s" build >/dev/null 2>&1 || fail "SB_PATCH build failed"
+chk "$t/one.patch" "$L"; no "0002-no-key" "$L"
 SB_JOBS=6 "$s" build >/dev/null 2>&1 || fail "-j6 should be allowed"
 # refusals: systemd-run failing, unenforced cap, bad jobs, brisk binary running
 : > "$L"; rm -f "$t/cmake.marker"; SR_FAIL=1 "$s" build >/dev/null 2>&1 && fail "build must refuse when systemd-run fails"

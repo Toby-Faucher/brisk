@@ -206,7 +206,11 @@ Page (`web/src/lib/input.ts`):
   `pointerlockchange`, which is why the flag is set on the click).
 - While any key or button is held, a heartbeat frame goes out every 250 ms (`HEARTBEAT_MS`); the
   interval runs exactly while something is held and stops with the last release or a release-all.
-- Everything held is released (key-ups and button-ups) on window `blur`, `visibilitychange` to
+- A stuck key, whose fault: a fresh press (not an auto-repeat) of a key the page still counts as down means
+  Chrome never gave its key-up. The page counts it (`stats.missedUps`) and writes one console line with that
+  key's code and how long it was down. If a key sticks in a game and tapping it frees it with no such line in the
+  console, the page did send the key-up and the host kept the key (`patches/sunshine/README.md`, patch 0002).
+- Everything held is released (key-ups and button-ups) on window `blur`, canvas `blur` without Pointer Lock, `visibilitychange` to
   hidden, `pagehide`, Pointer Lock loss, and transport close.
 
 Bridge (`crates/brisk-bridge/src/input.rs`):

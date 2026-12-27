@@ -1,0 +1,14 @@
+diff --git a/src/platform/virtualhid_input.cpp b/src/platform/virtualhid_input.cpp
+index 362f50a..c89e83a 100644
+--- a/src/platform/virtualhid_input.cpp
++++ b/src/platform/virtualhid_input.cpp
+@@ -466,6 +466,9 @@ namespace platf::virtualhid {
+     lvh::CreateKeyboardOptions options;
+     options.profile = lvh::profiles::keyboard();
+     options.stable_id = "sunshine-keyboard";
++    // brisk: no repeat thread. On Linux it re-sends "down" for keys it saw held, and can do so just after a
++    // key's release: the key then stays down (libvirtualhid issue 197). The kernel drops every other repeat.
++    options.auto_repeat_interval_ms = 0;
+     auto created = runtime->create_keyboard(options);
+     if (created) {
+       keyboard = std::move(created.keyboard);

@@ -260,7 +260,7 @@ describe('attach', () => {
     let end!: () => void;
     attach(s, e, new Promise<void>((r) => (end = r)));
     const signals = adds.flatMap((a) => a.mock.calls.map((c) => (c[2] as AddEventListenerOptions).signal));
-    expect(signals.length).toBe(12);
+    expect(signals.length).toBe(13);
     expect(signals.every((x) => x && !x.aborted)).toBe(true);
     end();
     await Promise.resolve();
@@ -416,6 +416,53 @@ describe('attach', () => {
     x.out.length = 0;
     x.win.dispatchEvent(ev('keydown', { code: 'KeyB' }));
     expect(x.out).toEqual([]);
+  });
+
+  it('releases a held key when the canvas loses focus without the mouse lock (the bar, the menu)', () => {
+    const { canvas, doc, win, out } = setup();
+    canvas.focus(); // keyboard-only capture: Chrome refused the lock
+    win.dispatchEvent(ev('keydown', { code: 'KeyW' }));
+    doc.activeElement = null; // a click on a button of the page
+    canvas.dispatchEvent(ev('blur'));
+    win.dispatchEvent(ev('keyup', { code: 'KeyW' })); // not captured any more
+    vi.advanceTimersByTime(HEARTBEAT_MS * 8);
+    expect(out).toEqual([[...keyFrame(0x57, true, 0)], [...keyFrame(0x57, false, 0)]]); // and no heartbeat
+  });
+
+  it('keeps a held key when the canvas loses focus while the mouse is locked', () => {
+    const { canvas, doc, win, lock, out } = setup();
+    lock();
+    win.dispatchEvent(ev('keydown', { code: 'KeyW' }));
+    doc.activeElement = null;
+    canvas.dispatchEvent(ev('blur'));
+    expect(out).toEqual([[...keyFrame(0x57, true, 0)]]);
+    win.dispatchEvent(ev('keyup', { code: 'KeyW' })); // still captured: the key-up arrives
+    expect(out.at(-1)).toEqual([...keyFrame(0x57, false, 0)]);
+  });
+
+  it('a long hold stays down for minutes', () => {
+    const { win, lock, out } = setup();
+    lock();
+    win.dispatchEvent(ev('keydown', { code: 'KeyW', repeat: false }));
+    for (let i = 0; i < 600; i++) {
+      win.dispatchEvent(ev('keydown', { code: 'KeyW', repeat: true }));
+      vi.advanceTimersByTime(500);
+    }
+    expect(out.filter((f) => f[1] === KIND_KEY)).toEqual([[...keyFrame(0x57, true, 0)]]);
+  });
+
+  it('reports a key whose key-up never came when it is pressed again, by code only', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { s, win, lock } = setup();
+    lock();
+    win.dispatchEvent(ev('keydown', { code: 'KeyW', repeat: false }));
+    vi.advanceTimersByTime(3000);
+    win.dispatchEvent(ev('keydown', { code: 'KeyW', repeat: true })); // an ordinary repeat
+    expect(warn).not.toHaveBeenCalled();
+    win.dispatchEvent(ev('keydown', { code: 'KeyW', repeat: false })); // the tap that frees it
+    expect(s.stats.missedUps).toBe(1);
+    expect(warn.mock.calls).toEqual([['input: KeyW was pressed again with no key-up seen (down for 3.0 s)']]);
+    warn.mockRestore();
   });
 
   it('releases everything when the transport closes', async () => {
