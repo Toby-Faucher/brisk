@@ -438,6 +438,10 @@ All need the usual auth. The games, info, achievements and news routes also take
 - Coming back (`place.ts`): on `astro:before-swap` the Library saves its filter, system, search, sort, tag, scroll place, each shelf's place and
   the card that had focus, in memory. The next visit starts there without the entrance, unless `?tag=` asks for another tag.
   Clicking Library while in the Library starts over. The visit also reads the list again when it is over 2 s old.
+- No artwork, or artwork that does not load: a title card (`Cover.svelte`), the game's name on a dark card with its system above it. The
+  same for Steam and emulator games. A cover under 80 px wide shows the first letter instead.
+- The Installed shelf in the default order: the running game, then last played, then games never played. A search and the other
+  sorts keep their own order.
 - System chips (Steam, Wii, DS, PS3...): made from the games in the list (`systemsIn` in `library.ts`), so a new system gets a chip with no
   page change. Its name is its id in capitals unless `SYSTEM_NAMES` has a better one. One at a time, on top of the other filters;
   not shown when every game is on the same system.

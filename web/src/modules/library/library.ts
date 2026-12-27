@@ -106,12 +106,15 @@ export function searchGames(games: Game[], q: string): Game[] {
   return ranked.sort((a, b) => a[0] - b[0] || b[1].playtimeMin - a[1].playtimeMin).map((r) => r[1]);
 }
 
-/** Splits keeping input order, a running game first; the hero is the same game Home's Resume card offers. */
-export function shelves(games: Game[]): { installed: Game[]; notInstalled: Game[]; fortnight: Game[]; hero: Game | null } {
+/** Splits keeping input order, a running game first; the hero is the same game Home's Resume card offers. `recent`: the
+ *  Installed shelf goes by last played instead, games that were never played after those. */
+export function shelves(games: Game[], recent = false): { installed: Game[]; notInstalled: Game[]; fortnight: Game[]; hero: Game | null } {
   const runningFirst = (a: Game, b: Game) => Number(b.running) - Number(a.running);
   const fortnight = games.filter((g) => g.playtime2wkMin > 0).sort((a, b) => runningFirst(a, b) || b.playtime2wkMin - a.playtime2wkMin);
   return {
-    installed: games.filter((g) => g.installed).sort(runningFirst),
+    installed: games
+      .filter((g) => g.installed)
+      .sort((a, b) => runningFirst(a, b) || (recent ? (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) : 0)),
     notInstalled: games.filter((g) => !g.installed),
     fortnight,
     hero: pickResume(games),

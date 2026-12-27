@@ -151,6 +151,27 @@ describe('Library', () => {
     expect(order).toEqual(['Played this fortnight', 'Installed', 'Almost done', 'Backlog', 'Not installed']);
   });
 
+  it('Installed goes by last played, never played after that; a search and a picked sort keep their own order', async () => {
+    const four = [
+      g(7, 'Most', { playtimeMin: 900, lastPlayed: 100 }),
+      g(8, 'Never', { playtimeMin: 0 }),
+      g(9, 'Latest', { playtimeMin: 10, lastPlayed: 300 }),
+      g(10, 'On now', { playtimeMin: 5, lastPlayed: 200, running: true }),
+    ];
+    games.set({ games: four, ownedAvailable: true });
+    vi.spyOn(api, 'games').mockResolvedValue({ games: four, ownedAvailable: true });
+    await render(Library);
+    const names = () => [...document.querySelectorAll('[data-shelf="Installed"] .g > .name')].map((e) => e.textContent);
+    await expect.poll(names).toEqual(['On now', 'Latest', 'Most', 'Never']);
+    await userEvent.click(page.getByRole('combobox', { name: 'Sort games' }));
+    await userEvent.click(page.getByRole('option', { name: 'Most played' }));
+    await expect.poll(names).toEqual(['On now', 'Most', 'Latest', 'Never']);
+    await userEvent.click(page.getByRole('combobox', { name: 'Sort games' }));
+    await userEvent.click(page.getByRole('option', { name: 'Default order' }));
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'e'); // Never, Latest
+    await expect.poll(names).toEqual(['Latest', 'Never']);
+  });
+
   it('the sort dropdown reorders the shelves', async () => {
     const two = [g(7, 'Zed', { playtimeMin: 900 }), g(8, 'Able', { playtimeMin: 800 })];
     games.set({ games: two, ownedAvailable: true });

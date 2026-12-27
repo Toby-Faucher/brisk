@@ -49,7 +49,7 @@
   const sysF = $derived(systems.length > 1 && systems.some((x) => x.id === sysPick) ? sysPick : null);
 
   const shown = $derived(sortGames(searchGames(filterByTag(filterBySystem(filterGames($games?.games ?? [], f), sysF), $notes, tagF), q), sort));
-  const s = $derived(shelves(shown));
+  const s = $derived(shelves(shown, sort === 'default' && !q.trim())); // a search or a picked sort keeps its own order;
   const bare = $derived(!q.trim() && f === 'all' && !tagF && !sysF);
   const backlogShelf = $derived(bare ? backlog(shown) : []);
   const almostShelf = $derived(bare ? almostDone(shown) : []);
