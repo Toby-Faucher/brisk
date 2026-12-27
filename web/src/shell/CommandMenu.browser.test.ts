@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { navigate } from 'astro:transitions/client';
@@ -28,6 +28,16 @@ describe('CommandMenu', () => {
     await userEvent.keyboard('libr');
     await expect.element(page.getByRole('option', { name: /Library/ })).toBeInTheDocument();
     await expect.element(page.getByRole('option', { name: /Settings/ })).not.toBeInTheDocument();
+  });
+
+  it('keys typed before the next frame still reach the search box', async () => {
+    await setup();
+    const frame = window.requestAnimationFrame.bind(window);
+    // a busy page: the next frame only comes after everything has been typed
+    const late = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => window.setTimeout(() => frame(cb), 1000));
+    onTestFinished(() => late.mockRestore());
+    await userEvent.keyboard('{Control>}k{/Control}libr{Enter}');
+    expect(navigate).toHaveBeenCalledWith('/library');
   });
 
   it('Enter runs the highlighted item (navigates) and closes', async () => {
