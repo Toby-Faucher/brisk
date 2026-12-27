@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import type { Preset } from './api';
 import { safeGet, safeSet } from './storage';
+import { DEFAULT_ACTIONS, readActions, type ExtraActions } from '../lib/padextras';
 import { DEFAULT_MODE, DEFAULT_UI, isMode, isUiTheme, type Mode, type UiTheme } from '../themes/registry';
 
 export type Accent = 'mint' | 'indigo' | 'pink' | 'orange' | 'lime' | 'sky';
@@ -18,7 +19,8 @@ export const REPLAY_SECONDS = [0, 15, 30, 60] as const;
 export type ReplaySeconds = (typeof REPLAY_SECONDS)[number];
 /** `clipboardSync`: the Stream page syncs the clipboard with the host both ways. `replaySeconds`: Save replay keeps this much.
  *  `keepAwake`: the Stream page holds a screen wake lock while live.
- *  `matchDisplay`: named presets stream at this display's size (bitrate scaled), not 1080p; a game's custom quality still wins. */
+ *  `matchDisplay`: named presets stream at this display's size (bitrate scaled), not 1080p; a game's custom quality still wins.
+ *  `padExtras`: read the 8BitDo Ultimate 2's extra buttons and battery (lib/padextras.ts); `padActions`: what each button does. */
 export type Settings = {
   accent: Accent;
   ui: UiTheme;
@@ -30,6 +32,8 @@ export type Settings = {
   replaySeconds: ReplaySeconds;
   keepAwake: boolean;
   matchDisplay: boolean;
+  padExtras: boolean;
+  padActions: ExtraActions;
 };
 
 export const SETTINGS_KEY = 'brisk.settings';
@@ -44,6 +48,8 @@ export const DEFAULTS: Settings = {
   replaySeconds: 0,
   keepAwake: true,
   matchDisplay: true,
+  padExtras: false,
+  padActions: DEFAULT_ACTIONS,
 };
 
 function read(): Settings {
@@ -54,6 +60,8 @@ function read(): Settings {
     if (!isMode(v.mode)) v.mode = DEFAULTS.mode;
     if (!REPLAY_SECONDS.includes(v.replaySeconds)) v.replaySeconds = DEFAULTS.replaySeconds;
     if (typeof v.matchDisplay !== 'boolean') v.matchDisplay = DEFAULTS.matchDisplay;
+    if (typeof v.padExtras !== 'boolean') v.padExtras = DEFAULTS.padExtras;
+    v.padActions = readActions(v.padActions);
     return v;
   } catch {
     return { ...DEFAULTS }; // bad JSON

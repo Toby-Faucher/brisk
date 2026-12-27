@@ -5,9 +5,12 @@
   import Card from '../../ui/Card.svelte';
   import Dropdown from '../../ui/Dropdown.svelte';
   import { countUp, popIn } from '../../ui/motion';
+  import { EXTRAS } from '../../lib/pad8bitdo';
+  import { padExtras } from '../../lib/padextras';
   import PadDiagram from './PadDiagram.svelte';
+  import PadExtras from './PadExtras.svelte';
   import {
-    DEFAULT_DEADZONE, DriftCheck, PollRate, RangeTest, Trail, mappingRows, padChoices, padView, type DriftResult, type PadView, type StickDrift,
+    DEFAULT_DEADZONE, DriftCheck, PollRate, RangeTest, Trail, mappingRows, morePressed, padChoices, padView, type DriftResult, type PadView, type StickDrift,
   } from './controllertest';
 
   const ROWS = mappingRows();
@@ -29,6 +32,8 @@
   let rangeL = $state('');
   let rangeR = $state('');
   let rumbleOk = $state(false);
+  let unknown = $state(''); // buttons past the standard ones that are down: none known on this pad, so it is worth seeing
+  const extras = padExtras.state;
   let drift = $state<{ phase: 'idle' | 'running' | 'moved' | 'done'; pct: number; res?: Extract<DriftResult, { state: 'done' }> }>({ phase: 'idle', pct: 0 });
 
   const rate = new PollRate();
@@ -64,11 +69,13 @@
     const g = all.find((p) => p?.connected && p.index === sel);
     if (!g) {
       view = padView(noPad, dz / 100);
+      unknown = '';
       rumbleOk = false;
       return;
     }
     rumbleOk = !!g.vibrationActuator;
     const v = (view = padView(g, dz / 100));
+    unknown = morePressed(g).join(', ');
     tl.add(v.left.x, v.left.y, now);
     tr.add(v.right.x, v.right.y, now);
     trailL = trailPts(tl);
@@ -174,7 +181,7 @@
           <Dropdown value={String(sel)} options={choices.map((c): [string, string] => [String(c.index), `${c.index}: ${padName(c.id)}`])} label="Controller" onchange={(v) => (sel = Number(v))} />
         </div>
         {#each choices.filter((c) => c.index === sel) as c (c.index)}
-          <p class="mono small">{c.id}<br />{c.detail}</p>
+          <p class="mono small">{c.id}<br />{c.detail}{unknown ? `, down past the standard ones: ${unknown}` : ''}</p>
         {/each}
       {/if}
       <p class="small"><span class="lab">Poll rate</span> <span class="mono">{polling ? `${hz} Hz` : 'paused'}</span>
@@ -183,7 +190,7 @@
 
     <!-- 2. diagram + sticks -->
     <div class="live">
-      <PadDiagram {view} dz={dz / 100} trails={[trailL, trailR]} />
+      <PadDiagram {view} dz={dz / 100} trails={[trailL, trailR]} extra={$extras.link === 'live' ? EXTRAS.filter((_, i) => $extras.held & (1 << i)).map((e) => `pad-${e.toLowerCase()}`) : null} />
 
       <div class="sticks">
         {#each [['Left stick', view.left, tl, trailL, rangeL], ['Right stick', view.right, tr, trailR, rangeR]] as [name, s, , trail, gate] (name)}
@@ -211,6 +218,8 @@
     <label class="opt"><span class="lab">Deadzone ring (display only)</span>
       <span class="sl"><input type="range" min="0" max="25" step="1" bind:value={dz} aria-label="Deadzone ring, percent" /><span class="mono">{dz}%</span></span>
     </label>
+
+    <PadExtras pads={choices} />
 
     <!-- 3. range -->
     <div class="block">

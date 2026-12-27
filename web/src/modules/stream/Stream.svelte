@@ -31,6 +31,8 @@
   import { padChord } from './osk';
   import { anyPressed, padNav } from '../../lib/padnav';
   import { SecondWindow } from '../../lib/second';
+  import type { Extra } from '../../lib/pad8bitdo';
+  import { extrasSupported, padExtras, type ExtraAction } from '../../lib/padextras';
   import DsPopout from './DsPopout.svelte';
   import { followPlay, steamNeeds } from './launch';
   import GhostBar from './GhostBar.svelte';
@@ -346,10 +348,17 @@
     if (recapture && !document.pointerLockElement) $canvasEl?.click();
     recapture = false;
   }
-  function toggleMenu() {
-    if (!menuOpen) return openMenu();
+  function toggleMenu(pad = false) {
+    if (!menuOpen) return openMenu(pad);
     menuBack(false);
     menuOpen = false;
+  }
+
+  /** The on-screen keys, from the controller. Over the open menu it closes that instead. */
+  function toggleKeys() {
+    if (menuOpen) return toggleMenu();
+    keysOpen = !keysOpen;
+    if (keysOpen && document.pointerLockElement) document.exitPointerLock();
   }
 
   /** Quit what runs, then stream `g` on this page. */
@@ -427,6 +436,37 @@
     if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
     void goFull(true);
   }
+
+  // The controller's extra buttons (Settings > Controller). They are the page's: gamepad.ts never sees them, so the game
+  // does not either. Each press comes once, and only counts while one of Brisk's windows has the focus.
+  const fromPad: Record<ExtraAction, () => void> = {
+    none: () => {},
+    menu: () => (window.focus(), toggleMenu(true)),
+    keys: toggleKeys,
+    stats: () => void (statsOn = !statsOn),
+    shot: () => void shot(),
+    replay: () => void saveReplay(),
+    mute: () => ((muted = !muted), toast(muted ? 'Sound off' : 'Sound on')),
+    mic: async () => {
+      const was = get(micOn);
+      await session.toggleMic();
+      if (get(micOn) !== was) toast(was ? 'Mic off' : 'Mic on: the host hears you');
+    },
+    fullscreen: () => {
+      // Chrome does not count a controller as a click, so going in works only just after a real one.
+      if (document.fullscreenElement || navigator.userActivation?.isActive) return fullscreen();
+      toast('Chrome wants a click or a key before fullscreen. Click the picture once');
+    },
+  };
+  function extraPress(e: Extra) {
+    if (page !== 'session' || switching || leaving || $askingQuit || !second.focused(document)) return;
+    fromPad[get(settings).padActions[e]]();
+  }
+  const extrasOn = $derived($settings.padExtras);
+  const extras = padExtras.state;
+  $effect(() => {
+    if (extrasOn && extrasSupported()) return padExtras.start(extraPress);
+  });
 
   const clipboardSync = $derived($settings.clipboardSync);
   $effect(() => {
@@ -507,10 +547,7 @@
       if (page !== 'session' || !$pads.length || !document.hasFocus()) return;
       const t = performance.now();
       const fired = (navigator.getGamepads?.() ?? []).map((p) => chord(p, t)).some(Boolean); // every pad, each its own hold
-      if (!fired || leaving) return;
-      if (menuOpen) return toggleMenu();
-      keysOpen = !keysOpen;
-      if (keysOpen && document.pointerLockElement) document.exitPointerLock();
+      if (fired && !leaving) toggleKeys();
     }, 50);
     const clipFocus = () => void clip.focus();
     // Drag and drop of files from the laptop (needs a free pointer: not while it is locked).
@@ -601,6 +638,8 @@
       {clipDenied}
       {upload}
       pads={$pads}
+      battery={$extras.battery}
+      padNote={$extras.link === 'absent' || $extras.link === 'blocked' ? 'Extra buttons are not connected (Settings, Controller)' : null}
       onfiles={(f) => uploads.add(f)}
       bind:statsOn
       onvolume={(v) => session.setVolume(v)}

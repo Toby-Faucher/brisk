@@ -5,7 +5,7 @@ const { app, BrowserWindow, Menu, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { parseServer, sameOrigin, PERMISSIONS } = require('./origin');
+const { parseServer, sameOrigin, PERMISSIONS, isPad } = require('./origin');
 const { shortcut, isGamePage } = require('./keys');
 const { measure } = require('./measure');
 
@@ -64,6 +64,14 @@ function guardSession(ses) {
     callback(ok);
   });
   ses.setPermissionCheckHandler((contents, permission, requestingOrigin, details) => allowed(contents, permission, requestingOrigin, details));
+  // The controller's extra buttons (WebHID): that one pad, for Brisk's own page. There is no list to pick from.
+  ses.setDevicePermissionHandler(({ deviceType, origin: from, device }) => deviceType === 'hid' && sameOrigin(from, origin) && isPad(device));
+  ses.on('select-hid-device', (event, { deviceList, frame }, callback) => {
+    event.preventDefault();
+    const pad = frame && !frame.parent && frame.origin === origin ? deviceList.find(isPad) : null;
+    if (pad) callback(pad.deviceId);
+    else callback();
+  });
   // Screenshots and replay clips go to Downloads without a dialog, as in the browser.
   ses.on('will-download', (_event, item) => {
     const dir = app.getPath('downloads');

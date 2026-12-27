@@ -27,6 +27,8 @@ describe('settings', () => {
       replaySeconds: 0,
       keepAwake: true,
       matchDisplay: true,
+      padExtras: false,
+      padActions: { L4: 'menu', R4: 'stats', PL: 'none', PR: 'none' },
     });
   });
 
@@ -39,6 +41,15 @@ describe('settings', () => {
     expect(get(await fresh()).matchDisplay).toBe(false);
     st.setItem('brisk.settings', JSON.stringify({ matchDisplay: 'yes' }));
     expect(get(await fresh()).matchDisplay).toBe(true);
+  });
+
+  it('controller_extras_are_off_until_asked_for_and_bad_actions_fall_back', async () => {
+    const st = memStorage();
+    vi.stubGlobal('localStorage', st);
+    st.setItem('brisk.settings', JSON.stringify({ padExtras: 1, padActions: { L4: 'shot', R4: 'nope' } }));
+    const v = get(await fresh());
+    expect(v.padExtras).toBe(false);
+    expect(v.padActions).toEqual({ L4: 'shot', R4: 'stats', PL: 'none', PR: 'none' });
   });
 
   it('unknown_ui_style_falls_back_and_known_one_persists', async () => {

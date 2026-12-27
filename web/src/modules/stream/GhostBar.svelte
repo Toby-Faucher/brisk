@@ -8,6 +8,7 @@
   import { settings } from '../../state/settings';
   import type { Upload } from './clipboard';
   import type { PadInfo } from '../../lib/gamepad';
+  import { batteryText, type Battery } from '../../lib/pad8bitdo';
   import KeysPanel, { pressKey } from './KeysPanel.svelte';
   import type { Send } from './osk';
 
@@ -20,6 +21,8 @@
     clipDenied,
     upload,
     pads = [],
+    battery = null,
+    padNote = null,
     onfiles,
     statsOn = $bindable(false),
     onvolume,
@@ -54,6 +57,10 @@
     clipDenied: boolean;
     upload: { u: Upload; queued: number } | null;
     pads?: PadInfo[];
+    /** The controller's battery, when the pad tells (lib/padextras.ts). */
+    battery?: Battery | null;
+    /** One more line for the controller's tip. */
+    padNote?: string | null;
     onfiles: (f: File[]) => void;
     statsOn?: boolean;
     onvolume: (v: number) => void;
@@ -211,7 +218,8 @@
   {#if pads.length}
     <!-- Not a live region (it would announce every replug); the tooltip text is in the DOM. -->
     <span class="padchip">
-      <Icon name="pad" /><span class="tip">{pads.map((p) => `Controller: ${p.name} · slot ${p.slot + 1}`).join(' / ')}</span>
+      <Icon name="pad" />{#if battery}<span class="mono bat" class:low={battery.percent <= 15 && !battery.charging}>{battery.percent}%</span>{/if}
+      <span class="tip">{[...pads.map((p) => `Controller: ${p.name} · slot ${p.slot + 1}`), battery && `Battery ${batteryText(battery)}`, padNote].filter(Boolean).join(' / ')}</span>
     </span>
   {/if}
   <span class="sep"></span>
@@ -346,7 +354,9 @@
   .bar.on { opacity: 1; transform: translateX(-50%) translateY(0); transition: transform var(--spring-settle-dur) var(--spring-settle); }
   .hostchip { display: inline-flex; align-items: center; gap: 8px; padding: 0 10px; white-space: nowrap; }
   .hostchip b { font-weight: 600; }
-  .padchip { position: relative; display: grid; place-items: center; width: 30px; height: 34px; color: var(--ok); }
+  .padchip { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 30px; height: 34px; color: var(--fg); }
+  .bat { font-size: 12px; color: var(--muted); }
+  .bat.low { color: var(--warn); }
   .padchip:hover .tip { opacity: 1; transform: translateX(-50%); }
   .ic { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; border: 0; background: transparent; cursor: pointer; position: relative; transition: background .18s, transform .2s var(--ease); }
   .ic:hover { background: color-mix(in srgb, #fff 10%, transparent); transform: translateY(-1px); }
