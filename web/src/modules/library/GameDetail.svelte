@@ -242,6 +242,11 @@
     <Dialog.Overlay class="cm-dim" />
     <Dialog.Content
       class="rs gd glass"
+      onOpenAutoFocus={(e) => {
+        // start on Play (or Install), so Enter or A twice starts a game
+        const go = document.querySelector<HTMLElement>('.gd-side .acts .btn');
+        if (go) e.preventDefault(), go.focus();
+      }}
       onCloseAutoFocus={(e) => {
         if (back?.isConnected) {
           e.preventDefault();

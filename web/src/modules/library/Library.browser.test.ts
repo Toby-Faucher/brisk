@@ -54,6 +54,34 @@ describe('Library', () => {
     await expect.element(page.getByRole('dialog').getByText('Bravo', { exact: true })).toBeInTheDocument();
   });
 
+  it('Enter in the search opens the first result with Play focused, and starts nothing', async () => {
+    const start = vi.spyOn(api, 'startStream');
+    await render(Library);
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'bra');
+    await userEvent.keyboard('{Enter}');
+    await expect.element(page.getByRole('dialog').getByText('Bravo', { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Play', exact: true })).toHaveFocus();
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('arrow keys walk the cards, and leave the search box alone except down', async () => {
+    await render(Library);
+    await expect.element(page.getByRole('button', { name: /^Alpha/ }).first()).toBeInTheDocument();
+    const focus = () => document.activeElement?.getAttribute('aria-label')?.split(',')[0];
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focus()).toBe('Alpha');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(focus()).toBe('Bravo');
+    await userEvent.click(page.getByRole('searchbox', { name: 'Search games' }));
+    await userEvent.keyboard('{ArrowRight}');
+    expect(focus()).toBe('Search games');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focus()).not.toBe('Search games');
+    await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'bra');
+    await userEvent.keyboard('{ArrowDown}');
+    expect(focus()).toBe('Bravo');
+  });
+
   it('Surprise me says why when nothing matches', async () => {
     await render(Library);
     await userEvent.fill(page.getByRole('searchbox', { name: 'Search games' }), 'zzz');

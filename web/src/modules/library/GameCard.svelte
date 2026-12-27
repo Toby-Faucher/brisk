@@ -73,7 +73,7 @@
   .wrap:hover, .wrap:has(:focus-visible) { transform: translateY(-5px) scale(1.02); }
   /* a long name must not widen the card: no min-content from the text, so every cover keeps the slot's width */
   .name, .sub { contain: inline-size; }
-  .g { display: block; width: 100%; text-align: left; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 16px; }
+  .g { display: block; width: 100%; text-align: left; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 16px; scroll-margin-block: 80px 120px; /* clear of the dock and of the edge when focus scrolls here */ }
   .name { display: block; margin-top: 8px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { display: block; color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ach { display: block; height: 3px; margin-top: 5px; border-radius: 2px; background: var(--line); overflow: hidden; }

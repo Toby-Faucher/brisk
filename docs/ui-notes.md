@@ -429,6 +429,19 @@ All need the usual auth. The games, info, achievements and news routes also take
 - Library cards (`GameCard`): `.name` and `.sub` have `contain: inline-size`, so a long name can no longer widen its
   card (it did: the flex slot took the text's min-content width and the 2:3 cover grew with it). Shelf order: hero,
   Played this fortnight, Installed, Almost done, Backlog, Not installed.
+- Card badges: only a running game (`Running`, a ring, "Running now", first in Played this fortnight and Installed) and one that is not
+  installed (its size) have one. Installed is the normal case and says nothing.
+- Covers: art on its way is a plain `--panel2` box and the picture fades in; a cover that has loaded once in this page shows at once
+  (`Cover.svelte` `seen`). The hero keeps 96 px for the logo from the start. The loading page has the shape of the real one.
+- Coming back (`place.ts`): on `astro:before-swap` the Library saves its filter, search, sort, tag, scroll place, each shelf's place and
+  the card that had focus, in memory. The next visit starts there without the entrance, unless `?tag=` asks for another tag.
+  Clicking Library while in the Library starts over. The visit also reads the list again when it is over 2 s old.
+- Arrow keys and controllers (`nav.ts`): arrows move by screen position between the search, chips, hero buttons and cards. Down from a
+  search goes to its first result, Enter in the search opens it, and a game's panel opens with Play focused. On a controller the
+  d-pad or left stick moves (a held direction repeats), A presses, B is Escape; this also works inside dialogs. The pad is read
+  every 33 ms, only while one is connected and the page has the keyboard; without one there is no timer.
+- Brisk not answering at all: `hubDown` (`state/machines.ts`) makes the Library say so instead of showing the loading page, and the
+  games fill in once it answers.
 - Pickers: `ui/Dropdown.svelte` (Bits Select, rounded menu, accent ring on the highlighted item) for the Library sort and
   the Settings replay buffer and pad pickers. The ghost bar's selects on /stream stay native (no new JS there).
 - Card pop-in: `motion.ts` `cardsIn` (anime.js, opacity + 10 px rise + .96 scale, 30 ms apart, `--dur-enter`) on the

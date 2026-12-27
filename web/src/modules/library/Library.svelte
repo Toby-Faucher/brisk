@@ -18,6 +18,7 @@
   import GameDetail from './GameDetail.svelte';
   import Hero from './Hero.svelte';
   import Shelf from './Shelf.svelte';
+  import { libraryNav } from './nav';
   import { placeFor, savePlace, type Place, type ShelfPlace } from './place';
   import { almostDone, backlog, filterByTag, filterGames, pickRandom, searchGames, shelves, SMART_TAGS, sortGames, type Filter, type Sort } from './library';
 
@@ -74,17 +75,28 @@
 
   let body: HTMLElement | undefined = $state();
 
+  const cardAt = (el: Element | null | undefined): Place['card'] => {
+    const gid = el?.closest<HTMLElement>('[data-gid]')?.dataset.gid;
+    const shelf = el?.closest<HTMLElement>('[data-shelf]')?.dataset.shelf;
+    return gid && shelf ? { shelf, gid } : null;
+  };
+  const focusCard = (c: Place['card']) =>
+    c && body?.querySelector<HTMLElement>(`[data-shelf="${c.shelf}"] [data-gid="${CSS.escape(c.gid)}"] .g`)?.focus({ preventScroll: true });
   function comeBack(p: Place) {
     scrollTo({ top: p.y, behavior: 'instant' });
-    if (p.card) body?.querySelector<HTMLElement>(`[data-shelf="${p.card.shelf}"] [data-gid="${CSS.escape(p.card.gid)}"] .g`)?.focus({ preventScroll: true });
+    focusCard(p.card);
   }
+  // A card that moves (a game that started goes first) loses the focus with it: give it back.
+  $effect.pre(() => {
+    void $games;
+    const c = cardAt(document.activeElement);
+    if (c) void tick().then(() => document.activeElement === document.body && focusCard(c));
+  });
   let opener: Element | null = null; // the card behind the open panel
   // The router is about to swap the page: this one is still here, so its scroll place is too.
   function leave(e: Event) {
-    const card = (open ? opener : document.activeElement)?.closest<HTMLElement>('[data-gid]');
-    const shelf = card?.closest<HTMLElement>('[data-shelf]')?.dataset.shelf;
     const to = (e as Event & { to?: URL }).to?.pathname ?? '';
-    savePlace({ q, f, sort, tag: tagPick, y: scrollY, shelves: $state.snapshot(places), card: card && shelf ? { shelf, gid: card.dataset.gid! } : null }, to, location.pathname);
+    savePlace({ q, f, sort, tag: tagPick, y: scrollY, shelves: $state.snapshot(places), card: cardAt(open ? opener : document.activeElement) }, to, location.pathname);
   }
   let chips: HTMLElement | undefined = $state();
 
@@ -164,7 +176,8 @@
     const offNotes = watchNotes();
     const offRemap = watchRemap();
     document.addEventListener('astro:before-swap', leave);
-    return () => (document.removeEventListener('astro:before-swap', leave), offGames(), offPrefs(), offNotes(), offRemap());
+    const offNav = libraryNav();
+    return () => (offNav(), document.removeEventListener('astro:before-swap', leave), offGames(), offPrefs(), offNotes(), offRemap());
   });
 
   let refreshing = $state(false);
@@ -185,6 +198,13 @@
     } finally {
       busy = null;
     }
+  }
+
+  // Enter opens the first result; Escape clears.
+  function searchKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
+    if (e.key === 'Escape' && q) (q = ''), e.currentTarget.blur(), fade();
+    const first = s.installed[0] ?? s.notInstalled[0];
+    if (e.key === 'Enter' && !e.isComposing && q.trim() && first) e.preventDefault(), pick(first); // or this same press lands on the panel's Play
   }
 
   function pick(g: Game) {
@@ -208,7 +228,7 @@
 
 <div class="top reveal">
   <h2>Library</h2>
-  <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={q} oninput={fade} onkeydown={(e) => e.key === 'Escape' && q && ((q = ''), e.currentTarget.blur(), fade())} placeholder="Search games" aria-label="Search games" /></label>
+  <label class="search"><Icon name="search" size={16} /><input type="search" bind:value={q} oninput={fade} onkeydown={searchKey} placeholder="Search games" aria-label="Search games" /></label>
   <AddGame />
   <button class="btn ghost" aria-disabled={!shown.length} title={shown.length ? 'Open a random game from the list below' : 'No game matches the current filters'} onclick={() => shown.length && surprise()}>Surprise me</button>
 </div>
