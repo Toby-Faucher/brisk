@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Brisk trial: server</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; background: #121419; color: #e8e8ea; font: 15px system-ui, sans-serif; }
+  form { width: min(440px, 86vw); display: grid; gap: 12px; }
+  input, button { font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #3a3d46; background: #1b1e25; color: inherit; }
+  button { cursor: pointer; }
+  p { margin: 0; color: #a0a3ad; }
+  #error { color: #ff8f8f; }
+</style>
+<form>
+  <h1>Brisk server</h1>
+  <p>The address you open in Chrome for Brisk. It is saved on this computer only.</p>
+  <input id="address" type="text" placeholder="https://..." autocomplete="off" spellcheck="false" autofocus>
+  <button>Open</button>
+  <p id="error" role="alert"></p>
+</form>
+<script src="setup.js"></script>

@@ -1,0 +1,15 @@
+{
+  "name": "brisk-trial",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Throwaway Electron shell around the Brisk web app, to compare with Chrome.",
+  "main": "src/main.js",
+  "scripts": {
+    "test": "node --test test/unit.test.js",
+    "start": "electron .",
+    "pack": "bash pack.sh"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  }
+}
