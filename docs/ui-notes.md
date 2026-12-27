@@ -1156,7 +1156,7 @@ not reopen it.
   the live row is highlighted) and a Weak / Strong / Both rumble test (`dual-rumble`, 400 ms).
 - Lifecycle: the rAF loop runs only while the card is in view (IntersectionObserver), the document has focus and is visible;
   unmount cancels it, removes every listener (one AbortController) and resets the actuators. It reads `navigator.getGamepads()`
-  only: no fetch, no hostd, nothing reaches the bridge, and it is not on the Stream route. Reduced motion needs nothing special
+  (and, when turned on, the 8BitDo's own reports: `docs/controller-notes.md`): no fetch, no hostd, nothing reaches the bridge, and it is not on the Stream route. Reduced motion needs nothing special
   (no animations; the live view is data). The polite status line (role=status, visually hidden, mirrored on screen) speaks only
   for connect/disconnect and the drift outcome.
 - Chrome shows a pad only after its first button press, hence the hint when none is listed. Readings use the raw axes (y down
@@ -1166,8 +1166,8 @@ not reopen it.
   Wireless to scale: body 147 x 103 mm (official spec), every position and size scaled from the official manual's front
   diagram (vector line art, body box set to 147 mm; outline within about 0.6 mm of it, controls within 0.3 mm). Our own
   geometry, no 8BitDo artwork or logo. Triggers, L4/R4 and the USB-C are a top-down projection above the top edge (from the
-  manual's top view). L4/R4, PL/PR and Square/Star/Profile are drawn faint with a caption: Chrome's standard mapping only
-  reports the 17 standard buttons. Sources and open questions: research/8bitdo-ultimate-2-dimensions.md. pad.svg.test.ts
+  manual's top view). Square/Star/Profile are drawn faint; so are L4/R4 and PL/PR until the extra buttons are read, since
+  Chrome's standard mapping only reports the 17 standard buttons. Sources and open questions: research/8bitdo-ultimate-2-dimensions.md. pad.svg.test.ts
   checks the body aspect, one element per standard button 0..16, and unique ids.
 
 ## Stream idle smoke (2026-10-26)

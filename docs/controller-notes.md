@@ -143,3 +143,64 @@ lost presses. A netem run on the real path is still to do [U].
   the 8BitDo vibrates through `dual-rumble` over the 2.4G receiver; that replaying the effect every
   500 ms is smooth (no felt gaps).
 - Input-to-photon latency for controller input (M3 gate's first half): not measured here.
+
+## 8BitDo Ultimate 2: extra buttons and battery (2026-12-27)
+
+L4, R4 and the back paddles PL and PR can each do something on the stream, and the pad's battery shows in the ghost bar.
+Off until turned on in Settings > Controller. Nothing changes for the host or the bridge: `gamepad.ts` still reads every
+normal button, and an extra button is never part of what it sends. **[U] No real pad was tried: every test uses made-up
+reports laid out as SDL's driver reads them.**
+
+### What the pad sends
+
+WebHID, vendor `2dc8`, product `6012`. Layout from SDL's `SDL_hidapi_8bitdo.c` (Zlib, see `THIRD-PARTY.md`), offsets with
+the report id as byte 0. WebHID takes the id off the front, so `pad8bitdo.ts` puts the count right again.
+
+| Byte | Holds |
+|---|---|
+| 0 | report id: 4 over USB, 1 over Bluetooth, 3 from firmware without the enhanced mode |
+| 8 | bit `0x20` PL, bit `0x04` PR (the rest are normal buttons) |
+| 10 | bit `0x01` L4, bit `0x02` R4 |
+| 14 | battery: top bit charging, the rest percent. Only in the 34 byte report |
+
+- 34 bytes: firmware 1.03 or newer. 12 bytes: 1.02, with the buttons and without the battery; Settings says so.
+- Shorter reports, other ids, and a short report after a long one are ignored.
+
+### Which mode the pad is in
+
+Read in the Chromium source on 2026-12-27, not tried:
+
+- The receiver has two modes. `2dc8:310b` is an Xbox pad: Linux's `xpad` driver takes it, there is no HID report, and so no
+  extra buttons and no battery. `2dc8:6012` sends the report above.
+- Chrome has a standard layout for `6012` on macOS only. On Linux it has none, so there `mapping` should be empty and
+  Brisk skips the pad's normal buttons, as it does for any pad without a layout. Settings says so when it sees it. If that
+  is what a real pad does, playing and the extra buttons need a small layout of our own for this mode.
+- Neither layout ever reports more than 17 buttons, so the Gamepad API cannot give the extra ones and only WebHID presses
+  anything. That also means one press can never come in twice. The controller test still names any button past the 17.
+- A button mapped to something else in the pad itself (its own shortcuts or 8BitDo's software) also sends that normal
+  button, and the game gets that one. Clear the mapping on the pad to stop it.
+
+### Page (`padextras.ts`)
+
+- The pad is open only while the Stream page or the controller test is there. It may send 1000 reports a second; one that
+  says nothing new costs a few byte reads, makes no objects and tells nobody.
+- Only a press does something, once, when the button goes down. What is down in the first report (a reload, a replug) is not
+  a press. Without the focus a press does nothing, and it is no press when the focus comes back.
+- Unplugged: held buttons and battery are forgotten; plugged in again it reopens by itself. No report for 30 s: asleep, the
+  battery goes from the bar until the next report.
+- Chrome remembers the permission only for a pad with a serial number. Without one it asks again after each replug: the
+  tip in the bar and Settings say so, and Settings has a Connect button.
+- Fullscreen from a button: Chrome wants a click or key within the last few seconds to enter it. Leaving always works.
+- Not offered on a phone, in a browser without WebHID, or with another pad.
+
+### Linux: let the browser open the pad
+
+The browser reads `/dev/hidraw*`, which only root may open by default. Valve's `steam-devices` package has the rule for
+8BitDo already, so with Steam installed there may be nothing to do. On NixOS that is `hardware.steam-hardware.enable = true;`.
+Without it, put this in `/etc/udev/rules.d/60-8bitdo.rules`:
+
+    KERNEL=="hidraw*", ATTRS{idVendor}=="2dc8", MODE="0660", TAG+="uaccess"
+    KERNEL=="hidraw*", KERNELS=="*2DC8:*", MODE="0660", TAG+="uaccess"
+
+Then `sudo udevadm control --reload` and plug the receiver in again. The file's number must be below 73, or `uaccess` does
+nothing. The desktop app needs the same rule.

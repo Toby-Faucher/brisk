@@ -41,6 +41,8 @@ hold it to leave.
 - **Screen sleep**: while a game streams, Brisk asks the desktop to stay awake (Settings > Streaming, on by default).
 - **Help and diagnostics > Measure 60 s** writes CPU, memory, GPU and decoder numbers to `~/Downloads`. It names no
   server or key, and nothing is uploaded. Start it first, then go full screen.
+- **Controller extras**: Settings > Controller > Turn on asks nothing here; the app hands that one controller to Brisk's
+  own page. Linux must let you open it: see the udev rule in `docs/controller-notes.md`.
 - **Video decode**: no switches are set. This Chromium turns on VA-API decode for Intel and AMD by itself (Intel:
   `intel-media-driver`; AMD: part of `mesa`). NVIDIA is skipped by Chromium, here and in Chrome.
 - **X11 or Wayland**: picked from your session. To force one, add `--ozone-platform=x11` or `--ozone-platform=wayland`.
@@ -84,7 +86,8 @@ The trial, if you still have it: `rm -rf brisk-trial-0.1.0 brisk-trial-0.1.0-lin
 
 The window is sandboxed and context isolated, without Node and without a bridge to the shell. It only loads your
 server; other https links open in your normal browser. It may use full screen, pointer and keyboard lock, the
-clipboard, the microphone and screen wake lock, and nothing else. A certificate that is not trusted is not accepted.
+clipboard, the microphone, screen wake lock and one USB controller (the 8BitDo Ultimate 2, `2dc8:6012`, for its extra
+buttons and battery), and nothing else. A certificate that is not trusted is not accepted.
 
 ## For developers
 

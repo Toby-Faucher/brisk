@@ -95,4 +95,4 @@ How it is built and checked: [`docs/dev.md`](docs/dev.md). Hosting it for real, 
 
 Brisk is a personal project, built around one setup: a Sunshine host, Chrome clients and a Tailscale network. Safari, mobile, non-Sunshine hosts and public internet exposure are out of scope for now, and Firefox is best effort (see Status).
 
-Licensed under the [MIT License](LICENSE). The Sunshine patches in `patches/sunshine/` are derivatives of Sunshine and are under Sunshine's GPL-3.0 license.
+Licensed under the [MIT License](LICENSE). The Sunshine patches in `patches/sunshine/` are derivatives of Sunshine and are under Sunshine's GPL-3.0 license. Code ported from other projects keeps its own notice: [`THIRD-PARTY.md`](THIRD-PARTY.md).
