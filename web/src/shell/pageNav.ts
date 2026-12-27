@@ -13,6 +13,7 @@ const PAGE = `main ${CONTROL}, .wake button, .toasts button`;
 const LIBRARY = ':is(.top input, .top button, .filters button, .hero button, .shelf .g, .shelf .page, .empty button)';
 const DOCK = '.side :is(a.nav, .pill)';
 const START = '.hero .btn, .g';
+const NOTE = '.toasts .update button';
 
 const all = (sel: string, root: ParentNode = document) =>
   [...root.querySelectorAll<HTMLElement>(sel)].filter((e) => e.getClientRects().length > 0 && !e.matches(SKIP));
@@ -70,6 +71,7 @@ const BACK: Record<Dir, Dir> = { left: 'right', right: 'left', up: 'down', down:
  *  shelf, and Y opens or closes "Show all" on the shelf with the focus. */
 export function pageNav(): () => void {
   let left: HTMLElement | null = null; // where the page was left for the navigation
+  let under: HTMLElement | null = null; // and where it was left for the update notice
 
   const page = () => all(PAGE).filter((e) => !e.matches(ASIDE));
   const toDock = () => {
@@ -98,7 +100,11 @@ export function pageNav(): () => void {
     const at = focused();
     if (!box && at?.closest('.side')) {
       const to = next(at, all(DOCK), dir);
-      if (dir === BACK[dockSide()]) toPage();
+      // From a dock at the bottom up, or past the end of a side or top bar: the update notice, so that a long page does
+      // not have to be walked to its end to get there.
+      const note = !to && dir === (dockSide() === 'down' ? 'up' : 'down') ? all(NOTE)[0] : undefined;
+      if (note) (under = left), padFocus(note);
+      else if (dir === BACK[dockSide()]) toPage();
       else if (to) padFocus(to);
       return;
     }
@@ -109,7 +115,14 @@ export function pageNav(): () => void {
       else if (!box) toDock(); // a page with nothing to press
       return;
     }
-    const to = next(at, els, dir);
+    // The update notice floats over the page, so where it is says nothing: the page's own controls come first, down past
+    // the last of them is the notice, and up from it is the control that was left.
+    const inNote = !!at.closest('.update');
+    let to = inNote && dir === 'up' && under?.isConnected ? under : next(at, inNote ? els : els.filter((e) => !e.closest('.update')), dir);
+    if (!to && !inNote && !box && dir === 'down') {
+      to = all(NOTE)[0];
+      if (to) under = at;
+    }
     if (to) padFocus(to);
     else if (!box && dir === dockSide()) toDock();
   }
