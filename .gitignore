@@ -19,5 +19,5 @@ fuzz/coverage/
 # prebuilt binary copied in for the hub image (deploy/hub/Dockerfile)
 deploy/hub/brisk-hostd
 
-# desktop/: the Electron trial shell
+# desktop/: the Electron desktop app
 desktop/node_modules/

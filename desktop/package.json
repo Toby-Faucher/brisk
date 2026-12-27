@@ -1,8 +1,9 @@
 {
-  "name": "brisk-trial",
-  "version": "0.1.0",
+  "name": "brisk-desktop",
+  "version": "0.2.0",
   "private": true,
-  "description": "Throwaway Electron shell around the Brisk web app, to compare with Chrome.",
+  "description": "Brisk as a desktop app on Linux: a thin Electron shell around the web app.",
+  "desktopName": "brisk-desktop.desktop",
   "main": "src/main.js",
   "scripts": {
     "test": "node --test test/unit.test.js",

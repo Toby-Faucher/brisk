@@ -1,6 +1,5 @@
-// Runs inside the Brisk page, in Electron (executeJavaScript) and in Chrome (the bookmarklet), so
-// both are measured the same way. It wraps two browser methods for the length of the measurement
-// and puts them back. It must stay one self-contained function: its source text is what runs.
+// Runs inside the Brisk page (executeJavaScript). It wraps two browser methods for the length of the
+// measurement and puts them back. It must stay one self-contained function: its source text is what runs.
 'use strict';
 
 async function briskProbe(ms) {
@@ -116,7 +115,7 @@ function briskPageLines(p) {
   const n = (v, d = 1) => (v === null || v === undefined ? 'n/a' : v.toFixed(d));
   const yes = (v) => (v ? 'yes' : 'no');
   const out = [
-    'Page (same method in Electron and Chrome)',
+    'Page',
     `  window: ${p.screen}`,
     `  graphics: ${p.renderer || 'n/a'}`,
     `  video: ${p.size || 'no frames seen'}, decoded frame format ${p.format || 'n/a'}`,

@@ -1,5 +1,4 @@
-// CPU, memory, GPU, heat and power from /proc and /sys, for one browser's process tree. Both
-// Electron and Chrome are measured with this file, so the numbers are comparable.
+// CPU, memory, GPU, heat and power from /proc and /sys, for the app's process tree.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
@@ -54,9 +53,6 @@ function tree(procs, roots) {
   }
   return mine;
 }
-
-const chromeRoots = (procs) =>
-  [...procs].filter(([, p]) => /^(chrome|chromium)(-[a-z]+)?$/.test(path.basename(p.words[0] || ''))).map(([pid]) => pid);
 
 function kind(words) {
   const v = (name) => words.find((w) => w.startsWith(name))?.slice(name.length);
@@ -140,7 +136,7 @@ const cpuTotals = () => {
   return { total, busy: total - f[3] - f[4] };
 };
 
-/** Samples for `ms`. `rootsOf(procs)` picks the browser. */
+/** Samples for `ms`. `rootsOf(procs)` picks the app's main process. */
 async function measure(ms, rootsOf, every = 2000) {
   const first = processes();
   const mine = tree(first, rootsOf(first));
@@ -201,4 +197,4 @@ async function measure(ms, rootsOf, every = 2000) {
   };
 }
 
-module.exports = { measure, processes, tree, chromeRoots, kind };
+module.exports = { measure, processes, tree, kind };

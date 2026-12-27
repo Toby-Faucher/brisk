@@ -13,17 +13,17 @@ function systemLines(s) {
   const total = s.processes.reduce((a, p) => a + p.cpu, 0);
   const mb = s.processes.reduce((a, p) => a + p.mb, 0);
   const out = [
-    `Machine (from /proc and /sys, ${n(s.seconds, 0)} s; same method in Electron and Chrome)`,
+    `Machine (from /proc and /sys, ${n(s.seconds, 0)} s)`,
     `  kernel ${os.release()}, ${s.cores} CPU threads, ${os.cpus()[0]?.model ?? 'unknown CPU'}`,
     `  graphics switches in use: ${s.flags.join(' ') || 'none seen'}`,
     `  whole machine CPU: ${n(s.systemCpu)} % of all threads`,
-    `  browser total: ${n(total)} % CPU (100 % = one thread), ${n(mb, 0)} MB`,
+    `  app total: ${n(total)} % CPU (100 % = one thread), ${n(mb, 0)} MB`,
     '',
-    'Browser processes (CPU % of one thread, memory MB; * = resident, not proportional)',
+    'App processes (CPU % of one thread, memory MB; * = resident, not proportional)',
   ];
   for (const p of s.processes) out.push(`  ${p.kind.padEnd(28)} ${n(p.cpu).padStart(6)} %  ${n(p.mb, 0).padStart(6)} MB${p.pss ? '' : ' *'}`);
   const engines = Object.entries(s.engines);
-  out.push('', 'GPU engine time of the browser (% of the window; "video" or "dec" busy = hardware decode)');
+  out.push('', 'GPU engine time of the app (% of the window; "video" or "dec" busy = hardware decode)');
   if (engines.length) for (const [k, v] of engines) out.push(`  ${k.padEnd(14)} ${n(v)} %`);
   else out.push('  none reported');
   if (s.gpuBlocked) out.push('  (some processes did not allow reading this, so it may be incomplete)');

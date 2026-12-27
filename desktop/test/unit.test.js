@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const { parseServer, sameOrigin, PERMISSIONS } = require('../src/origin');
 const { scrub, systemLines } = require('../src/report');
 const { kind, tree } = require('../src/sampler');
-const { bookmarklet } = require('../src/bookmarklet');
+const { shortcut, isGamePage } = require('../src/keys');
+const { compare, newest } = require('../src/update');
 
 test('a server address becomes an https origin and keeps the first link', () => {
   assert.deepEqual(parseServer(' box.example '), { origin: 'https://box.example', url: 'https://box.example/' });
@@ -50,8 +51,54 @@ test('the report lines name the battery when there is none', () => {
   assert.ok(lines.some((l) => l.includes('unplug the charger')));
 });
 
-test('the bookmarklet is one javascript: URL that parses', () => {
-  const url = bookmarklet();
-  assert.match(url, /^javascript:[^\s#]+$/);
-  assert.doesNotThrow(() => new Function(decodeURIComponent(url.slice('javascript:'.length))));
+const press = (code, mods = {}, key = '') => ({ type: 'keyDown', code, key, control: false, alt: false, shift: false, meta: false, ...mods });
+const ctrl = { control: true };
+
+test('reload, zoom and quit are off on a game page; full screen, menu and measure are not', () => {
+  for (const [input, action] of [
+    [press('KeyR', ctrl), 'reload'],
+    [press('KeyR', { control: true, shift: true }), 'reload'],
+    [press('F5'), 'reload'],
+    [press('Equal', ctrl, '='), 'zoomIn'],
+    [press('Slash', ctrl, '-'), 'zoomOut'], // another layout: by the character
+    [press('Digit0', ctrl, '0'), 'zoomReset'],
+    [press('KeyQ', { control: true, shift: true }), 'quit'],
+  ]) {
+    assert.equal(shortcut(input, false), action);
+    assert.equal(shortcut(input, true), null, `${action} on a game page`);
+  }
+  const chord = { control: true, alt: true, shift: true };
+  for (const game of [false, true]) {
+    assert.equal(shortcut(press('F11'), game), 'fullscreen');
+    assert.equal(shortcut(press('Period', chord), game), 'measure');
+    assert.equal(shortcut(press('Comma', chord), game), 'menu');
+  }
+  assert.equal(shortcut(press('KeyS', { control: true, alt: true }), false), null); // Brisk's own
+  assert.equal(shortcut(press('KeyW', ctrl), false), null);
+  assert.equal(shortcut({ ...press('F5'), type: 'keyUp' }, false), null);
+});
+
+test('the stream page and the pop-out window are game pages', () => {
+  for (const u of ['https://box.example/stream/', 'https://box.example/stream-legacy?x=1', 'about:blank']) assert.ok(isGamePage(u), u);
+  for (const u of ['https://box.example/', 'https://box.example/library?q=stream', 'file:///app/shell.html', 'x']) assert.ok(!isGamePage(u), u);
+});
+
+test('an update is the newest published desktop release that has both files', () => {
+  assert.ok(compare('0.10.0', '0.9.9') > 0 && compare('1.0.0', '1.0.0') === 0 && compare('0.2.0', '0.2.1') < 0);
+  const release = (tag, extra = {}) => {
+    const v = tag.replace('desktop-v', '');
+    const names = [`brisk-desktop-${v}-linux-x64.tar.gz`, `brisk-desktop-${v}-linux-x64.tar.gz.sha256`];
+    return { tag_name: tag, assets: names.map((name) => ({ name, browser_download_url: `https://x.example/${name}` })), ...extra };
+  };
+  const found = newest([
+    release('desktop-v0.3.0'),
+    release('desktop-v0.10.0'),
+    release('desktop-v0.11.0', { draft: true }),
+    release('desktop-v0.12.0', { prerelease: true }),
+    release('desktop-v0.13.0', { assets: [] }),
+    release('v9.0.0'),
+  ]);
+  assert.equal(found.version, '0.10.0');
+  assert.deepEqual(found.files.map((f) => f.name), ['brisk-desktop-0.10.0-linux-x64.tar.gz', 'brisk-desktop-0.10.0-linux-x64.tar.gz.sha256']);
+  assert.equal(newest([]), null);
 });
