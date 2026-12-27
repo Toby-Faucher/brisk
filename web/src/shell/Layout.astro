@@ -10,8 +10,11 @@ import '../styles/tokens.css';
 import '../styles/base.css';
 import '../themes/index.css';
 import { UI_IDS } from '../themes/registry';
+import { DARK_QUERY } from '../themes/apply';
+import { applySaved } from '../themes/head';
 
 const { title } = Astro.props as { title: string };
+const look = { key: SETTINGS_KEY, accents: Object.keys(ACCENT_HEX), uis: UI_IDS, darkQuery: DARK_QUERY };
 ---
 <html lang="en">
   <head>
@@ -23,24 +26,16 @@ const { title } = Astro.props as { title: string };
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>{title === 'Home' ? 'Brisk' : `${title} · Brisk`}</title>
     <ClientRouter />
-    <script is:inline define:vars={{ key: SETTINGS_KEY, accents: Object.keys(ACCENT_HEX), uis: UI_IDS }}>
-      // Apply the saved accent before first paint and after every page swap (no mint flash).
-      const accent = () => {
-        try {
-          const a = JSON.parse(localStorage.getItem(key) || '{}').accent;
-          document.documentElement.dataset.accent = accents.includes(a) ? a : 'mint';
-          const u = JSON.parse(localStorage.getItem(key) || '{}').ui;
-          document.documentElement.dataset.ui = uis.includes(u) ? u : 'brisk';
-        } catch {}
-      };
-      accent();
+    {/* The saved look before first paint and after every page swap (themes/head.ts). */}
+    <script is:inline set:html={`(${applySaved})(${JSON.stringify(look)});`} />
+    <script is:inline>
       // Hide the load-entrance items (base.css) until reveal.ts tags them after hydration; 3 s failsafe if it never runs.
       const pend = () => {
         document.documentElement.setAttribute('data-enter-pending', '');
         setTimeout(() => document.documentElement.removeAttribute('data-enter-pending'), 3000);
       };
       pend();
-      document.addEventListener('astro:after-swap', () => (accent(), pend()));
+      document.addEventListener('astro:after-swap', pend);
     </script>
   </head>
   <body>

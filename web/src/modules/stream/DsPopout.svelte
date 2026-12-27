@@ -137,6 +137,10 @@
     w.addEventListener('focus', look, { signal });
     window.addEventListener('focus', look, { signal });
     signal.addEventListener('abort', hotkeys(w));
+    // Match my computer can change the mode while the window is open.
+    const mode = new MutationObserver(() => w.document.documentElement.setAttribute('data-mode', document.documentElement.dataset.mode ?? 'light'));
+    mode.observe(document.documentElement, { attributeFilter: ['data-mode'] });
+    signal.addEventListener('abort', () => mode.disconnect());
     second.open({ win: w as unknown as Second['win'], canvas: view.picture(), at });
     name();
     if (canvas?.width) view.draw(canvas);

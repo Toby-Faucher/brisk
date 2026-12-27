@@ -1,6 +1,7 @@
 # UI styles
 
-Settings > General > Style (or Alt+U) sets `html[data-ui]`. `brisk` is the original look and has no folder here.
+Settings > General > Style (or Alt+U) sets `html[data-ui]`; Mode sets `html[data-mode]`, which only Bento reads
+(`bento/NOTES.md`). `brisk` is the original look and has no folder here.
 Every other id in `registry.ts` owns one folder, `themes/<id>/`.
 
 Rules for a style's author:

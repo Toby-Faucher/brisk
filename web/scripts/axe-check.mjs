@@ -2,7 +2,7 @@
 // Accessibility pass (axe-core, WCAG 2.x A/AA; serious/critical fail) in headless Chrome against `astro preview` with a
 // mocked /api, so it needs no hostd. The same helper (./axe.mjs) runs inside ui-smoke.mjs against the real hostd.
 //   npx astro preview --host 127.0.0.1 --port 4424 &   then   node scripts/axe-check.mjs
-// UI=<style id> runs the whole pass under that UI style (default: the original look).
+// UI=<style id> runs the whole pass under that UI style (default: the original look); MODE=dark with UI=bento is Bento Dark.
 import { chromium } from 'playwright-core';
 import { exe } from './browser.mjs';
 import { axe } from './axe.mjs';
@@ -132,7 +132,8 @@ try {
                             : {};
     await r.fulfill({ json });
   });
-  if (process.env.UI) await ctx.addInitScript((ui) => localStorage.setItem('brisk.settings', JSON.stringify({ ui })), process.env.UI);
+  const look = JSON.stringify({ ui: process.env.UI, mode: process.env.MODE });
+  if (process.env.UI) await ctx.addInitScript((s) => localStorage.setItem('brisk.settings', s), look);
   // One standard pad, so the Controller tab draws its diagram (and the faint extra-button legend) for axe to see.
   await ctx.addInitScript(() => {
     const pad = {

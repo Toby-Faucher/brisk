@@ -22,6 +22,33 @@ describe('Match my display', () => {
   });
 });
 
+describe('Mode', () => {
+  const saved = () => JSON.parse(localStorage.getItem('brisk.settings') ?? '{}');
+  it('presses nothing while another style is on; picking one switches to Bento in that mode and saves it', async () => {
+    localStorage.removeItem('brisk.settings');
+    history.replaceState(null, '', '#general');
+    await render(Settings);
+    const mode = (name: string) => page.getByRole('button', { name, exact: true });
+    for (const name of ['Light', 'Dark', 'Match my computer']) await expect.element(mode(name)).toHaveAttribute('aria-pressed', 'false');
+    await expect.element(page.getByText('Light and dark come with the Bento style.', { exact: false })).toBeVisible();
+
+    await userEvent.click(mode('Dark'));
+    await expect.element(mode('Dark')).toHaveAttribute('aria-pressed', 'true');
+    expect(saved()).toMatchObject({ ui: 'bento', mode: 'dark' });
+    await expect.element(page.getByRole('button', { name: 'Bento', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect.element(page.getByText('Light and dark come with the Bento style.', { exact: false })).not.toBeInTheDocument();
+
+    await userEvent.click(mode('Match my computer'));
+    expect(saved()).toMatchObject({ ui: 'bento', mode: 'system' });
+    // another style leaves the choice as it is, for the next time Bento is on
+    await userEvent.click(page.getByRole('button', { name: 'Aqua glass', exact: true }));
+    expect(saved()).toMatchObject({ ui: 'aqua', mode: 'system' });
+    await userEvent.click(page.getByRole('button', { name: 'Reset to defaults' }));
+    expect(saved()).toMatchObject({ ui: 'brisk', mode: 'light' });
+    localStorage.removeItem('brisk.settings');
+  });
+});
+
 describe('Settings tabs', () => {
   it('arrow keys, Home and End move the tab and write the hash', async () => {
     history.replaceState(null, '', '#general');
