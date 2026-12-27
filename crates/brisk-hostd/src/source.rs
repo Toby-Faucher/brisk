@@ -135,8 +135,14 @@ impl GameSource for EmuSource {
         let recs = emu::load(data_dir);
         crate::registry::get(&emu::find(&recs, id)?.emulator).map(|e| e.window_class)
     }
-    fn refused(&self, _: &GameId) -> String {
-        "The emulator didn't start (is the game file there?)".into()
+    fn refused(&self, id: &GameId) -> String {
+        match id.emu_parts() {
+            Some(("rpcs3", _)) => {
+                "RPCS3 didn't start (close any other PS3 game, and check this one is still there)"
+                    .into()
+            }
+            _ => "The emulator didn't start (is the game file there?)".into(),
+        }
     }
 }
 

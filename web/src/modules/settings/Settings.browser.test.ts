@@ -84,6 +84,20 @@ describe('Settings tabs', () => {
     vi.restoreAllMocks();
   });
 
+  it('#emulators/rpcs3/controllers shows the PS3 mapping', async () => {
+    const { api } = await import('../../state/api');
+    const fx = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-ps3-get.json')).default;
+    const c = vi.spyOn(api, 'emulatorControls').mockResolvedValue(fx as never);
+    history.replaceState(null, '', '#emulators/rpcs3/controllers');
+    await render(Settings);
+    await expect.element(page.getByRole('tab', { name: 'RPCS3' })).toHaveAttribute('aria-selected', 'true');
+    await expect.element(page.getByText('L3 and R3 stay on the stick clicks.')).toBeInTheDocument();
+    await expect.element(page.getByRole('button', { name: 'Cross, bound to A. Press Enter to change.' })).toBeInTheDocument();
+    expect(c).toHaveBeenCalledWith('ps3');
+    expect(c).not.toHaveBeenCalledWith('classic');
+    vi.restoreAllMocks();
+  });
+
   const mock = async () => {
     const { api } = await import('../../state/api');
     const fx = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-classic-get.json')).default;

@@ -1,0 +1,8 @@
+{
+  "rev": "none",
+  "bindings": {
+    "cross": "B", "circle": "A", "square": "X", "triangle": "Y", "l1": "LT", "r1": "RT", "l2": "LB", "r2": "RB",
+    "start": "Menu", "select": "View", "ps": "Guide", "ls": "Right stick", "rs": "Left stick", "dp": "D-pad"
+  },
+  "deadZone": { "ls": 20, "rs": 12 }
+}

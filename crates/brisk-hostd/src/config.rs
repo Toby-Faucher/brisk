@@ -47,6 +47,8 @@ pub struct Config {
     pub dolphin_dir: PathBuf,
     /// melonDS's config dir, holding `melonDS.toml` (`BRISK_MELONDS_DIR`).
     pub melonds_dir: PathBuf,
+    /// RPCS3's config dir, holding `input_configs/` and `dev_hdd0/` (`BRISK_RPCS3_DIR`).
+    pub rpcs3_dir: PathBuf,
     /// Dolphin's user dir, holding `StateSaves/`, `GC/`, `Wii/` (`BRISK_DOLPHIN_USER_DIR`).
     pub dolphin_user_dir: PathBuf,
     /// The user's and the system's Flatpak folders (`FLATPAK_USER_DIR`, `FLATPAK_SYSTEM_DIR`), looked
@@ -122,6 +124,12 @@ impl Config {
                     .filter(|p| !p.as_os_str().is_empty())
                     .unwrap_or_else(|| home.join(".config"))
                     .join("melonDS")
+            }),
+            rpcs3_dir: env_path("BRISK_RPCS3_DIR").unwrap_or_else(|| {
+                env_path("XDG_CONFIG_HOME")
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| home.join(".config"))
+                    .join("rpcs3")
             }),
             // Dolphin's own rule: ~/.dolphin-emu if it exists, else XDG data home.
             dolphin_user_dir: env_path("BRISK_DOLPHIN_USER_DIR").unwrap_or_else(|| {

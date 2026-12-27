@@ -1,4 +1,4 @@
-//! The emulator controller editor (Dolphin and melonDS).
+//! The emulator controller editor (Dolphin, melonDS and RPCS3).
 
 use super::{AppState, blocking, err};
 use crate::controls::{Controls, CtlError, Kind as PadKind};

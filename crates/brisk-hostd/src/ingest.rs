@@ -43,6 +43,7 @@ pub fn folder(s: System) -> &'static str {
         System::GBC => "gbc",
         System::GBA => "gba",
         System::NDS => "nds",
+        System::PS3 => "ps3",
         System::Unknown => "unknown",
     }
 }
@@ -107,12 +108,38 @@ fn walk(dir: &Path, depth: usize, w: &mut Walk) {
         // A symlinked folder directly under the root is the owner's choice (~/Games/wii -> ~/roms);
         // anywhere else symlinks are not followed.
         let dir_like = ft.is_dir() || (ft.is_symlink() && depth == 0 && p.is_dir());
-        if dir_like {
+        if dir_like && crate::ps3::is_game_dir(&p) {
+            w.files.push(p); // one game, whatever is inside
+        } else if dir_like {
             if depth < MAX_DEPTH {
                 walk(&p, depth + 1, w);
             }
         } else if ft.is_file() && known_ext(name) {
             w.files.push(p);
+        }
+    }
+}
+
+/// The titles RPCS3 installed from packages, under `rpcs3_dir`. Only games: patches and install
+/// data sit in the same folder and are left out without being counted.
+///
+/// shortcut: `dev_hdd0` moved elsewhere with RPCS3's `vfs.yml` is not followed.
+fn scan_installed(rpcs3_dir: &Path, s: &mut Scan) {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(rpcs3_dir.join("dev_hdd0/game"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_str().is_some() && crate::ps3::is_game_dir(p))
+        .take(MAX_ENTRIES)
+        .collect();
+    dirs.sort();
+    for path in dirs {
+        if let Ok(id) = discid::identify(&path)
+            && id.system != System::Unknown
+        {
+            s.scanned += 1;
+            s.found.push(Found { path, id });
         }
     }
 }
@@ -142,11 +169,13 @@ pub fn scan(root: &Path) -> Scan {
     s
 }
 
-/// The stable part of the game id. Disc games: the 6-character disc ID. Cartridges: the first 16
+/// The stable part of the game id. Disc games: the disc ID (PS3: the serial). Cartridges: the first 16
 /// hex of discid's plain SHA-1, which is NOT the RetroAchievements hash.
 pub fn key(i: &Identity) -> Option<String> {
     match (&i.game_id, &i.hash) {
-        (Some(g), _) if matches!(i.system, System::Wii | System::GameCube) => Some(g.clone()),
+        (Some(g), _) if matches!(i.system, System::Wii | System::GameCube | System::PS3) => {
+            Some(g.clone())
+        }
         (_, Some(h)) => Some(h.chars().take(16).collect()),
         _ => None,
     }
@@ -565,6 +594,8 @@ pub(crate) fn scan_library_with(cfg: &Config, removed: RemovedGames) -> Result<S
         tombs_read(&cfg.data_dir)?;
     }
     let mut scan = scan(&cfg.games_dir);
+    // After the games folder, so the owner's own copy of a game wins over an installed one.
+    scan_installed(&cfg.rpcs3_dir, &mut scan);
     let found = std::mem::take(&mut scan.found);
     let merged = update(&cfg.data_dir, |recs| {
         let m = register(&cfg.data_dir, recs, found, "scan", removed);
@@ -640,7 +671,7 @@ fn place_with(
 
 /// `brisk-hostd add <file> [--move|--copy|--link]`: (exit code, message).
 pub fn add_cmd(cfg: &Config, args: &[String]) -> (i32, String) {
-    const USAGE: &str = "usage: brisk-hostd add <file> [--move|--copy|--link]";
+    const USAGE: &str = "usage: brisk-hostd add <file or PS3 game folder> [--move|--copy|--link]";
     let (mut file, mut mode) = (None, None);
     for a in args {
         let m = match a.as_str() {
@@ -677,6 +708,9 @@ pub fn add_cmd(cfg: &Config, args: &[String]) -> (i32, String) {
             1,
             format!("{file}: no emulator for {} yet", folder(id.system)),
         );
+    }
+    if src.is_dir() && mode.is_some() {
+        return (2, format!("{file}: a game folder is added where it is"));
     }
     let path = match mode {
         None => src,

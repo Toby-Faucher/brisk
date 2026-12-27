@@ -153,6 +153,7 @@ fn rig_with(emulators: Option<&str>, running: bool) -> T {
     cfg.data_dir = data;
     cfg.dolphin_dir = d.path().join("dolphin");
     cfg.melonds_dir = d.path().join("melonds");
+    cfg.rpcs3_dir = d.path().join("rpcs3");
     cfg.proc_dir = proc;
     cfg.steam_dir = d.path().join("nosteam");
     cfg.steam_key_file = d.path().join("nokey");
@@ -828,4 +829,47 @@ async fn ds_route_reads_and_writes_melonds_toml() {
     let stat = "901 (melonDS) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 1900 0 0";
     std::fs::write(p.join("stat"), stat).unwrap();
     assert_eq!(t.call("GET", url, true, None).await.1["running"], true);
+}
+
+const PS3_GET: &str = include_str!("fixtures/controls/v2-ps3-get.json");
+const PS3_PUT: &str = include_str!("fixtures/controls/v2-ps3-put.json");
+
+#[tokio::test]
+async fn ps3_routes_read_and_write_brisks_own_rpcs3_input_file() {
+    let t = rig_with(
+        Some(r#"[{"name":"Made Up","emulator":"rpcs3","file":"/games/ps3/x"}]"#),
+        false,
+    );
+    let url = "/api/emulators/rpcs3/controls/ps3";
+    let file = t.dir.path().join("rpcs3/input_configs/global/brisk.yml");
+    let (s, v) = t.call("GET", url, true, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v, serde_json::from_str::<Value>(PS3_GET).unwrap());
+    assert!(!file.exists(), "a GET never writes");
+    let (s, v) = t.call("PUT", url, true, Some(PS3_PUT.into())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let want: Value = serde_json::from_str(PS3_PUT).unwrap();
+    assert_eq!(v["bindings"], want["bindings"]);
+    assert_eq!(v["deadZone"], want["deadZone"]);
+    let text = std::fs::read_to_string(&file).unwrap();
+    for line in [
+        "    Cross: B\n",
+        "    L1: LZ+\n",
+        "    Left Stick Up: RY-\n",
+        "    Left Stick Deadzone: 51\n",
+        "    L3: Thumb L\n",
+    ] {
+        assert!(text.contains(line), "{line:?} in {text}");
+    }
+    // Each emulator's route only takes its own controller.
+    for u in [
+        "/api/emulators/dolphin/controls/ps3",
+        "/api/emulators/rpcs3/controls/ds",
+    ] {
+        assert_eq!(
+            t.call("GET", u, true, None).await.0,
+            StatusCode::NOT_FOUND,
+            "{u}"
+        );
+    }
 }

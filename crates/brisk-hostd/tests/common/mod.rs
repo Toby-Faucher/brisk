@@ -94,6 +94,7 @@ pub fn steam(base: &str, store_base: &str, key: Option<&str>) -> Steam {
     cfg.steam_dir = s;
     // Never the real machine's apps.
     cfg.flatpak_dirs = vec![];
+    cfg.rpcs3_dir = t.path().join("rpcs3");
     cfg.data_dir = t.path().join("data");
     cfg.steam_api_base = base.into();
     cfg.steam_store_base = store_base.into();
@@ -110,6 +111,7 @@ pub fn data_cfg(dir: &Path) -> Config {
     cfg.secret = SECRET.into();
     cfg.data_dir = dir.to_path_buf();
     cfg.flatpak_dirs = vec![];
+    cfg.rpcs3_dir = dir.join("rpcs3");
     cfg
 }
 

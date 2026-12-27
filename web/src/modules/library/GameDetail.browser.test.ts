@@ -803,6 +803,18 @@ describe('GameDetail', () => {
         .toHaveAttribute('href', '/settings#emulators/melonds/controllers');
       expect(c).toHaveBeenCalledWith('ds');
     });
+
+    it('a PS3 game asks for the PS3 mapping and links to RPCS3 in Settings', async () => {
+      vi.spyOn(api, 'gameInfo').mockResolvedValue(none);
+      const ps3 = (await import('../../../../crates/brisk-hostd/tests/fixtures/controls/v2-ps3-get.json')).default;
+      const c = vi.spyOn(api, 'emulatorControls').mockResolvedValue(ps3 as never);
+      await render(GameDetail, { props: props(mkw({ id: 'emu:rpcs3:TEST00001', name: 'Made Up', emulator: 'rpcs3', caps })) });
+      await expect.element(page.getByText(/RPCS3 uses one mapping for every PS3 game/)).toBeInTheDocument();
+      await expect
+        .element(page.getByRole('link', { name: 'Edit mappings' }))
+        .toHaveAttribute('href', '/settings#emulators/rpcs3/controllers');
+      expect(c).toHaveBeenCalledWith('ps3');
+    });
   });
 });
 

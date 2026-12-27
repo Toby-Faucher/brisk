@@ -1,5 +1,5 @@
-//! Read-only list of an emulator game's saves, from Dolphin's user directory or a melonDS game's
-//! folders. Only names, sizes and times are read, never save contents; paths are relative to the user
+//! Read-only list of an emulator game's saves, from Dolphin's user directory, a melonDS game's
+//! folders or RPCS3's `dev_hdd0`. Only names, sizes and times are read, never save contents; paths are relative to the user
 //! dir.
 //!
 //! Layout, checked against Dolphin's source (CommonPaths.h, State.cpp, UICommon.cpp, NandPaths.cpp,
@@ -21,6 +21,11 @@
 //! shortcut: states saved with "File..." (any name, `.mln` by default), the `.sav` that
 //! `Savestate.RelocSRAM` writes next to a state, and the `.2`+ suffixed files of a second instance are
 //! not listed.
+//!
+//! RPCS3 (checked against its source, cellSaveData.cpp): each save is a folder
+//! `dev_hdd0/home/00000001/savedata/<name>`, and a game names its folders after its serial.
+//! shortcut: saves of the first RPCS3 user only; a game that names its saves after another
+//! release's serial, or keeps them outside `savedata`, is not matched; save states are not listed.
 
 use serde::Serialize;
 use std::fs::Metadata;
@@ -292,6 +297,42 @@ pub fn list_melonds(rom: &Path, cfg: &Path) -> Option<Vec<SaveItem>> {
     Some(newest_first(out))
 }
 
+/// The save folders of the PS3 game with this serial, under RPCS3's config dir; `None` when that
+/// dir does not exist. Newest first.
+pub fn list_ps3(cfg: &Path, serial: &str) -> Option<Vec<SaveItem>> {
+    plain(cfg).or_else(|| std::fs::metadata(cfg).ok())?;
+    let parts = ["dev_hdd0", "home", "00000001", "savedata"];
+    let Some(base) = dir_under(cfg, &parts) else {
+        return Some(vec![]);
+    };
+    let out = std::fs::read_dir(&base)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(MAX_WALK)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !serial.is_empty() && n.starts_with(serial))
+        .filter_map(|n| {
+            let dir = dir_under(&base, &[&n])?;
+            let Tally {
+                files,
+                size,
+                newest: modified,
+            } = walk(&dir);
+            Some(SaveItem {
+                kind: Kind::GameSave,
+                path: rel(&[parts[0], parts[1], parts[2], parts[3], &n]),
+                name: n,
+                size,
+                modified,
+                files: Some(files),
+                note: None,
+            })
+        })
+        .collect();
+    Some(newest_first(out))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,6 +342,31 @@ mod tests {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, vec![0u8; len]).unwrap();
+    }
+
+    #[test]
+    fn ps3_saves_are_the_folders_named_after_the_serial() {
+        let t = tempfile::tempdir().unwrap();
+        let r = t.path();
+        put(
+            r,
+            "dev_hdd0/home/00000001/savedata/TEST00001-AUTO/a.bin",
+            10,
+        );
+        put(r, "dev_hdd0/home/00000001/savedata/TEST00001-AUTO/b.bin", 5);
+        put(r, "dev_hdd0/home/00000001/savedata/TEST00002-AUTO/a.bin", 1);
+        put(r, "dev_hdd0/home/00000001/savedata/TEST00001.txt", 1);
+        let got = list_ps3(r, "TEST00001").unwrap();
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!((got[0].size, got[0].files), (15, Some(2)));
+        assert_eq!(
+            got[0].path,
+            "dev_hdd0/home/00000001/savedata/TEST00001-AUTO"
+        );
+        assert!(list_ps3(r, "").unwrap().is_empty());
+        assert_eq!(list_ps3(&r.join("nope"), "TEST00001"), None);
+        let empty = tempfile::tempdir().unwrap();
+        assert!(list_ps3(empty.path(), "TEST00001").unwrap().is_empty());
     }
 
     fn tree() -> tempfile::TempDir {

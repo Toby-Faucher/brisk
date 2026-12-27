@@ -219,6 +219,7 @@ fn cfg(d: &Path) -> Config {
     let mut c = Config::from_env(d.join("dist"));
     c.games_dir = d.join("Games");
     c.data_dir = d.join("data");
+    c.rpcs3_dir = d.join("rpcs3");
     c
 }
 
@@ -550,4 +551,86 @@ fn scan_counts_a_non_utf8_name_as_broken_and_skips_it() {
     std::fs::write(d.path().join(name), b"").unwrap();
     let s = scan(d.path());
     assert_eq!((s.broken, s.scanned, s.found.len()), (1, 0, 0));
+}
+
+#[test]
+fn scan_takes_a_ps3_folder_or_image_as_one_game() {
+    use crate::ps3::fake;
+    let d = tempfile::tempdir().unwrap();
+    let r = d.path();
+    fake::disc_dir(&r.join("ps3/Disc Game"), "TEST00001", "Disc Game\u{2122}");
+    // A file with a game extension inside a game folder is part of that game.
+    put(
+        r,
+        "ps3/Disc Game/PS3_GAME/USRDIR/movie.iso",
+        &disc(b"RMCE01", true, "A"),
+    );
+    fake::iso(&r.join("ps3/image.iso"), "TEST00002", "Imaged Game");
+    fake::installed_dir(&r.join("ps3/patch"), "TEST00003", "Patch", "GD");
+    // Not a game folder yet: walked like any other.
+    put(
+        r,
+        "ps3/half/PS3_GAME/PARAM.SFO",
+        &fake::game_sfo("TEST00004", "Half", "DG"),
+    );
+    let s = scan(r);
+    assert_eq!(names(&s, r), ["ps3/Disc Game", "ps3/image.iso"]);
+    assert_eq!((s.scanned, s.unknown, s.broken), (3, 1, 0));
+    let recs: Vec<_> = s
+        .found
+        .iter()
+        .map(|f| record(&f.path, &f.id, "scan").unwrap())
+        .collect();
+    let got: Vec<_> = recs
+        .iter()
+        .map(|r| (r.id.as_str(), r.name.as_str(), r.system.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("emu:rpcs3:TEST00001", "Disc Game", Some("ps3")),
+            ("emu:rpcs3:TEST00002", "Imaged Game", Some("ps3")),
+        ]
+    );
+    assert!(recs.iter().all(crate::emu::present));
+}
+
+#[test]
+fn a_library_scan_also_lists_what_rpcs3_installed_once() {
+    use crate::ps3::fake;
+    let d = tempfile::tempdir().unwrap();
+    let c = cfg(d.path());
+    let hdd = c.rpcs3_dir.join("dev_hdd0/game");
+    fake::installed_dir(&hdd.join("TEST00005"), "TEST00005", "From A Package", "HG");
+    fake::installed_dir(&hdd.join("TEST00006"), "TEST00006", "Install Data", "GD");
+    // Also in the games folder: that copy is the one kept.
+    fake::installed_dir(&hdd.join("TEST00001"), "TEST00001", "Installed Copy", "HG");
+    let own = c.games_dir.join("ps3/Mine");
+    fake::disc_dir(&own, "TEST00001", "Mine");
+    let report = scan_library(&c).unwrap();
+    assert_eq!(report.merged.added.len(), 2, "{:?}", report.merged);
+    assert_eq!((report.merged.duplicates, report.scan.unknown), (1, 0));
+    let recs = emu::load(&c.data_dir);
+    let files: Vec<_> = recs.iter().map(|r| r.file.clone()).collect();
+    assert_eq!(files, [own, hdd.join("TEST00005")]);
+    // A second scan changes nothing.
+    assert!(scan_library(&c).unwrap().merged.added.is_empty());
+}
+
+#[test]
+fn add_takes_a_ps3_folder_where_it_is() {
+    use crate::ps3::fake;
+    let d = tempfile::tempdir().unwrap();
+    let c = cfg(d.path());
+    let game = d.path().join("elsewhere/Game");
+    fake::disc_dir(&game, "TEST00007", "Elsewhere");
+    let g = game.to_str().unwrap();
+    assert_eq!(add_cmd(&c, &args(&[g, "--move"])).0, 2);
+    assert!(game.is_dir());
+    assert_eq!(
+        add_cmd(&c, &args(&[g])),
+        (0, "added emu:rpcs3:TEST00007".into())
+    );
+    let plain = d.path().join("elsewhere");
+    assert_eq!(add_cmd(&c, &args(&[plain.to_str().unwrap()])).0, 1);
 }

@@ -7,7 +7,7 @@
 
 <section class="fold" aria-label="Games folder">
   <h3>Games folder</h3>
-  <p>Each machine keeps its games in the <code>Games</code> folder in its home folder. Games you add from the Library are saved there, in one folder per system, picked from the file itself. For example <code>wii</code>, <code>gamecube</code> and <code>nds</code>.</p>
+  <p>Each machine keeps its games in the <code>Games</code> folder in its home folder. Games you add from the Library are saved there, in one folder per system, picked from the file itself. For example <code>wii</code>, <code>gamecube</code>, <code>nds</code> and <code>ps3</code>. A PS3 game can be an <code>.iso</code> file or a whole game folder; copy a folder there yourself, then scan.</p>
   <p class="lab">You can also copy game files into that folder yourself. Press Scan to add them to the Library. Removing a game from the Library never deletes its file.</p>
   <ScanGames />
 </section>

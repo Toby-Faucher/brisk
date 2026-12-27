@@ -11,6 +11,7 @@
   const VIEW: Record<string, Record<string, Component<{ focusKey?: number; emu?: string }>>> = {
     dolphin: { controllers: EmulatorMappings, launch: EmulatorLaunch, folders: Folders, art: ArtDetails },
     melonds: { controllers: EmulatorMappings, launch: EmulatorLaunch, folders: Folders, art: ArtDetails },
+    rpcs3: { controllers: EmulatorMappings, launch: EmulatorLaunch, folders: Folders, art: ArtDetails },
   };
   let { emu, section, focusKey = 0, onpick }: { emu: string; section: string; focusKey?: number; onpick: (emu: string, section: string) => void } = $props();
   const e = $derived(emulatorOf(emu));

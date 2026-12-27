@@ -239,7 +239,8 @@ file header, never the name. Three ways in; all end in a library card:
   `POST /api/library/scan`. `BRISK_SCAN_ON_START=1` also scans when hostd starts.
 - On the machine: `brisk-hostd add <file> [--move|--copy|--link]` (no server needed).
 
-Only Wii and GameCube have an emulator today. Other systems are stored in their folder but get no card yet.
+Wii, GameCube, DS and PS3 have an emulator today (PS3: see "RPCS3 (PS3) on the games VM" below). Other
+systems are stored in their folder but get no card yet.
 "Remove" in a game's menu forgets the card and keeps the file; a scan finds it again.
 The games VM's `~/roms` keeps working as it is. To fold it in later: `ln -s ~/roms ~/Games/wii`.
 
@@ -315,7 +316,7 @@ Setup, on each machine that has emulator games:
 How it runs:
 
 - A new game (scan or upload finish) is looked up once, in the background, one game at a time with a pause between calls. There is no timer and `/api/games` never starts a lookup.
-- The title comes from the disc header stored in the library record. Tags such as `(USA)`, a `Disc 1` suffix and a trailing `Wii` or `GameCube` are dropped before the search.
+- The title comes from the game itself (the disc header, or `PARAM.SFO` on PS3), stored in the library record. Tags such as `(USA)`, a `Disc 1` suffix and a trailing `Wii` or `GameCube` are dropped before the search.
 - One clear match is taken and its art is fetched. An unsure match fetches nothing: up to three candidates wait in Settings > Emulators > Dolphin > Art and details, where you pick one or press None of these. A None answer is remembered.
 - Game panel: Find art, or Choose different art, clears the match and searches again (once per 30 seconds per game).
 
@@ -357,6 +358,58 @@ name, so it assumes one such pad. With two, the index changes and the mapping mi
 Quit on a Dolphin game closes its window and waits about 5 s, sends SIGTERM and waits about 10 s more, then
 reports still running so the UI can offer Force quit. Nothing is killed without that tap.
 Dolphin reads its config only at start. After a change, quit Dolphin and start the game again.
+
+## RPCS3 (PS3) on the games VM
+
+Brisk lists PS3 games next to the others. Play starts
+`rpcs3 --no-gui --fullscreen --input-config brisk <game>` on the host.
+
+This has not been run on a real machine. The command line, file formats and config names come from RPCS3's
+source (commit 127867be, 2026-12-23).
+
+Set up once, as the games user:
+
+1. Install RPCS3, the official AppImage from <https://rpcs3.net/download>, so that it runs as `rpcs3` from
+   hostd's `PATH`. For example `sudo install -m755 rpcs3-*.AppImage /usr/local/bin/rpcs3`.
+2. Open RPCS3 once on the machine's desktop and accept its welcome window. Brisk starts games without that
+   window, so a first run from Brisk would have nothing to click.
+3. In RPCS3: File > Install Firmware, and pick your own `PS3UPDAT.PUP`. Brisk never downloads firmware or games.
+4. Put your own dumps in `~/Games/ps3/`. Three shapes work:
+   - a disc folder (the one that holds `PS3_GAME`);
+   - an `.iso`. An encrypted one needs its `.dkey` next to it (same name), or in `~/.config/rpcs3/data/redump/`;
+   - an installed title's folder (`PARAM.SFO` and `USRDIR/EBOOT.BIN`).
+   PKG games installed through RPCS3 itself stay where it put them, and a scan finds them there.
+5. In Brisk press "Scan games folder". Names and ids come from each game's `PARAM.SFO`.
+
+The library page can upload an `.iso`, but not a folder or a `.dkey`. Copy those over yourself.
+
+**Controller.** Before the first game Brisk writes `~/.config/rpcs3/input_configs/global/brisk.yml`
+(`deploy/rpcs3/brisk.yml`): the streamed pad by position, so Cross is A. Change it in Settings > Emulators >
+RPCS3 > Controllers. It only affects games Brisk starts.
+
+RPCS3 looks for the pad only while a game boots, and the streamed pad can appear just after the stream
+connects. So Brisk waits up to 5 s for it before starting a PS3 game. With no pad at all the game starts after
+those 5 s. If a pad is connected later and does nothing, quit the game and start it again.
+
+**Quit.** Brisk sets `confirmationBoxExitGame=false` in `~/.config/rpcs3/GuiConfigs/CurrentSettings.ini`
+(only when the file says nothing about it), so closing the window does not stop at an "Exit Game?" box.
+PS3 games do not save on close: save in the game first.
+
+**Limits.**
+
+- One PS3 game at a time. Play on a second one is refused while RPCS3 is open.
+- No achievements (RPCS3 has no RetroAchievements support).
+- The saves list shows the first RPCS3 user's save folders whose names start with the game's serial. Save
+  states are not listed.
+- Folder games show no size.
+- A `dev_hdd0` moved elsewhere with RPCS3's `vfs.yml` is not scanned.
+
+**Check on the real machine** after the first game:
+
+1. `swaymsg -t get_tree` shows the game window's class or app id as `rpcs3`.
+2. `ps -o comm= -C rpcs3` or `ps -o comm,args ax | grep -i rpcs3`: a process named `rpcs3` or
+   `AppRun.wrapped` has the game's path in its arguments. Without that, Brisk cannot tell the game is running.
+3. The pad moves the game, and Quit on the page closes it.
 
 ## RetroAchievements
 Brisk shows your RetroAchievements progress for Wii and GameCube games, read-only. Dolphin earns the
@@ -406,6 +459,9 @@ A game only has saves when its id ends in the 6-character disc id (like `RMCE01`
 Checked against Dolphin's source: the user dir rules (`~/.dolphin-emu` if present, else XDG data home),
 `StateSaves/<GameID>.sNN`, the memory card names `GC/MemoryCard{A,B}.<region>[.<blocks>].raw`, the GCI folder
 `GC/<region>/Card A`, and the Wii save path `Wii/title/<hi>/<lo>/data` with hi `00010000` or `00010004`.
+
+For a PS3 game it lists the folders in RPCS3's `dev_hdd0/home/00000001/savedata/` that start with the game's
+serial (`BRISK_RPCS3_DIR`).
 
 Assumed, not seen in the source: 10 save slots, the region folder names (USA, EUR, JPN or JAP), and that a
 disc game's low title id is the first four characters of the disc id in hex. Nothing was run against a real
