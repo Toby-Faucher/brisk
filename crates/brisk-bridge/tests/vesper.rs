@@ -166,17 +166,22 @@ async fn a_reader_that_stops_costs_the_stream_nothing() {
         asked += u32::from(rig.tee.picture(&pic(i, i == 1)));
         tokio::task::yield_now().await;
     }
-    assert_eq!(asked, 1, "one key frame asked for, not one per frame");
+    // Longer than a key frame may be asked for again.
+    for i in 1..=10 {
+        sleep(Duration::from_millis(100)).await;
+        asked += u32::from(rig.tee.picture(&pic(i, false)));
+    }
+    assert_eq!(asked, 0, "a key frame it could not take");
     // What it reads now has no hole before the next key frame.
-    let _ = rig.tee.picture(&pic(301, false));
     let mut last = 0;
     while let Ok(Some(m)) = timeout(Duration::from_millis(200), read(&mut s)).await {
         assert_eq!(m[10], last + 1, "a frame is missing");
         last = m[10];
     }
     assert!(last > 0);
-    let _ = rig.tee.picture(&pic(200, false));
-    let _ = rig.tee.picture(&pic(302, true));
+    assert!(rig.tee.picture(&pic(200, false)), "it reads again");
+    assert!(!rig.tee.picture(&pic(201, false)), "asked for already");
+    assert!(!rig.tee.picture(&pic(202, true)));
     assert_eq!(next(&mut s).await[..2], [PICTURE, IDR]);
 }
 

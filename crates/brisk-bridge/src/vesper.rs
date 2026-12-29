@@ -129,7 +129,9 @@ impl Tee {
         }
         let now = monotonic_ns();
         let due = self.asked_ns.is_none_or(|t| now - t >= KEY_EVERY_NS);
-        let ask = due && (self.line.key.swap(false, Ordering::AcqRel) || self.broken);
+        // Nobody could take it while the queue is full, and the page's own viewer would pay for it.
+        let room = self.q.capacity() >= QUEUE / 2;
+        let ask = due && room && (self.line.key.swap(false, Ordering::AcqRel) || self.broken);
         if ask {
             self.asked_ns = Some(now);
         }

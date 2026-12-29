@@ -30,7 +30,8 @@ You need a Vesper server with games on. Its `docs/game-night.md` says how, and g
 2. Put the token in a file that only you can read (mode 600).
 3. Give hostd `BRISK_VESPER_SOCK`, for example in a drop-in of its unit, and restart it. The bridge inherits it.
 4. Start `brisk-vesper` as the same user with the variables in [env.md](env.md#game-night-brisk-vesper).
-5. Start a stream in brisk with H.264 as its codec. Leave the page open: the game is in the call only while it streams.
+5. Start a stream in brisk with H.264 as its codec, **at most 60 fps and 30 Mbit/s**: the Vesper server refuses more, and says so to the person who
+   brought the game in. Some presets are over it (Crisp is 40 Mbit/s, Balanced at 1440p is 36). Leave the page open: the game is in the call only while it streams.
 6. In Vesper, a moderator presses **Bring a game in**.
 
 To turn it off, stop `brisk-vesper`, remove `BRISK_VESPER_SOCK` and restart hostd. Nothing else was changed.
@@ -40,10 +41,12 @@ To turn it off, stop `brisk-vesper`, remove `BRISK_VESPER_SOCK` and restart host
 | Event | Result |
 |---|---|
 | `brisk-vesper` is not running | The stream goes on as always. The bridge tries the socket again each second. |
-| The call is slow to take frames | The bridge drops frames for the call only, then asks Sunshine for a key frame. |
+| The call is slow to take frames | The bridge drops frames for the call only. When it takes them again, the bridge asks Sunshine for one key frame. |
 | The stream uses HEVC or AV1 | It is not offered to the call, and the bridge logs why. |
 | No pad message for 1 second while something is held | Everything is let go (`input.rs`, the same rule as for the page). |
+| The connection of the player, or of whoever brought the game in, to the Vesper server drops | The pad is taken back. The host gives it out again. |
 | The player leaves, or the pad is taken back | Everything is let go and gamepad 4 is unplugged. |
+| The media connection to the Vesper server breaks, even for a moment | Everything is let go and the game leaves the call. `brisk-vesper` logs it and is ready again after 5 seconds. Press **Bring a game in** again. |
 | The stream ends | The game leaves the call. |
 
 The friend's pad does not rumble.

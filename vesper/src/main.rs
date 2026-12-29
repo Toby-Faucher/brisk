@@ -21,6 +21,7 @@ use call::{Call, Event, Send};
 
 type Error = Box<dyn std::error::Error + std::marker::Send + Sync>;
 
+const LOST: &str = "the media connection to the call broke, so the game left the call. In Vesper, bring it in again";
 const AGAIN: Duration = Duration::from_secs(5);
 /// The most the server takes for a message.
 const TAKES: Duration = Duration::from_secs(5);
@@ -43,7 +44,13 @@ enum Order {
 enum Say<'a> {
     Ready,
     Join { offer: &'a str },
-    Share { fps: u16, bitrate_kbps: u32 },
+    Share { fps: u8, bitrate_kbps: u32 },
+}
+
+/// A rate that does not fit the server's field is far over its limit too, and it says so to the host.
+fn share(fps: u16, bitrate_kbps: u32) -> Say<'static> {
+    let fps = fps.try_into().unwrap_or(u8::MAX);
+    Say::Share { fps, bitrate_kbps }
 }
 
 struct Config {
@@ -165,19 +172,16 @@ async fn session(cfg: &Config, b: &mut Bridge) -> Result<(), Error> {
             }
             e = event(&mut show) => match e {
                 Event::Connected => {
-                    say!(Say::Share { fps: b.fps, bitrate_kbps: b.kbps });
+                    say!(share(b.fps, b.kbps));
                     if let Some(s) = &mut show {
                         s.shared = true;
                     }
                 }
                 Event::WantKey => b.want_key().await?,
                 Event::Pad(p) => b.pad(p).await?,
-                Event::Lost => {
-                    // Join again on a new way.
-                    b.pad(None).await?;
-                    let s = show.insert(Show::start(server)?);
-                    say!(Say::Join { offer: &s.call.offer });
-                }
+                // The server takes a game out of the call when it joins twice, so nobody plays on through a break. Leaving
+                // says the same sooner.
+                Event::Lost => return Err(LOST.into()),
             },
             m = ws.next() => {
                 heard = Instant::now();
@@ -261,6 +265,8 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::AsyncWriteExt;
+
     use super::*;
 
     #[test]
@@ -300,13 +306,13 @@ mod tests {
             json(Say::Join { offer: "v=0" }),
             r#"{"type":"join","offer":"v=0"}"#
         );
-        let share = Say::Share {
-            fps: 60,
-            bitrate_kbps: 20_000,
-        };
         assert_eq!(
-            json(share),
+            json(share(60, 20_000)),
             r#"{"type":"share","fps":60,"bitrate_kbps":20000}"#
+        );
+        assert_eq!(
+            json(share(360, 20_000)),
+            r#"{"type":"share","fps":255,"bitrate_kbps":20000}"#
         );
         for (order, want) in [
             (r#"{"type":"open"}"#, "Open"),
@@ -316,5 +322,43 @@ mod tests {
             let o: Order = serde_json::from_str(order).unwrap();
             assert_eq!(format!("{o:?}"), want);
         }
+    }
+    #[tokio::test]
+    async fn a_broken_media_connection_ends_the_game_and_is_not_joined_again() {
+        let (near, mut far) = tokio::net::UnixStream::pair().unwrap();
+        // The bridge's hello: version 1, 1920x1080 at 60 fps and 20 Mbit/s.
+        let hello = [12, 0, 0, 0, 1, 1, 128, 7, 56, 4, 60, 0, 32, 78, 0, 0];
+        far.write_all(&hello).await.unwrap();
+        let mut b = Bridge::open(near).await.unwrap();
+        assert_eq!((b.fps, b.kbps), (60, 20_000));
+
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let cfg = Config {
+            sock: PathBuf::new(),
+            url: format!("ws://{}/ws/game", l.local_addr().unwrap()),
+            token: "test-token-1".into(),
+            media: None,
+        };
+        // A server that wants the game, and whose answer no connection can come of.
+        let server = async {
+            let (tcp, _) = l.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            for order in [r#"{"type":"open"}"#, r#"{"type":"answer","sdp":"none"}"#] {
+                ws.send(Message::text(order)).await.unwrap();
+            }
+            let mut said = Vec::new();
+            while let Some(Ok(Message::Text(m))) = ws.next().await {
+                let m: serde_json::Value = serde_json::from_str(&m).unwrap();
+                said.push(m["type"].as_str().unwrap().to_owned());
+                if said.len() > 2 {
+                    break;
+                }
+            }
+            said
+        };
+        let both = async { tokio::join!(session(&cfg, &mut b), server) };
+        let (ended, said) = tokio::time::timeout(TAKES, both).await.unwrap();
+        assert_eq!(ended.unwrap_err().to_string(), LOST);
+        assert_eq!(said, ["ready", "join"]);
     }
 }
