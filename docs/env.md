@@ -48,6 +48,16 @@ Fixed, not configurable: hostd listens on `127.0.0.1:8443` and checks the `Host`
 | `BRISK_PLAYTIME_POLL_S` | How often hostd checks which emulator games run, to count playtime into `playtime.json` (seconds, 5 to 15). | `15` | `hostd/src/config.rs`, `playtime.rs` |
 | `BRISK_SPAWN_SCOPE` | `1` starts spawned programs (Steam launches) in their own `systemd-run --user --scope`. Set by `deploy/brisk-hostd.service`. | unset | `hostd/src/host.rs` |
 | `BRISK_TAP_SOCK` | Unix socket where Sunshine's tap sends encoded frames. | `$XDG_RUNTIME_DIR/brisk/tap.sock` | `brisk-client/src/tap.rs` (used by `brisk-bridge` and `brisk-probe`) |
+| `BRISK_VESPER_SOCK` | Game night: the Unix socket of `brisk-vesper`, which also gets the stream and gives back one gamepad ([game-night.md](game-night.md)). Unset or empty = off. | unset | `brisk-bridge/src/vesper.rs` |
+
+## Game night (`brisk-vesper`)
+
+| Variable | Meaning | Default | Read in |
+|---|---|---|---|
+| `BRISK_VESPER_SOCK` | The socket it listens on. The same value as the bridge's. | required | `vesper/src/main.rs` |
+| `BRISK_VESPER_SERVER` | The Vesper server's address for games, `wss://<server>/ws/game`. `ws://` only to loopback, for tests. | required | `vesper/src/main.rs` |
+| `BRISK_VESPER_TOKEN_FILE` | File with the token of `vesper-server game-token`, one line (0600). | required | `vesper/src/main.rs` |
+| `BRISK_VESPER_MEDIA` | `ip:port` to send picture and sound to, in place of the address the server offers. For a server on the same network. | the server's own | `vesper/src/main.rs` |
 
 ## Build time (hostd `embed` feature)
 

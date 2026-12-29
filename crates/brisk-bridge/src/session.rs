@@ -26,6 +26,7 @@ use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::rate::{RateControl, Why};
+use crate::vesper::Tee;
 use crate::{input, mic, wt};
 
 /// More unacknowledged frame streams than this means the browser is behind.
@@ -681,6 +682,7 @@ enum Ev {
 /// replaces the old one (a reloaded tab). Each viewer's input streams feed `input` (sent to the
 /// host by [`input::send_loop`], which runs beside this). `rate` lowers the bitrate when the link
 /// is too slow for it; without it, or on a Sunshine that cannot, the bitrate stays as it was asked.
+/// `tee` also gets every frame and Opus packet, viewer or not.
 #[expect(clippy::too_many_arguments)]
 pub async fn forward(
     tap: &mut TapConn,
@@ -691,6 +693,7 @@ pub async fn forward(
     arx: &mut AudioRx,
     input: &Arc<input::Shared>,
     mut rate: Option<RateControl>,
+    mut tee: Option<Tee>,
     r: &mut Report,
 ) -> brisk_client::Result<()> {
     let acceptor = wt::Acceptor::new(token, HANDSHAKE_WAIT);
@@ -764,6 +767,9 @@ pub async fn forward(
                 }
                 if f.capture_ns != 0 {
                     r.tap_capture.add(f.tap_ns.saturating_sub(f.capture_ns));
+                }
+                if tee.as_mut().is_some_and(|t| t.picture(&f)) {
+                    request_idr(ctl).await?;
                 }
                 let Some(v) = viewer.as_mut() else { continue };
                 let now = monotonic_ns();
@@ -853,6 +859,9 @@ pub async fn forward(
                     _ => arx.poll(monotonic_ns()),
                 };
                 for f in fs {
+                    if let Some(t) = &tee {
+                        t.sound(&f);
+                    }
                     if let Some(v) = &viewer {
                         send_audio(&v.s, &f, &mut arx.stats);
                     }

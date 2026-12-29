@@ -42,6 +42,8 @@ scripts: [env.md](env.md).
   (rustix's syscall tables, pure Rust, no C; added 2026-10-26 with the pidfd work); read the header of that
   file for why `libc`, `autocfg` and `windows-sys` are not listed. graviola (Steam HTTPS) passes without an
   entry: its verified assembly is Rust `global_asm!`, no C compiler runs.
+- **`vesper/`** (`brisk-vesper`, [game-night.md](game-night.md)) is a workspace of its own with its own lockfile and `deny.toml`, like
+  `fuzz/`: its WebRTC library needs `aws-lc-sys`, which the rest of brisk bans. `scripts/check.sh vesper` checks it.
 - **New crates: 14-day rule.** Pin new dependencies exactly (`=x.y.z`) to the newest release at least 14
   days old (crates.io publish date), including new transitive crates (`cargo update -p <crate> --precise`),
   unless it is a security fix. 2026-10-26: ureq 3.4.2 (3.5.0 too new), rustls-graviola 0.4.0, graviola

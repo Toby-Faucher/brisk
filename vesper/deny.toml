@@ -1,0 +1,22 @@
+# `cargo deny` for brisk-vesper. The root deny.toml bans aws-lc-sys and second versions; this graph has both on purpose.
+
+[advisories]
+unmaintained = "workspace"
+yanked = "deny"
+
+[licenses]
+private = { ignore = true }
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+deny = [
+    { crate = "openssl-sys", reason = "aws-lc-rs is the one crypto library here" },
+    { crate = "ring", reason = "aws-lc-rs is the one crypto library here" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

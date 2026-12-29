@@ -4,7 +4,7 @@
 # meant for bawn; BRISK_NO_CAP=1 runs them plain (CI).
 set -euo pipefail
 
-all=(fmt clippy test doc deny pure wording embed scripts web browser)
+all=(fmt clippy test doc deny pure wording embed vesper scripts web browser)
 usage() {
   cat <<EOF
 Usage: scripts/check.sh [step]...
@@ -18,6 +18,7 @@ Steps:
   pure     scripts/check-pure-rust.sh
   wording  scripts/check-wording.sh
   embed    clippy and nextest with the embed feature
+  vesper   fmt, clippy, tests and cargo deny for vesper/ (its own workspace)
   scripts  every scripts/test-*.sh, 300 s each
   web      npm run ci and npm audit --audit-level=high in web/ (the audit asks the registry)
   browser  browser tests and the spring token check in web/
@@ -31,7 +32,7 @@ for a in "$@"; do
   case $a in
     -h | --help) usage; exit 0 ;;
     fast) steps+=(fmt clippy test) ;;
-    fmt | clippy | test | doc | deny | pure | wording | embed | scripts | web | browser | fuzz) steps+=("$a") ;;
+    fmt | clippy | test | doc | deny | pure | wording | embed | vesper | scripts | web | browser | fuzz) steps+=("$a") ;;
     *) echo "unknown step: $a" >&2; usage >&2; exit 2 ;;
   esac
 done
@@ -59,6 +60,14 @@ run_step() {
       BRISK_EMBED_DIR=$embed capped cargo clippy --workspace --all-targets --features brisk-hostd/embed -- -D warnings
       step "nextest, embed feature"
       BRISK_EMBED_DIR=$embed capped cargo nextest run -p brisk-hostd --features embed --profile ci
+      ;;
+    vesper)
+      step "vesper: fmt, clippy, tests"
+      capped cargo fmt --manifest-path vesper/Cargo.toml --check
+      capped cargo clippy --locked --manifest-path vesper/Cargo.toml --all-targets -- -D warnings
+      capped cargo test --locked --manifest-path vesper/Cargo.toml
+      step "vesper: cargo deny"
+      capped cargo deny --manifest-path vesper/Cargo.toml check
       ;;
     scripts)
       for t in scripts/test-*.sh; do

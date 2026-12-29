@@ -23,6 +23,7 @@
 
 use brisk_bridge::rate::RateControl;
 use brisk_bridge::session::{AudioRx, Report, forward};
+use brisk_bridge::vesper::Tee;
 use brisk_bridge::{input, wt};
 use brisk_client::control::ControlSession;
 use brisk_client::identity::{ServerCert, default_config_dir, load_identity};
@@ -230,7 +231,7 @@ async fn run(a: Args) -> brisk_client::Result<()> {
     let deadline = start
         + a.secs
             .map_or(Duration::from_secs(365 * 86400), Duration::from_secs);
-    let (host, ep, token, rep) = (a.host.clone(), &ep, &token, &mut report);
+    let (host, ep, token, asked, rep) = (a.host.clone(), &ep, &token, &cfg, &mut report);
     let during = |p: StreamPorts, mut stop: Stop| async move {
         let mut id = [0u8; 4];
         SystemRng.fill(&mut id);
@@ -277,9 +278,10 @@ async fn run(a: Args) -> brisk_client::Result<()> {
             let run = c.run_until_with(deadline, &mut sink);
             let mut arx = AudioRx::new(p.enc_flags, p.key.rikey, p.key.rikeyid);
             let rate = a.auto_bitrate.then(|| RateControl::new(cfg.fps));
+            let tee = Tee::from_env(asked, &inp);
             let r = tokio::select! {
                 r = run => r,
-                r = forward(&mut tap, ep, token, &h, &mut arx_q, &mut arx, &inp, rate, rep) => r,
+                r = forward(&mut tap, ep, token, &h, &mut arx_q, &mut arx, &inp, rate, tee, rep) => r,
                 r = input::send_loop(&inp, |ev| h.send_input(ev)) => r,
                 _ = stop.requested() => {
                     stopping(&stop);
