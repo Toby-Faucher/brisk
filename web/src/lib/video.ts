@@ -199,6 +199,15 @@ export interface VideoStats {
   keyRequests: number;
   decodeQueueSize: number;
   lastError: string | null;
+  /// `performance.now()` of the last whole frame, the last key frame and the last picture drawn; null = none yet.
+  lastFrameAt: number | null;
+  lastKeyAt: number | null;
+  lastDrawnAt: number | null;
+  /// Frames received since that picture, and their bytes.
+  undrawnFrames: number;
+  undrawnBytes: number;
+  /// `VideoDecoder.state`; null = no decoder yet.
+  decoderState: string | null;
   /// `FrameHeader.rate` of the last frame.
   rate?: number;
   /// Windows of the last 600 frames, ms.
@@ -222,6 +231,10 @@ export interface VideoStats {
 
 export interface Video {
   stats: VideoStats;
+  /// Asks the bridge for a key frame, also when no frames arrive.
+  askKey(): void;
+  /// A new decoder in place of a stuck one; it starts at the next key frame, which this asks for.
+  restartDecoder(): void;
   /// Test hook: stop reading new streams for `ms` (simulates a stalled tab).
   stall(ms: number): void;
   /// Starts the frame-callback probe (`rafMs`, raf gaps in `stalls`): it makes the browser run a page frame per refresh.
@@ -253,8 +266,18 @@ export function startVideo(
     streamsReset: 0,
     decodeErrors: 0,
     keyRequests: 0,
-    decodeQueueSize: 0,
+    get decodeQueueSize() {
+      return decoder?.decodeQueueSize ?? 0;
+    },
     lastError: null,
+    lastFrameAt: null,
+    lastKeyAt: null,
+    lastDrawnAt: null,
+    undrawnFrames: 0,
+    undrawnBytes: 0,
+    get decoderState() {
+      return decoder?.state ?? null;
+    },
     bridgeCaptureMs: new Window(),
     decodeMs: new Window(),
     presentMs: new Window(),
@@ -277,6 +300,8 @@ export function startVideo(
   let prev: { arrival: number; bridgeMs: number } | null = null;
   let lastAsk = -Infinity;
   let stallUntil = 0;
+  // The rAF probe stops with the session, so a closed stream costs nothing per frame.
+  let ended = false;
 
   const askKey = () => {
     const now = performance.now();
@@ -296,8 +321,9 @@ export function startVideo(
   };
 
   const newDecoder = () => {
-    decoder = new VideoDecoder({
+    const d = new VideoDecoder({
       output: (frame) => {
+        if (d !== decoder) return frame.close(); // replaced meanwhile
         const now = performance.now();
         const t = decodeStart.get(frame.timestamp);
         if (t !== undefined) {
@@ -319,10 +345,15 @@ export function startVideo(
           frame.close();
         }
         stats.drawMs.push(d1 - d0);
-        stats.framesPresented++;
         stats.presentMs.push(d1 - now);
+        // The browser took the canvas away (its graphics process restarted): nothing was shown.
+        if (ctx.isContextLost?.()) return;
+        stats.framesPresented++;
+        stats.lastDrawnAt = d1;
+        stats.undrawnFrames = stats.undrawnBytes = 0;
       },
       error: (e) => {
+        if (d !== decoder) return;
         stats.decodeErrors++;
         stats.lastError = String(e);
         decodeStart.clear();
@@ -334,6 +365,20 @@ export function startVideo(
         askKey();
       },
     });
+    decoder = d;
+  };
+
+  const restartDecoder = () => {
+    if (ended) return;
+    if (config) {
+      const old = decoder;
+      decodeStart.clear();
+      gate.reset();
+      newDecoder();
+      decoder!.configure(config);
+      if (old && old.state !== 'closed') old.close();
+    }
+    askKey();
   };
 
   const configure = async (codec: string) => {
@@ -369,6 +414,10 @@ export function startVideo(
     stats.rate = h.rate;
     stats.bytesReceived += b.length;
     stats.lastBytes = b.length - HEADER_LEN;
+    stats.lastFrameAt = arrival;
+    if (h.idr) stats.lastKeyAt = arrival;
+    stats.undrawnFrames++;
+    stats.undrawnBytes += b.length;
     if (stats.lastBytes < 300) {
       if (++stats.tinyRun > stats.tinyMax) stats.tinyMax = stats.tinyRun;
     } else {
@@ -401,7 +450,6 @@ export function startVideo(
       stats.framesDropped++;
       return;
     }
-    stats.decodeQueueSize = decoder!.decodeQueueSize;
     const g = gate.accept(h.idx, h.idr, decoder!.decodeQueueSize);
     if (g.askKey) askKey();
     if (!g.decode) {
@@ -434,8 +482,6 @@ export function startVideo(
     lastRaf = t;
     if (!ended) requestAnimationFrame(paint);
   };
-  // The rAF probe stops with the session, so a closed stream costs nothing per frame.
-  let ended = false;
   const onClosed = () => {
     ended = true;
     if (decoder && decoder.state !== 'closed') decoder.close();
@@ -484,6 +530,8 @@ export function startVideo(
 
   return {
     stats,
+    askKey,
+    restartDecoder,
     watchRaf: () => void requestAnimationFrame(paint),
     stall: (ms) => {
       stallUntil = performance.now() + ms;

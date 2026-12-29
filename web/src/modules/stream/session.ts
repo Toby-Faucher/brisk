@@ -9,6 +9,7 @@ import type { AudioHeader } from '../../lib/audio';
 import { parseRate, type Rate } from './ghostbar';
 import { Replay, type Snapshot } from './replay';
 import type { PadInfo } from '../../lib/gamepad';
+import { stallLine, stallMessage, Watchdog } from './watchdog';
 
 export type SessionState = 'connecting' | 'live' | 'reconnecting' | 'failed';
 /** Waits before each reconnect try after a drop; then 'failed'. */
@@ -16,6 +17,8 @@ export const RETRY_MS = [500, 1000, 2000, 4000, 8000];
 /** A connection that lived this long earns a fresh set of retries (a flapping one does not). */
 const STABLE_MS = 5000;
 const SAMPLE_MS = 500;
+/** How long the closing connection may take to send its last message. */
+const LAST_WORDS_MS = 300;
 const POINTS = 60;
 
 export type StatsView = {
@@ -52,7 +55,7 @@ export interface Deps {
     onDecode?: (au: Uint8Array, h: FrameHeader, at: number) => void,
     /** The first picture of this connection is on the canvas. */
     onFirst?: () => void,
-  ): { stats: VideoStats; done: Promise<void> };
+  ): VideoLike;
   startAudio(t: Transport, ctx: Ctx, out?: Gain, onPacket?: (h: AudioHeader) => void): Promise<unknown>;
   /** Opens the microphone and sends it to the host; rejects (after cleaning up) when denied. */
   startMic?(t: Transport): Promise<{ stop(): void }>;
@@ -72,11 +75,15 @@ export interface Deps {
 /** The parts of lib/input.ts's Input the session uses. */
 type InputLike = { release(): void; key?(code: string, down: boolean, mods?: number): boolean };
 
+/** The parts of lib/video.ts's Video the session uses. */
+type VideoLike = { stats: VideoStats; done: Promise<void>; askKey?(): void; restartDecoder?(): void };
+
 type Conn = {
   t: Transport;
   ctx: Ctx;
   gain?: Gain;
-  video?: { stats: VideoStats };
+  video?: VideoLike;
+  heardAt: number | null; // the last sound packet, performance.now()
   input?: InputLike;
   replay?: Replay;
   mic?: { stop(): void };
@@ -117,6 +124,7 @@ export class StreamSession {
   private tries = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private volume = 1;
+  private watchdog = new Watchdog();
 
   constructor(private d: Deps) {}
 
@@ -131,6 +139,7 @@ export class StreamSession {
     const gen = ++this.gen;
     this.end();
     this.tries = 0;
+    this.watchdog.reset();
     this.state.set('connecting');
     if (!live(info)) return this.state.set('failed');
     this.info = info;
@@ -235,7 +244,7 @@ export class StreamSession {
       void ctx.close().catch(() => {});
       return true;
     }
-    const conn: Conn = { t, ctx, ours: false, liveAt: Date.now() };
+    const conn: Conn = { t, ctx, ours: false, liveAt: Date.now(), heardAt: null };
     this.conn = conn;
     const canvas = this.d.canvas();
     this.canvasEl.set(canvas);
@@ -264,7 +273,11 @@ export class StreamSession {
       conn.gain.gain.value = this.volume;
       conn.gain.connect(ctx.destination);
     }
-    this.d.startAudio(t, ctx, conn.gain, on ? (h) => live() && replay.audio(h) : undefined).catch(() => {});
+    const heard = (h: AudioHeader) => {
+      conn.heardAt = performance.now();
+      if (on && live()) replay.audio(h);
+    };
+    this.d.startAudio(t, ctx, conn.gain, heard).catch(() => {});
     this.needsSound.set(ctx.state === 'suspended');
     this.stats.set(empty());
     this.startSampling(conn);
@@ -328,22 +341,35 @@ export class StreamSession {
     this.needsSound.set(false);
   }
 
+  /** Brings a stopped picture back: see watchdog.ts. Sound, keys and pads go on until it connects again. */
+  private watch(conn: Conn, now: number) {
+    const v = conn.video!;
+    const { lastDrawnAt: drawnAt = null, lastFrameAt: frameAt = null } = v.stats;
+    const step = this.watchdog.tick(now, { drawnAt, frameAt, heardAt: conn.heardAt });
+    if (!step) return;
+    console.warn(`brisk: the picture stopped: ${stallLine(step, v.stats, conn.heardAt, now)}`);
+    const told = tell(conn.t, stallMessage(step, v.stats, now));
+    if (step === 'key') v.askKey?.();
+    if (step === 'decoder') v.restartDecoder?.();
+    if (step === 'stop') this.d.notify('The picture stopped and connecting again did not help. Try reloading the page', true);
+    if (step === 'connect') {
+      this.d.notify('The picture stopped. Connecting again');
+      void Promise.race([told, new Promise((r) => setTimeout(r, LAST_WORDS_MS))]).then(() => {
+        if (conn === this.conn) this.tries = 0; // the watchdog has its own limit
+        this.dropped(conn);
+      });
+    }
+  }
+
   private startSampling(conn: Conn) {
     let prev = { at: performance.now(), frames: 0, bytes: null as number | null };
+    this.watchdog.start(prev.at);
     this.timer = setInterval(async () => {
       const s = conn.video!.stats;
       const at = performance.now();
       // Sunshine sends no periodic IDR; a clip has to start at one. Only while replay is on.
-      if (conn.replay?.refreshDue(at)) {
-        conn.t
-          .createUnidirectionalStream?.()
-          .then(async (u) => {
-            const w = u.getWriter();
-            await w.write(Uint8Array.of(MSG_REFRESH_KEY));
-            await w.close();
-          })
-          .catch(() => {});
-      }
+      if (conn.replay?.refreshDue(at)) void tell(conn.t, Uint8Array.of(MSG_REFRESH_KEY));
+      this.watch(conn, at);
       const ts = await conn.t.getStats?.().catch(() => undefined);
       if (conn !== this.conn) return;
       const dt = (at - prev.at) / 1000;
@@ -374,6 +400,15 @@ export class StreamSession {
       }));
     }, SAMPLE_MS);
   }
+}
+
+/** One message to the bridge, on its own stream. A failure is dropped: it only happens on a closing connection. */
+async function tell(t: Transport, m: Uint8Array): Promise<void> {
+  try {
+    const w = (await t.createUnidirectionalStream?.())?.getWriter();
+    await w?.write(m);
+    await w?.close();
+  } catch {}
 }
 
 function empty(): StatsView {

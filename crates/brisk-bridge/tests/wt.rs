@@ -184,6 +184,34 @@ async fn stop_sending_is_not_an_ack() {
     assert!(sent.bridge_ns.is_some());
 }
 
+/// Chromium never gives back the flow control of a stream that was reset before it heard of it, and
+/// some 230 such frames stopped the picture for good (`keep_spare` in wt.rs). So the browser has a
+/// stream, WebTransport header read, before the bridge writes a frame to it or gives it up.
+#[tokio::test]
+async fn the_browser_hears_of_a_stream_before_its_frame() {
+    let (ep, _d) = server();
+    let (s, c, _cep) = session_pair(&ep).await;
+    // More than the streams kept ready, so later ones count too.
+    for i in 0..60 {
+        let mut r = timeout(SECS2, c.accept_uni())
+            .await
+            .unwrap_or_else(|_| panic!("stream {i} is not known before its frame"))
+            .unwrap();
+        let mut header = [0; 3];
+        timeout(SECS2, r.read_exact(&mut header))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(header, [0x40, 0x54, 0x00]);
+        let mut w = timeout(SECS2, s.open_uni(0)).await.unwrap().unwrap();
+        assert_eq!(w.id(), r.id(), "handed out in order");
+        w.reset(0u32.into()).unwrap();
+        let e = timeout(SECS2, r.read_to_end(10)).await.unwrap();
+        assert!(e.is_err(), "given up: {e:?}");
+    }
+    assert_eq!(s.data_blocked(), 0);
+}
+
 #[tokio::test]
 async fn a_cancelled_frame_is_reset_and_not_acked() {
     let (ep, _d) = server();

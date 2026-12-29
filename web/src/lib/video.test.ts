@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   codecFromAccessUnit,
   codecFromHevcSps,
@@ -244,5 +244,125 @@ describe('startVideo', () => {
     closeTransport();
     await vi.waitFor(() => expect(decoder.close).toHaveBeenCalledTimes(1));
     vi.unstubAllGlobals();
+  });
+
+  describe('a stopped picture', () => {
+    /** startVideo with decoders that draw each frame, unless they hang. */
+    async function player() {
+      const decoders: { state: string; hang: boolean; out: () => void; decode: ReturnType<typeof vi.fn> }[] = [];
+      class FakeDecoder {
+        static isConfigSupported = async () => ({ supported: true });
+        state = 'unconfigured';
+        decodeQueueSize = 0;
+        hang = false;
+        private late: (() => void)[] = [];
+        constructor(private init: VideoDecoderInit) {
+          decoders.push(this as never);
+        }
+        configure() {
+          this.state = 'configured';
+        }
+        decode = vi.fn((c: { timestamp: number }) => {
+          const out = () => this.init.output({ timestamp: c.timestamp, displayWidth: 2, displayHeight: 2, close() {} } as VideoFrame);
+          this.hang ? this.late.push(out) : out();
+        });
+        out = () => this.late.forEach((f) => f());
+        close() {
+          this.state = 'closed';
+        }
+      }
+      vi.stubGlobal('VideoDecoder', FakeDecoder);
+      vi.stubGlobal(
+        'EncodedVideoChunk',
+        class {
+          timestamp: number;
+          constructor(i: { timestamp: number }) {
+            this.timestamp = i.timestamp;
+          }
+        },
+      );
+      let incoming!: ReadableStreamDefaultController;
+      const said: number[][] = [];
+      const ctx = { lost: false, isContextLost: () => ctx.lost, drawImage: vi.fn() };
+      const v = startVideo(
+        {
+          closed: new Promise(() => {}),
+          incomingUnidirectionalStreams: new ReadableStream({ start: (c) => void (incoming = c) }),
+          createUnidirectionalStream: async () => ({
+            getWriter: () => ({ write: async (b: Uint8Array) => void said.push([...b]), close: async () => {} }),
+          }),
+        } as unknown as WebTransport,
+        { getContext: () => ctx } as unknown as HTMLCanvasElement,
+      );
+      let idx = 0;
+      const frame = async (key = false) => {
+        const b = new Uint8Array([...new Uint8Array(HEADER_LEN), 0, 0, 0, 1, ...SUNSHINE_SPS]);
+        new DataView(b.buffer).setUint32(0, idx++, true);
+        b[4] = key ? 1 : 0;
+        incoming.enqueue(
+          new ReadableStream({
+            start(s) {
+              s.enqueue(b);
+              s.close();
+            },
+          }),
+        );
+        await new Promise((r) => setTimeout(r, 2));
+      };
+      await frame(true); // names the codec
+      await frame(true); // the first picture
+      return { v, decoders, ctx, said, frame };
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('stats_say_when_the_last_frame_key_frame_and_picture_were', async () => {
+      const { v, decoders, frame } = await player();
+      await frame();
+      const { lastFrameAt, lastKeyAt, lastDrawnAt } = v.stats;
+      expect(lastDrawnAt! >= lastFrameAt! && lastFrameAt! > lastKeyAt! && lastKeyAt! > 0).toBe(true);
+      expect(v.stats.undrawnFrames).toBe(0);
+      decoders[0].hang = true;
+      await frame();
+      await frame();
+      expect(v.stats.lastDrawnAt).toBe(lastDrawnAt);
+      expect(v.stats.lastFrameAt).toBeGreaterThan(lastFrameAt!);
+      expect(v.stats.undrawnFrames).toBe(2);
+      expect(v.stats.undrawnBytes).toBe(2 * (HEADER_LEN + 4 + SUNSHINE_SPS.length));
+      expect(v.stats.decoderState).toBe('configured');
+    });
+
+    it('a_key_frame_can_be_asked_for_while_nothing_arrives', async () => {
+      const { v, said } = await player();
+      await new Promise((r) => setTimeout(r, 110)); // the 100 ms throttle
+      const before = said.length;
+      v.askKey();
+      await vi.waitFor(() => expect(said.slice(before)).toEqual([[1]]));
+    });
+
+    it('a_new_decoder_takes_over_from_a_stuck_one_at_the_next_key_frame', async () => {
+      const { v, decoders, ctx, frame } = await player();
+      decoders[0].hang = true;
+      await frame();
+      const drawn = v.stats.framesPresented;
+      v.restartDecoder();
+      expect(decoders).toHaveLength(2);
+      expect(decoders.map((d) => d.state)).toEqual(['closed', 'configured']);
+      await frame();
+      expect(decoders[1].decode, 'nothing to start from yet').not.toHaveBeenCalled();
+      await frame(true);
+      await frame();
+      expect(v.stats.framesPresented).toBe(drawn + 2);
+      ctx.drawImage.mockClear();
+      decoders[0].out(); // what the old one still had
+      expect(ctx.drawImage).not.toHaveBeenCalled();
+    });
+
+    it('a_lost_canvas_counts_as_no_picture', async () => {
+      const { v, ctx, frame } = await player();
+      const { framesPresented, lastDrawnAt } = v.stats;
+      ctx.lost = true;
+      await frame();
+      expect(v.stats).toMatchObject({ framesPresented, lastDrawnAt, undrawnFrames: 1 });
+    });
   });
 });

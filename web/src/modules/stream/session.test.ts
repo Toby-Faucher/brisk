@@ -425,13 +425,13 @@ describe('StreamSession', () => {
       return { f, taps, audioTaps, unis };
     }
 
-    it('off_passes_no_callbacks_has_no_clip_and_never_sends_refresh', async () => {
+    it('off_keeps_nothing_has_no_clip_and_never_sends_refresh', async () => {
       const { f, taps, audioTaps, unis } = replayDeps(0);
       const s = new StreamSession(f.deps);
       await s.connect(LIVE);
       await vi.advanceTimersByTimeAsync(60_000);
       expect(taps).toHaveLength(0);
-      expect(audioTaps).toEqual([undefined]);
+      expect(() => (audioTaps[0] as (h: unknown) => void)({}), 'sound is noticed, not kept').not.toThrow();
       expect(s.replay()).toBeNull();
       expect(unis).toEqual([]);
     });
@@ -463,6 +463,122 @@ describe('StreamSession', () => {
       expect(s.replay()?.v).toHaveLength(1);
       s.disconnect();
       expect(s.replay()).toBeNull();
+    });
+  });
+
+  describe('a stopped picture', () => {
+    /** A bridge and a page on the fake clock: `on` says what works. A new connection or decoder clears `stuck`. */
+    function player(on: { frames: boolean; draw: boolean; sound: boolean; stuck: boolean; curable: boolean }) {
+      const said: number[][] = [];
+      const asked = { key: 0, decoder: 0 };
+      const f = fakeDeps({
+        startVideo: (_t, _c, _d, onFirst) => {
+          const stats: any = { framesPresented: 0, lastDrawnAt: null, lastFrameAt: null, lastKeyAt: null, decodeQueueSize: 0 };
+          if (on.curable && f.transports.length > 1) Object.assign(on, { frames: true, draw: true });
+          const id = setInterval(() => {
+            if (on.frames) stats.lastFrameAt = performance.now();
+            if (!on.frames || !on.draw || on.stuck) return;
+            if (stats.lastDrawnAt === null) onFirst?.();
+            stats.lastDrawnAt = performance.now();
+          }, 33);
+          f.transports.at(-1)!.closed.then(() => clearInterval(id));
+          return {
+            stats,
+            done: new Promise(() => {}),
+            askKey: () => asked.key++,
+            restartDecoder: () => (asked.decoder++, (on.stuck = false)),
+          };
+        },
+        startAudio: async (_t, _c, _o, onPacket) => {
+          const id = setInterval(() => on.sound && onPacket?.({} as any), 5);
+          f.transports.at(-1)!.closed.then(() => clearInterval(id));
+        },
+      });
+      f.failAfterFirst.on = false;
+      const open = f.deps.open;
+      f.deps.open = vi.fn((u, h) => {
+        const t = open(u, h) as any;
+        t.createUnidirectionalStream = async () => ({
+          getWriter: () => ({ write: async (b: Uint8Array) => void said.push([...b.slice(0, 2)]), close: async () => {} }),
+        });
+        return t;
+      });
+      return { f, said, asked, notes: () => (f.deps.notify as any).mock.calls.map((c: unknown[]) => c[0] as string) };
+    }
+    const FINE = { frames: true, draw: true, sound: true, stuck: false, curable: true };
+    let warn: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => void (warn = vi.spyOn(console, 'warn').mockImplementation(() => {})));
+    afterEach(() => warn.mockRestore());
+
+    it('sound_goes_on_without_video: connects again by itself', async () => {
+      const on = { ...FINE };
+      const p = player(on);
+      const s = new StreamSession(p.f.deps);
+      await s.connect(LIVE);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(warn).not.toHaveBeenCalled();
+      on.frames = false; // the bridge may send no more stream data, not even a key frame
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(p.asked).toEqual({ key: 1, decoder: 0 });
+      expect(p.f.deps.open).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(p.f.deps.open).toHaveBeenCalledTimes(2);
+      expect(p.f.deps.api.startStream, 'the game and Sunshine are left alone').not.toHaveBeenCalled();
+      expect(get(s.state)).toBe('live');
+      expect(get(s.picture)).toBe(true);
+      expect(p.notes()).toEqual(['The picture stopped. Connecting again', 'Reconnected']);
+      expect(p.said, 'and the bridge logs both').toEqual([
+        [3, 1],
+        [3, 3],
+      ]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(p.f.deps.open, 'then it is quiet').toHaveBeenCalledTimes(2);
+      s.disconnect();
+    });
+
+    it('a_stuck_decoder_is_restarted_on_the_same_connection', async () => {
+      const on = { ...FINE };
+      const p = player(on);
+      const s = new StreamSession(p.f.deps);
+      await s.connect(LIVE);
+      await vi.advanceTimersByTimeAsync(5000);
+      on.stuck = true;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(p.asked).toEqual({ key: 1, decoder: 1 });
+      expect(p.f.deps.open).toHaveBeenCalledTimes(1);
+      expect(p.notes()).toEqual([]);
+      s.disconnect();
+    });
+
+    it('gives_up_after_3_new_connections_and_keeps_the_sound', async () => {
+      const on = { ...FINE, curable: false };
+      const p = player(on);
+      const s = new StreamSession(p.f.deps);
+      await s.connect(LIVE);
+      await vi.advanceTimersByTimeAsync(5000);
+      on.frames = false;
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(p.f.deps.open).toHaveBeenCalledTimes(4);
+      expect(p.f.deps.notify).toHaveBeenLastCalledWith(expect.stringContaining('Try reloading the page'), true);
+      expect(p.notes().filter((n: string) => n.includes('reloading'))).toHaveLength(1);
+      expect(get(s.state)).toBe('live');
+      expect(p.f.transports[3].close).not.toHaveBeenCalled();
+      s.disconnect();
+    });
+
+    it('a_page_that_left_repairs_nothing', async () => {
+      const on = { ...FINE };
+      const p = player(on);
+      const s = new StreamSession(p.f.deps);
+      await s.connect(LIVE);
+      await vi.advanceTimersByTimeAsync(5000);
+      on.frames = false;
+      await vi.advanceTimersByTimeAsync(1000);
+      s.disconnect();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(warn).not.toHaveBeenCalled();
+      expect(p.f.deps.open).toHaveBeenCalledTimes(1);
     });
   });
 });

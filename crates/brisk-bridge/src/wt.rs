@@ -16,7 +16,7 @@ use bytes::Bytes;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use subtle::ConstantTimeEq;
 use tokio::io::AsyncReadExt;
-use tokio::sync::{Semaphore, mpsc};
+use tokio::sync::{Mutex, Semaphore, mpsc};
 use web_transport_proto::{ConnectRequest, ConnectResponse, Settings, StreamUni, VarInt};
 
 use crate::quic_crypto::{ServerCrypto, endpoint_config, server_config};
@@ -27,6 +27,9 @@ pub const ALPN: &[u8] = b"h3";
 pub const MAX_MSG: usize = 64;
 /// Messages queued from the browser before new ones are dropped.
 const INBOX: usize = 16;
+/// Uni streams kept open ahead of their frames: enough for a few give-ups in a row before the
+/// browser hears of new ones.
+const SPARE: usize = 16;
 /// Outgoing datagram (audio) bytes quinn may queue per connection, counting its 32 bytes of
 /// overhead per datagram: about 11 packets of Sunshine's 512 kbit/s stereo (55 ms). A send into
 /// a full buffer evicts the oldest queued datagrams (quinn's `send_datagram`).
@@ -176,8 +179,8 @@ impl Acceptor {
 /// One WebTransport session (one browser tab).
 pub struct Session {
     conn: quinn::Connection,
-    /// `0x54, session id`: written first on every uni stream we open.
-    uni_header: Bytes,
+    /// Uni streams opened ahead of their frame, oldest first (see [`keep_spare`]).
+    spare: Mutex<mpsc::Receiver<quinn::SendStream>>,
     /// Quarter stream id (session id / 4, RFC 9297): first in every datagram.
     datagram_header: Vec<u8>,
     // Closing either of these ends the session or the HTTP/3 connection.
@@ -225,14 +228,34 @@ async fn handshake(
     let mut h = Vec::new();
     StreamUni::WEBTRANSPORT.encode(&mut h);
     session_id.encode(&mut h);
+    let (spare_tx, spare) = mpsc::channel(SPARE);
+    tokio::spawn(keep_spare(conn.clone(), h.into(), spare_tx));
     let s = Session {
         conn: conn.clone(),
-        uni_header: h.into(),
+        spare: Mutex::new(spare),
         datagram_header: datagram_header(session_id.into_inner()),
         _control: control,
         _connect: (send, recv),
     };
     Ok((s, inbox))
+}
+
+/// Opens uni streams ahead of time and sends their WebTransport header, `0x54, session id`, so the
+/// browser knows a stream before its frame is written.
+///
+/// Chromium (158 and 159 measured) never gives back the flow control of a stream that was reset
+/// before it heard of it: the whole size of the frame stays counted against the connection's
+/// 15 MiB. The bridge resets frames whenever the link stalls, so after some 230 of them the
+/// browser allowed no more stream data at all. Then the picture stood still for good while the
+/// sound, which goes in datagrams, went on.
+async fn keep_spare(conn: quinn::Connection, header: Bytes, tx: mpsc::Sender<quinn::SendStream>) {
+    while let Ok(mut s) = conn.open_uni().await {
+        // Above every frame: these few bytes go out first.
+        let _ = s.set_priority(i32::MAX);
+        if s.write_all(&header).await.is_err() || tx.send(s).await.is_err() {
+            return;
+        }
+    }
 }
 
 /// HTTP datagram prefix for the session on CONNECT stream `stream_id`: the quarter stream id
@@ -291,13 +314,17 @@ pub async fn is_webtransport_bi(s: &mut quinn::RecvStream) -> bool {
 }
 
 impl Session {
-    /// A new uni stream with send priority `priority` (higher goes first) and the WebTransport
-    /// header already queued.
+    /// A uni stream with send priority `priority` (higher goes first) and the WebTransport header
+    /// already sent. Streams come in the order they were opened.
     pub async fn open_uni(&self, priority: i32) -> Result<quinn::SendStream, Error> {
-        let mut s = self.conn.open_uni().await?;
-        let _ = s.set_priority(priority);
-        s.write_all(&self.uni_header).await?;
-        Ok(s)
+        match self.spare.lock().await.recv().await {
+            Some(s) => {
+                let _ = s.set_priority(priority);
+                Ok(s)
+            }
+            // `keep_spare` stops only with the connection.
+            None => Err(self.conn.closed().await.into()),
+        }
     }
 
     /// Queues one WebTransport datagram. `Ok(true)`: the send buffer was full, so quinn evicted the
@@ -344,6 +371,12 @@ impl Session {
     /// The shortest round trip measured on the current path.
     pub fn min_rtt(&self) -> Duration {
         self.conn.stats().path.min_rtt
+    }
+
+    /// Times this connection had video to send and the browser's limit on stream data did not let
+    /// it. The limit is far above what a healthy stream needs, so this stays 0.
+    pub fn data_blocked(&self) -> u64 {
+        self.conn.stats().frame_tx.data_blocked
     }
 
     /// The client's address.

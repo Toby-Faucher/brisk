@@ -250,6 +250,98 @@ pub const MSG_WANT_KEY: u8 = 1;
 /// Browser message: "send a key frame when you can" (the page's replay buffer wants one every
 /// 10 s). An IDR request behind its own 1 s limit; nothing is dropped for it.
 pub const MSG_REFRESH_KEY: u8 = 2;
+/// Browser message: "the picture stopped, and this is what I see" ([`Stall`]). Only logged.
+pub const MSG_STALL: u8 = 3;
+
+/// What the page saw when its picture stopped, for the log. Times are ms ago, `u32::MAX`: never.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Stall {
+    /// What the page does about it: 1 asks for a key frame, 2 restarts its decoder, 3 connects
+    /// again, 4 gives up.
+    pub step: u8,
+    /// Its decoder: 0 none yet, 1 unconfigured, 2 configured, 3 closed.
+    pub decoder: u8,
+    /// Frames waiting in the decoder.
+    pub queue: u8,
+    /// The last whole frame that arrived.
+    pub frame_ms: u32,
+    /// The last key frame that arrived.
+    pub key_ms: u32,
+    /// The last picture drawn.
+    pub drawn_ms: u32,
+    /// Frames that arrived since that picture, and their bytes.
+    pub frames: u32,
+    /// Bytes of those frames.
+    pub bytes: u32,
+    /// Decoder errors on this connection.
+    pub errors: u32,
+}
+
+impl Stall {
+    /// The message's length: type, three bytes, six little-endian u32.
+    pub const LEN: usize = 28;
+
+    /// `None` when `m` is another message.
+    pub fn parse(m: &[u8]) -> Option<Self> {
+        let m: &[u8; Self::LEN] = m.try_into().ok()?;
+        let word = |i: usize| u32::from_le_bytes([m[i], m[i + 1], m[i + 2], m[i + 3]]);
+        (m[0] == MSG_STALL).then(|| Self {
+            step: m[1],
+            decoder: m[2],
+            queue: m[3],
+            frame_ms: word(4),
+            key_ms: word(8),
+            drawn_ms: word(12),
+            frames: word(16),
+            bytes: word(20),
+            errors: word(24),
+        })
+    }
+}
+
+/// `u32::MAX` is "never".
+struct Ago(u32);
+
+impl std::fmt::Display for Ago {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            u32::MAX => write!(f, "never"),
+            ms => write!(f, "{ms} ms ago"),
+        }
+    }
+}
+
+impl std::fmt::Display for Stall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let pick = |names: [&'static str; 4], i: u8| names.get(usize::from(i)).copied();
+        let step = pick(
+            [
+                "asks for a key frame",
+                "restarts its decoder",
+                "connects again",
+                "gives up",
+            ],
+            self.step.wrapping_sub(1),
+        );
+        let decoder = pick(
+            ["none", "unconfigured", "configured", "closed"],
+            self.decoder,
+        );
+        write!(
+            f,
+            "the page {}; it drew {}, last frame {}, last key frame {}, {} frames ({} bytes) not drawn, decoder {} with {} waiting, {} decoder errors",
+            step.unwrap_or("?"),
+            Ago(self.drawn_ms),
+            Ago(self.frame_ms),
+            Ago(self.key_ms),
+            self.frames,
+            self.bytes,
+            decoder.unwrap_or("?"),
+            self.queue,
+            self.errors
+        )
+    }
+}
 
 /// The per-frame stream header. `frame_idx` is the tap's index truncated to 32 bits.
 pub fn frame_header(idx: u64, flags: u8, capture_ns: u64, bridge_ns: u64) -> [u8; HEADER_LEN] {
@@ -606,6 +698,8 @@ pub async fn forward(
     // One message per spawned frame task; tasks are bounded by the pacers.
     let (done_tx, mut done_rx) = mpsc::unbounded_channel();
     let mut viewer: Option<Viewer> = None;
+    // When Sunshine's last frame and its last key frame came, for the log.
+    let (mut last_frame, mut last_key) = (None, None);
     loop {
         let audio_due = arx
             .deadline()
@@ -664,6 +758,10 @@ pub async fn forward(
             Ev::Frame(f) => {
                 let f = f?;
                 r.frames += 1;
+                last_frame = Some(monotonic_ns());
+                if f.idr {
+                    last_key = last_frame;
+                }
                 if f.capture_ns != 0 {
                     r.tap_capture.add(f.tap_ns.saturating_sub(f.capture_ns));
                 }
@@ -726,6 +824,23 @@ pub async fn forward(
             Ev::Msg(m) => {
                 let v = viewer.as_mut().expect("a message comes from a viewer");
                 let now = monotonic_ns();
+                if let Some(stall) = Stall::parse(&m) {
+                    let ago = |t: Option<u64>| {
+                        Ago(t.map_or(u32::MAX, |t| ((now - t) / 1_000_000) as u32))
+                    };
+                    let p = v.pacer.stats;
+                    println!(
+                        "stall\t{stall}. Here: Sunshine's last frame {}, last key frame {}; sent {}, dropped {}, given up {}, key frames asked for {}, {} on their way, browser's data limit hit {} times",
+                        ago(last_frame),
+                        ago(last_key),
+                        p.sent,
+                        p.dropped,
+                        p.reset,
+                        p.idr_requests,
+                        v.pacer.in_flight(),
+                        v.s.data_blocked()
+                    );
+                }
                 if (m[..] == [MSG_WANT_KEY] && v.pacer.want_key(now))
                     || (m[..] == [MSG_REFRESH_KEY] && v.pacer.refresh_key(now))
                 {
@@ -867,6 +982,33 @@ mod tests {
         for rung in 0..crate::rate::RUNGS {
             assert_eq!(rate_flags(rung, Why::Fixed) & (FLAG_IDR | 0x80), 0);
         }
+    }
+
+    #[test]
+    fn stall_message_from_the_page() {
+        // The page's side writes the same bytes: watchdog.test.ts, `message_for_the_bridge`.
+        let mut m = vec![3, 2, 2, 2];
+        for w in [1000, u32::MAX, 4000, 7, 70_000, 1] {
+            m.extend_from_slice(&w.to_le_bytes());
+        }
+        assert_eq!(
+            Stall::parse(&m).expect("a stall message").to_string(),
+            "the page restarts its decoder; it drew 4000 ms ago, last frame 1000 ms ago, last key \
+             frame never, 7 frames (70000 bytes) not drawn, decoder configured with 2 waiting, 1 \
+             decoder errors"
+        );
+        // Numbers this bridge does not know still make a line.
+        (m[1], m[2]) = (0, 9);
+        assert!(
+            Stall::parse(&m)
+                .unwrap()
+                .to_string()
+                .starts_with("the page ?; ")
+        );
+        assert_eq!(Stall::parse(&m[..27]), None, "cut short");
+        assert_eq!(Stall::parse(&[MSG_WANT_KEY]), None);
+        m[0] = MSG_WANT_KEY;
+        assert_eq!(Stall::parse(&m), None);
     }
 
     #[test]
