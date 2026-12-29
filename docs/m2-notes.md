@@ -60,6 +60,12 @@ over bawn's Tailscale IP.
   only back-pressures the bridge once Chrome's flow-control windows or stream credits run out
   (seconds). The page-side `decodeQueueSize > 2` rule and its key-frame request cover a slow
   decoder; the bridge's resets cover a slow network.
+- Chrome (158 and 159) never gives back the connection's flow control for a stream that was reset
+  before Chrome heard of it: the frame's whole size stays counted against its 15 MiB window. Some
+  230 frames given up that way (34 KB each) and Chrome allows no more stream data. Then no frame
+  arrives at all, key frames included, while the sound (datagrams) goes on, and only a new
+  connection helps. So the bridge opens streams ahead of time and sends their header
+  first (`wt.rs::keep_spare`).
 - `stopped()` returning `Some(code)` means the browser sent STOP_SENDING; that is not an ack.
 - A tab that dies without closing keeps the QUIC connection until the 10 s idle timeout. The
   bridge then resets streams nobody acks; IDR requests back off from 100 ms to at most every 2 s
@@ -104,11 +110,29 @@ the IDR it brought can be dropped for a backed-up queue, and Sunshine sends no p
 `0x02` = "send a key frame when you can" (the page's replay buffer, every 10 s while it is on): the bridge
 requests an IDR at most once a second for it (`Pacer::refresh_key`, apart from the want-key limiter) and
 drops nothing: the decoder is fine, unlike `0x01`, which drops every delta until the IDR arrives.
+`0x03` and 27 more bytes = "the picture stopped, and this is what I see" (`session.rs::Stall`): only logged.
 
 Drop policy (`session.rs::Pacer`, tests in `tests/backpressure.rs`): more than 3 unacknowledged frame
 streams = behind: reset them all, drop until the next IDR, request an IDR (at most every 100 ms,
 backing off to 2 s while nothing is acked). The bridge holds at most 4 frames per viewer. A new
 viewer replaces the old one (reload) and starts by waiting for an IDR.
+
+## When the picture stops
+
+The page looks twice a second (`web/src/modules/stream/watchdog.ts`). After 1.5 s without a new
+picture it asks for a key frame. After 2.5 s, when frames do arrive, it restarts its decoder. After
+4 s, when sound or frames keep flowing, it connects again; the game, Sunshine and the bridge stay up.
+With next to nothing arriving it waits 12 s, because a dead link closes the connection by itself. It
+connects again at most 3 times in 5 minutes, then says so and leaves the sound and the pads alone.
+A still picture is no trouble: Sunshine sends at least half the stream's frame rate, and those small
+frames are drawn like any other.
+
+Each step writes a `stall` line to the bridge's log and a warning to the page's console. How to read it:
+
+- "browser's data limit hit" above 0: Chrome allows no more stream data (see Pitfalls).
+- Sunshine's last frame seconds ago: Sunshine or its capture stopped.
+- Sunshine's frames are fresh, its last key frame is old and key frames were asked for: it ignores the requests.
+- Frames "not drawn" keep arriving: the page's decoder or canvas is stuck.
 
 ## Audio (Task 5)
 
