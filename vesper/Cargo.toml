@@ -1,0 +1,29 @@
+# Game night (docs/game-night.md): shows the running stream in a Vesper call and hands one gamepad back.
+# Its own workspace and lockfile: WebRTC here means str0m with aws-lc (C and assembly) for its crypto, and brisk itself
+# stays pure Rust (scripts/check-pure-rust.sh). The two only share a Unix socket (crates/brisk-bridge/src/vesper.rs).
+[workspace]
+
+[package]
+name = "brisk-vesper"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "time"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+str0m = { version = "=0.26.0", default-features = false, features = ["aws-lc-rs"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "macros", "net", "io-util"] }
+tokio-tungstenite = { version = "=0.29.0", features = ["rustls-tls-native-roots"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"

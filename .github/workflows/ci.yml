@@ -48,6 +48,19 @@ jobs:
       # check.sh sets BRISK_EMBED_DIR=crates/brisk-hostd/tests/fixtures/embed-dist.
       - run: scripts/check.sh embed
 
+  vesper:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@v2.9.2
+        with:
+          workspaces: vesper
+      - uses: taiki-e/install-action@v2.87.28
+        with:
+          tool: cargo-deny@0.20.2
+      - run: scripts/check.sh vesper
+
   supply-chain:
     runs-on: ubuntu-24.04
     steps:

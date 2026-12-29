@@ -263,7 +263,7 @@ async fn run(c: Case) -> Outcome {
         let mut r = Report::default();
         let rate = c.auto.then(|| RateControl::new(60));
         let e = forward(
-            &mut tap, &ep, TOKEN, &ctl, &mut audio, &mut arx, &input, rate, &mut r,
+            &mut tap, &ep, TOKEN, &ctl, &mut audio, &mut arx, &input, rate, None, &mut r,
         )
         .await;
         println!("bridge ended: {:?}", e.err());
