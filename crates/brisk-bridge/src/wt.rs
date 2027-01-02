@@ -19,6 +19,7 @@ use tokio::io::AsyncReadExt;
 use tokio::sync::{Mutex, Semaphore, mpsc};
 use web_transport_proto::{ConnectRequest, ConnectResponse, Settings, StreamUni, VarInt};
 
+use crate::path::{Heard, Meter, MeterFactory};
 use crate::quic_crypto::{ServerCrypto, endpoint_config, server_config};
 
 /// The ALPN protocol WebTransport runs on.
@@ -92,6 +93,7 @@ pub fn endpoint(
     let mut t = quinn::TransportConfig::default();
     t.keep_alive_interval(Some(Duration::from_secs(1)));
     t.datagram_send_buffer_size(AUDIO_SEND_BUFFER);
+    t.congestion_controller_factory(Arc::new(MeterFactory));
     t.max_idle_timeout(Some(
         quinn::IdleTimeout::try_from(Duration::from_secs(10)).expect("10 s fits"),
     ));
@@ -371,6 +373,11 @@ impl Session {
     /// The shortest round trip measured on the current path.
     pub fn min_rtt(&self) -> Duration {
         self.conn.stats().path.min_rtt
+    }
+
+    /// What the packets acknowledged since the last call say about the path.
+    pub fn heard(&self, now: u64) -> Option<Heard> {
+        Meter::take(&self.conn, now)
     }
 
     /// Times this connection had video to send and the browser's limit on stream data did not let

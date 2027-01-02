@@ -25,17 +25,22 @@ use brisk_proto::sdp::SS_ENC_AUDIO;
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::rate::{RateControl, Why};
+use crate::path::{Heard, Path};
+use crate::rate::{PATIENCE, RateControl, Why};
 use crate::vesper::Tee;
 use crate::{input, mic, wt};
 
-/// More unacknowledged frame streams than this means the browser is behind.
+/// More unacknowledged frame streams than this, on top of those the path itself holds
+/// ([`Path::frames`]), means the browser is behind.
 pub const MAX_BEHIND: usize = 3;
 /// At most one IDR request per this many ns (the tap's rule too).
 pub const IDR_EVERY_NS: u64 = 100_000_000;
 /// While the browser acknowledges nothing (a dead or frozen tab), the gap between IDR requests
 /// doubles up to this, so Sunshine is not made to encode an IDR 10 times a second for nobody.
 pub const IDR_MAX_GAP_NS: u64 = 2_000_000_000;
+/// ... and up to this while parts of frames do get through. Less, and a link that is too slow would
+/// never get to drain between two key frames.
+pub const IDR_ALIVE_GAP_NS: u64 = 400_000_000;
 /// At most one refresh IDR ([`MSG_REFRESH_KEY`]) per this many ns, apart from the want-key limiter.
 pub const REFRESH_EVERY_NS: u64 = 1_000_000_000;
 
@@ -79,8 +84,9 @@ impl std::ops::AddAssign for PacerStats {
 /// needs one after `configure`). Holds at most `MAX_BEHIND + 1` frame indices (plus the path's own).
 pub struct Pacer {
     in_flight: VecDeque<u64>,
-    /// Frames allowed in flight on top of [`MAX_BEHIND`]: 0 unless the bitrate is automatic.
-    path_frames: usize,
+    path: Path,
+    /// Frames allowed in flight on top of [`MAX_BEHIND`] and the path's own.
+    patience: usize,
     want_key: bool,
     last_idr_ns: Option<u64>,
     idr_gap_ns: u64,
@@ -98,11 +104,17 @@ impl Default for Pacer {
 }
 
 impl Pacer {
-    /// A pacer that waits for a key frame.
+    /// A pacer for a path with no length.
     pub fn new() -> Self {
+        Self::on_path(Path::new(60, 0), 0)
+    }
+
+    /// A pacer that waits for a key frame. It allows `patience` more frames in flight than it must.
+    pub fn on_path(path: Path, patience: usize) -> Self {
         Self {
             in_flight: VecDeque::with_capacity(MAX_BEHIND + 1),
-            path_frames: 0,
+            path,
+            patience,
             want_key: true,
             last_idr_ns: None,
             idr_gap_ns: IDR_EVERY_NS,
@@ -112,22 +124,35 @@ impl Pacer {
         }
     }
 
-    /// Allows `n` more frames in flight: those a long path holds without any being late.
-    pub fn set_path_frames(&mut self, n: usize) {
-        self.path_frames = n;
+    /// Packets were acknowledged. Call before [`Pacer::on_frame`].
+    pub fn heard(&mut self, h: Heard) {
+        self.path.heard(h);
+        if h.video {
+            // Parts of frames get through, so the browser is not dead. After an outage a long path
+            // needs a few tries before a whole key frame fits, and they must not be 2 s apart.
+            self.idr_gap_ns = self.idr_gap_ns.min(IDR_ALIVE_GAP_NS);
+        }
+    }
+
+    /// Frames that may be in flight before the browser counts as behind.
+    pub fn limit(&self) -> usize {
+        MAX_BEHIND + self.patience + self.path.frames()
     }
 
     /// Decides what to do with frame `idx` arriving at `now_ns`.
     pub fn on_frame(&mut self, idx: u64, idr: bool, now_ns: u64) -> Decision {
         let mut d = Decision::default();
-        if self.in_flight.len() > MAX_BEHIND + self.path_frames {
+        if self.in_flight.len() > self.limit() {
             d.reset = self.in_flight.drain(..).collect();
             self.stats.reset += d.reset.len() as u64;
             self.want_key = true;
+            self.path.on_give_up(now_ns);
         }
-        if self.want_key && !idr {
+        let checking = self.path.checking(now_ns);
+        if checking || (self.want_key && !idr) {
             self.stats.dropped += 1;
-            d.request_idr = self.idr_due(now_ns);
+            // A key frame that comes during the check would be dropped too.
+            d.request_idr = !checking && self.idr_due(now_ns);
             return d;
         }
         self.want_key = false;
@@ -150,7 +175,7 @@ impl Pacer {
     /// IDR. Returns whether to request one now.
     pub fn want_key(&mut self, now_ns: u64) -> bool {
         self.want_key = true;
-        self.idr_due(now_ns)
+        !self.path.checking(now_ns) && self.idr_due(now_ns)
     }
 
     /// The browser wants a fresh key frame but its decoder is fine (the replay buffer): request
@@ -680,8 +705,9 @@ enum Ev {
 /// Forwards tap frames and the audio datagrams from `audio` (raw, from the RTP socket) to the
 /// newest viewer until the tap or the control session fails; never returns `Ok`. A new viewer
 /// replaces the old one (a reloaded tab). Each viewer's input streams feed `input` (sent to the
-/// host by [`input::send_loop`], which runs beside this). `rate` lowers the bitrate when the link
-/// is too slow for it; without it, or on a Sunshine that cannot, the bitrate stays as it was asked.
+/// host by [`input::send_loop`], which runs beside this). The stream has `fps` frames a second.
+/// `rate` lowers the bitrate when the link is too slow for it; without it, or on a Sunshine that
+/// cannot, the bitrate stays as it was asked.
 /// `tee` also gets every frame and Opus packet, viewer or not.
 #[expect(clippy::too_many_arguments)]
 pub async fn forward(
@@ -692,6 +718,7 @@ pub async fn forward(
     audio: &mut mpsc::Receiver<Bytes>,
     arx: &mut AudioRx,
     input: &Arc<input::Shared>,
+    fps: u16,
     mut rate: Option<RateControl>,
     mut tee: Option<Tee>,
     r: &mut Report,
@@ -747,14 +774,17 @@ pub async fn forward(
                 let s = Arc::new(s);
                 tokio::spawn(input::serve(s.clone(), input.clone()));
                 tokio::spawn(mic::serve(s.clone()));
+                let rtt = s.min_rtt().as_nanos() as u64;
+                let mut patience = 0;
                 if let Some(rc) = rate.as_mut() {
-                    rc.new_path(s.min_rtt().as_nanos() as u64, monotonic_ns());
+                    rc.new_path(rtt, monotonic_ns());
+                    patience = PATIENCE;
                 }
                 viewer = Some(Viewer {
                     id: r.viewers,
                     s,
                     inbox,
-                    pacer: Pacer::new(),
+                    pacer: Pacer::on_path(Path::new(fps, rtt), patience),
                     cancels: HashMap::new(),
                 });
             }
@@ -773,9 +803,11 @@ pub async fn forward(
                 }
                 let Some(v) = viewer.as_mut() else { continue };
                 let now = monotonic_ns();
+                if let Some(h) = v.s.heard(now) {
+                    v.pacer.heard(h);
+                }
                 let mut flags = if f.idr { FLAG_IDR } else { 0 };
                 if let Some(rc) = rate.as_mut() {
-                    v.pacer.set_path_frames(rc.path_frames());
                     if !tap.live_bitrate() {
                         flags |= rate_flags(0, Why::Fixed);
                     } else {

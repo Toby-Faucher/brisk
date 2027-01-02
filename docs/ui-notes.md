@@ -1113,8 +1113,11 @@ not reopen it.
 - The state travels in spare bits of each frame's flags byte (`rate_flags` in session.rs, `parseRate` in ghostbar.ts), so
   an older page ignores it. The stats card shows "Automatic · 8.4 of 20 Mbps, slow connection" under the graphs.
 - A hostd from before this answers 400 to `auto`; the page then asks for Balanced (`startStream` in api.ts).
-- The fixed presets do none of this.
-- Measure it: `cargo test --release -p brisk-bridge --test limited_link -- --ignored --nocapture` (110 s, no root).
+- The fixed presets and Advanced never change the bitrate. On a connection that is too slow for them the picture stutters.
+- Every quality allows for the length of the connection: frames that are only on their way do not count as late, whatever
+  the frame rate. See "Drop policy" in docs/m2-notes.md.
+- Measure it (no root): `cargo test --release -p brisk-bridge --test limited_link measure -- --ignored --nocapture` for a
+  link that gets slow (110 s), and `round_trips` in place of `measure` for long and changing round trips (26 s).
 
 ## Match my display
 - Settings, Streaming, under Default quality: a checkbox, on by default (`matchDisplay` in `brisk.settings`). It is a

@@ -2,7 +2,10 @@
 //! more than [`MAX_BEHIND`] unacked streams means the browser is behind, so the old streams are
 //! reset and frames are dropped until the next IDR, which is requested at most every 100 ms.
 
-use brisk_bridge::session::{IDR_EVERY_NS, IDR_MAX_GAP_NS, MAX_BEHIND, Pacer, REFRESH_EVERY_NS};
+use brisk_bridge::path::{Heard, Path};
+use brisk_bridge::session::{
+    IDR_ALIVE_GAP_NS, IDR_EVERY_NS, IDR_MAX_GAP_NS, MAX_BEHIND, Pacer, REFRESH_EVERY_NS,
+};
 
 const MS: u64 = 1_000_000;
 
@@ -182,4 +185,89 @@ fn refresh_key_requests_an_idr_without_dropping_anything() {
         "want-key still drops until the IDR"
     );
     const { assert!(REFRESH_EVERY_NS >= 1_000 * MS) };
+}
+
+#[test]
+fn a_viewer_that_stalls_on_a_long_path_holds_a_bounded_queue() {
+    let mut p = Pacer::on_path(Path::new(60, 200 * MS), 0);
+    assert_eq!(p.limit(), MAX_BEHIND + 18, "200 ms and half as much again");
+    let mut gave_up = None;
+    for i in 0..600u64 {
+        let d = p.on_frame(i, i == 0 || i % 30 == 0, i * 16 * MS);
+        if !d.reset.is_empty() {
+            gave_up.get_or_insert(i * 16);
+        }
+        assert!(p.in_flight() <= MAX_BEHIND + 19, "frame {i}");
+    }
+    assert_eq!(gave_up, Some(22 * 16), "ms");
+    assert_eq!(p.limit(), MAX_BEHIND + 18, "nothing heard, nothing changed");
+}
+
+#[test]
+fn a_longer_round_trip_is_checked_on_an_empty_link() {
+    let heard = |rtt, newest| Heard {
+        rtt: rtt * MS,
+        newest: newest * MS,
+        video: true,
+    };
+    let mut p = Pacer::on_path(Path::new(60, 10 * MS), 0);
+    for i in 0..=3 {
+        assert!(p.on_frame(i, i == 0, i * 16 * MS).send);
+    }
+    p.heard(heard(120, 10));
+    assert_eq!(p.limit(), MAX_BEHIND, "could be a queue");
+    let d = p.on_frame(4, false, 64 * MS);
+    assert_eq!(d.reset.len(), 4);
+    assert!(!d.request_idr, "its key frame would be dropped");
+    assert!(!p.on_frame(5, true, 80 * MS).send, "even a key frame waits");
+    assert!(!p.want_key(90 * MS));
+    p.heard(heard(120, 60)); // sent before the give-up
+    assert!(!p.on_frame(6, true, 100 * MS).send);
+    p.heard(heard(120, 65));
+    assert!(
+        p.on_frame(7, false, 200 * MS).request_idr,
+        "the link is empty"
+    );
+    assert!(p.on_frame(8, true, 216 * MS).send);
+    assert_eq!(p.limit(), MAX_BEHIND + 10);
+    p.heard(heard(12, 217)); // it was a queue
+    assert_eq!(p.limit(), MAX_BEHIND + 1);
+}
+
+#[test]
+fn a_check_on_a_dead_link_ends() {
+    let mut p = Pacer::on_path(Path::new(60, 10 * MS), 0);
+    for i in 0..=3 {
+        p.on_frame(i, i == 0, i * 16 * MS);
+    }
+    p.heard(Heard {
+        rtt: 120 * MS,
+        newest: 10 * MS,
+        video: true,
+    });
+    p.on_frame(4, false, 64 * MS);
+    assert!(!p.on_frame(5, true, 1_064 * MS).send);
+    assert!(p.on_frame(6, true, 1_065 * MS).send);
+    assert_eq!(p.limit(), MAX_BEHIND, "nothing learned");
+}
+
+#[test]
+fn parts_of_frames_getting_through_shorten_the_back_off() {
+    let gap = |video| {
+        let mut p = Pacer::new();
+        let mut asked = vec![];
+        for i in 0..1000u64 {
+            p.heard(Heard {
+                rtt: 10 * MS,
+                newest: i * 10 * MS,
+                video,
+            });
+            if p.on_frame(i, false, i * 10 * MS).request_idr {
+                asked.push(i * 10 * MS);
+            }
+        }
+        asked[asked.len() - 1] - asked[asked.len() - 2]
+    };
+    assert_eq!(gap(false), IDR_MAX_GAP_NS, "sound alone is no sign of life");
+    assert!(gap(true) <= 2 * IDR_ALIVE_GAP_NS);
 }
