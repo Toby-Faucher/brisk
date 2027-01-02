@@ -281,7 +281,7 @@ async fn run(a: Args) -> brisk_client::Result<()> {
             let tee = Tee::from_env(asked, &inp);
             let r = tokio::select! {
                 r = run => r,
-                r = forward(&mut tap, ep, token, &h, &mut arx_q, &mut arx, &inp, rate, tee, rep) => r,
+                r = forward(&mut tap, ep, token, &h, &mut arx_q, &mut arx, &inp, cfg.fps, rate, tee, rep) => r,
                 r = input::send_loop(&inp, |ev| h.send_input(ev)) => r,
                 _ = stop.requested() => {
                     stopping(&stop);

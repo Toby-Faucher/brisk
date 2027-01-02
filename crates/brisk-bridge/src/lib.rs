@@ -4,6 +4,7 @@
 
 pub mod input;
 pub mod mic;
+pub mod path;
 pub mod quic_crypto;
 pub mod rate;
 pub mod session;

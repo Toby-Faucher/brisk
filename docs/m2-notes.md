@@ -113,9 +113,35 @@ drops nothing: the decoder is fine, unlike `0x01`, which drops every delta until
 `0x03` and 27 more bytes = "the picture stopped, and this is what I see" (`session.rs::Stall`): only logged.
 
 Drop policy (`session.rs::Pacer`, tests in `tests/backpressure.rs`): more than 3 unacknowledged frame
-streams = behind: reset them all, drop until the next IDR, request an IDR (at most every 100 ms,
-backing off to 2 s while nothing is acked). The bridge holds at most 4 frames per viewer. A new
+streams, on top of those the path itself holds = behind: reset them all, drop until the next IDR,
+request an IDR (at most every 100 ms, backing off to 2 s while nothing is acked, and to 0.4 s while parts of frames are). A new
 viewer replaces the old one (reload) and starts by waiting for an IDR.
+
+The path's own frames (`path.rs`): one and a half round trips' worth, for round trips up to 400 ms.
+That is 0 at 5 ms, so a viewer at home may have 4 frames on their way, as ever. At 200 ms it is 18 at 60 fps and
+36 at 120 fps. Automatic gets 2 more, so that a lower bitrate has time to help. Before this, a fixed
+quality got none, and from about 67 ms of round trip at 60 fps every frame was given up before its
+acknowledgement could be back.
+
+The round trip is that of single QUIC packets, since frames that were given up are never
+acknowledged. A shorter one counts at once. A longer one may be a queue, and a queue must not raise
+the limit. So when the bridge gives up and the round trip has grown, it sends no video until the
+packets sent before are acknowledged (at most once in 2 s). The next packet meets an empty link, and
+its round trip is the path's. Going from 20 to 150 ms in the middle of a game costs about half a
+second of picture.
+
+Measured over a simulated link with room to spare (16 Mbps of video, `tests/limited_link.rs`), at a fixed quality:
+frames shown a second, from 6 s after the start, and the median age of a frame when it is complete.
+
+| Round trip | 60 fps before | 60 fps now | age |
+|---|---|---|---|
+| 5 ms | 60 | 60 | 9 ms |
+| 50 ms | 0 | 60 | 31 ms |
+| 100 ms | 0 | 60 | 56 ms |
+| 150 ms | 0 | 60 | 81 ms |
+| 200 ms | 0 | 60 | 106 ms |
+
+On a long path the first seconds can stutter while QUIC finds out how much the link carries.
 
 ## When the picture stops
 

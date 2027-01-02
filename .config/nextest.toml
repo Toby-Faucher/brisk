@@ -9,3 +9,8 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 fail-fast = false
 retries = 0
 slow-timeout = { period = "30s", terminate-after = 4 }
+
+# Counts frames over real time, so nothing else may run beside it. Alone it passes on one core.
+[[profile.default.overrides]]
+filter = 'package(brisk-bridge) and test(=a_fixed_quality_plays_on_a_long_path)'
+threads-required = "num-test-threads"

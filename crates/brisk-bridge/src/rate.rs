@@ -30,7 +30,7 @@ const HEADROOM: f64 = 0.75;
 const KEEPS_PACE: f64 = 0.9;
 /// Frames in flight beyond the pacer's own limit. Giving up costs a key frame and a visible stop,
 /// so a queue gets this much longer for the lower bitrate to arrive. Unused on a good link.
-const PATIENCE: usize = 2;
+pub const PATIENCE: usize = 2;
 /// The fastest frame of this last stretch must be late for a standing queue.
 const WINDOW_NS: u64 = 100 * MS;
 /// Acknowledged frames needed in that stretch before it says anything.
@@ -155,16 +155,6 @@ impl RateControl {
         self.last_give_up = None;
         self.dropping = false;
         self.trouble = now;
-    }
-
-    /// Frames to allow in flight on top of the pacer's limit: those that are only the path's
-    /// length, not a queue, and [`PATIENCE`].
-    pub fn path_frames(&self) -> usize {
-        let path = match self.base() {
-            u64::MAX => self.rtt,
-            b => b,
-        };
-        ((path / self.frame_ns) as usize).min(12) + PATIENCE
     }
 
     /// The viewer acknowledged a whole frame that was written at `sent`.

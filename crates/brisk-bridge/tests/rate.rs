@@ -1,12 +1,12 @@
-//! The automatic bitrate controller and the pacer against a simulated link: 60 frames a second
-//! into one queue that drains at the link's speed. No clock and no network, so every run is the same.
+//! The automatic bitrate controller and the pacer, and the pacer alone as with a fixed quality,
+//! against a simulated link: frames go into one queue that drains at the link's speed. No clock and no network, so every run is the same.
 
-use brisk_bridge::rate::{RUNGS, RateControl, Why, permille};
-use brisk_bridge::session::Pacer;
+use brisk_bridge::path::{Heard, Path};
+use brisk_bridge::rate::{PATIENCE, RUNGS, RateControl, Why, permille};
+use brisk_bridge::session::{MAX_BEHIND, Pacer};
 
 const MS: u64 = 1_000_000;
 const SEC: u64 = 1000 * MS;
-const FRAME: u64 = SEC / 60;
 /// Encoder start-up plus its key frame's way through Sunshine.
 const APPLY: u64 = 40 * MS;
 
@@ -31,6 +31,9 @@ const GOOD: Link = Link {
 struct Sim {
     now: u64,
     idx: u64,
+    fps: u64,
+    /// False: a fixed quality, nobody asks `rc`.
+    auto: bool,
     rc: RateControl,
     pacer: Pacer,
     full_kbps: u64,
@@ -41,6 +44,12 @@ struct Sim {
     link_free: u64,
     /// (frame, written, acknowledged)
     flight: Vec<(u64, u64, u64)>,
+    /// The first packet of each frame and of each give-up: (written, acknowledged).
+    packets: Vec<(u64, u64)>,
+    /// What stays queued in the network when frames are given up, at most.
+    stuck: u64,
+    /// The longest a frame took that arrived.
+    slowest: u64,
     rnd: u64,
     /// (time, permille) of every change.
     log: Vec<(u64, u32)>,
@@ -48,19 +57,28 @@ struct Sim {
 
 impl Sim {
     fn new(full_kbps: u64) -> Self {
-        let mut rc = RateControl::new(60);
-        rc.new_path(GOOD.rtt, SEC);
+        Self::with(full_kbps, 60, GOOD.rtt, true)
+    }
+
+    fn with(full_kbps: u64, fps: u16, rtt: u64, auto: bool) -> Self {
+        let mut rc = RateControl::new(fps);
+        rc.new_path(rtt, SEC);
         Self {
             now: SEC,
             idx: 0,
             rc,
-            pacer: Pacer::new(),
+            fps: fps.into(),
+            auto,
+            pacer: Pacer::on_path(Path::new(fps, rtt), if auto { PATIENCE } else { 0 }),
             full_kbps,
             enc: 1000,
             pending: None,
             key: true,
             link_free: 0,
             flight: vec![],
+            packets: vec![],
+            stuck: 10 * MS,
+            slowest: 0,
             rnd: 7,
             log: vec![],
         }
@@ -76,8 +94,8 @@ impl Sim {
     /// Runs `secs` seconds on `l`; returns the frames dropped in them.
     fn run(&mut self, secs: u64, l: Link) -> u64 {
         let before = self.pacer.stats;
-        for _ in 0..secs * 60 {
-            self.now += FRAME;
+        for _ in 0..secs * self.fps {
+            self.now += SEC / self.fps;
             self.frame(l);
         }
         let s = self.pacer.stats;
@@ -91,14 +109,23 @@ impl Sim {
         let mut done: Vec<_> = done;
         done.sort_by_key(|f| f.2);
         for (idx, sent, at) in done {
+            self.slowest = self.slowest.max(at - sent);
             self.pacer.on_done(idx, true);
             self.rc.on_acked(sent, at);
         }
         if let Some((_, p)) = self.pending.filter(|p| p.0 <= now) {
             (self.enc, self.key, self.pending) = (p, true, None);
         }
-        self.pacer.set_path_frames(self.rc.path_frames());
-        if let Some(p) = self.rc.tick(now) {
+        let (heard, left): (Vec<_>, _) = self.packets.iter().partition(|p| p.1 <= now);
+        self.packets = left;
+        if let Some(newest) = heard.iter().map(|p| p.0).max() {
+            self.pacer.heard(Heard {
+                rtt: heard.iter().map(|p| p.1 - p.0).min().unwrap(),
+                newest,
+                video: true,
+            });
+        }
+        if let Some(p) = self.rc.tick(now).filter(|_| self.auto) {
             self.pending = Some((now + APPLY, p));
             self.log.push((now, p));
         }
@@ -108,14 +135,19 @@ impl Sim {
         if !d.reset.is_empty() {
             self.rc.on_give_up(now);
             self.flight.retain(|f| !d.reset.contains(&f.0));
-            self.link_free = self.link_free.min(now + 10 * MS); // what QUIC already sent
+            self.link_free = self.link_free.min(now + self.stuck); // what QUIC already sent
+            let ack = self.link_free.max(now) + l.rtt;
+            self.packets.push((now + 1, ack + 1));
         }
         self.key |= d.request_idr;
         if d.send {
-            let bits = self.full_kbps * 1000 * u64::from(self.enc) / 1000 / 60;
+            let bits = self.full_kbps * 1000 * u64::from(self.enc) / 1000 / self.fps;
             let bits = bits * (80 + self.random(40)) / 100 * if idr { 3 } else { 1 };
-            self.link_free = self.link_free.max(now) + bits * MS / l.kbps;
-            let mut ack = self.link_free + l.rtt + self.random(l.jitter);
+            let start = self.link_free.max(now);
+            self.link_free = start + bits * MS / l.kbps;
+            let way = l.rtt + self.random(l.jitter);
+            self.packets.push((now, start + way));
+            let mut ack = self.link_free + way;
             if self.random(100) < l.loss {
                 ack += l.rtt + 10 * MS;
             }
@@ -149,8 +181,7 @@ fn a_long_steady_path_is_not_congestion() {
         rtt: 120 * MS,
         ..GOOD
     };
-    let mut s = Sim::new(16_000);
-    s.rc.new_path(far.rtt, s.now); // QUIC's handshake measured it
+    let mut s = Sim::with(16_000, 60, far.rtt, true); // QUIC's handshake measured it
     assert_eq!(s.run(60, far), 0);
     assert_eq!(s.rc.rung(), 0);
 }
@@ -281,5 +312,90 @@ fn the_step_outlives_the_viewer_and_the_floor_holds() {
     assert_eq!(s.rc.rung(), RUNGS - 1);
     s.rc.new_path(8 * MS, s.now);
     assert_eq!(s.rc.rung(), RUNGS - 1);
-    assert_eq!(s.rc.path_frames(), 2);
+}
+
+#[test]
+fn a_long_path_drops_nothing_at_any_frame_rate() {
+    for auto in [false, true] {
+        for fps in [60, 120, 144] {
+            for ms in [5, 50, 100, 150, 200, 300] {
+                let far = Link {
+                    rtt: ms * MS,
+                    jitter: ms * MS / 4,
+                    ..GOOD
+                };
+                let mut s = Sim::with(16_000, fps, far.rtt, auto);
+                assert_eq!(s.run(30, far), 0, "{ms} ms, {fps} fps, auto {auto}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_short_path_gets_no_more_frames_than_before() {
+    for fps in [60, 120] {
+        let mut s = Sim::with(16_000, fps, 5 * MS, false);
+        s.run(
+            10,
+            Link {
+                rtt: 5 * MS,
+                ..GOOD
+            },
+        );
+        assert_eq!(s.pacer.limit(), MAX_BEHIND, "{fps} fps");
+    }
+}
+
+#[test]
+fn a_path_that_changes_is_followed_both_ways() {
+    let long = Link {
+        rtt: 150 * MS,
+        ..GOOD
+    };
+    for auto in [false, true] {
+        for fps in [60, 120] {
+            let mut s = Sim::with(16_000, fps, GOOD.rtt, auto);
+            s.run(10, GOOD);
+            let home = s.pacer.limit();
+            let dropped = s.run(2, long);
+            assert!(
+                dropped < u64::from(fps),
+                "{fps} fps, auto {auto}: {dropped}"
+            );
+            assert_eq!(s.run(60, long), 0, "{fps} fps, auto {auto}");
+            assert!(s.pacer.limit() > home);
+            // The frames still on the long way can cost one give-up.
+            let dropped = s.run(1, GOOD);
+            assert!(dropped <= 30, "{fps} fps, auto {auto}: {dropped}");
+            assert_eq!(s.run(60, GOOD), 0, "{fps} fps, auto {auto}");
+            assert_eq!(s.pacer.limit(), home);
+        }
+    }
+}
+
+#[test]
+fn a_queue_is_not_taken_for_a_longer_path() {
+    // Half the speed the fixed bitrate needs, and a router that keeps 150 ms of it.
+    for rtt in [8 * MS, 100 * MS] {
+        let slow = Link {
+            kbps: 8000,
+            rtt,
+            ..GOOD
+        };
+        let mut s = Sim::with(16_000, 60, rtt, false);
+        s.stuck = 150 * MS;
+        let limit = s.pacer.limit();
+        let mut raised = 0;
+        for _ in 0..600 * 60 {
+            s.now += SEC / 60;
+            s.frame(slow);
+            raised += u64::from(s.pacer.limit() > limit);
+            assert!(s.pacer.in_flight() <= s.pacer.limit() + 1);
+        }
+        // Only from the end of a check until the first packet after it is back.
+        assert!(raised < 600 * 60 / 5, "raised for {raised} frames");
+        assert!(s.slowest < rtt * 3 / 2 + 400 * MS, "{} ms", s.slowest / MS);
+        s.run(1, Link { rtt, ..GOOD });
+        assert_eq!(s.pacer.limit(), limit);
+    }
 }
